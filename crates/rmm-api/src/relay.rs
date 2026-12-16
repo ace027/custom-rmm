@@ -1,7 +1,7 @@
 //! Browser WebSocket relay between a technician's console and an agent shell.
 //!
 //! The browser connects with the single-use ticket from `open`. Browser binary
-//! frames are keystrokes; text frames are JSON (`{"type":"resize","cols","rows"}`).
+//! frames are keystrokes (never recorded); text frames are JSON (`{"type":"resize","cols","rows"}`).
 //! The relay subscribes to the session's `.out` subject, forwards output as
 //! binary frames and answers every forwarded chunk with `ShellCtl::Ack` only
 //! after the browser socket accepted it: a slow browser withholds credit and
@@ -29,7 +29,7 @@ use rmm_proto::subjects::{shell_ctl, shell_in, shell_out, sid_from_grant_id};
 use serde::Deserialize;
 use tokio::time::Instant;
 
-use crate::recording::Recorder;
+use crate::recording::{Recorder, is_limit};
 use crate::shell::{parse_grant_id, ticket_hash};
 use crate::state::AppState;
 use crate::{ApiError, ErrorBody};
@@ -59,6 +59,7 @@ enum End {
     MaxDuration,
     Link,
     Recording,
+    RecordingLimit,
 }
 
 impl End {
@@ -71,6 +72,7 @@ impl End {
             Self::MaxDuration => "max_duration".into(),
             Self::Link => "link".into(),
             Self::Recording => "recording_unavailable".into(),
+            Self::RecordingLimit => crate::recording::LIMIT_REASON.into(),
         }
     }
 }
@@ -94,7 +96,7 @@ struct BrowserCtl {
         ("ticket" = String, Query, description = "Single-use ticket from open")
     ),
     responses(
-        (status = 101, description = "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control"),
+        (status = 101, description = "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written) and recording_limit (the recording reached RMM_RECORDING_MAX_BYTES)"),
         (status = 401, description = "Ticket unknown, used, expired or for another session", body = ErrorBody),
         (status = 404, description = "Unknown session", body = ErrorBody),
         (status = 409, description = "Session is not waiting for a browser", body = ErrorBody),
@@ -179,8 +181,16 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     let _ = nats.flush().await;
 
     let title = format!("{} {}", row.agent_id, row.tech_id);
-    let mut rec = match Recorder::create(&state.recording_dir, row.client_id, &sid, &title, 80, 24)
-    {
+    let mut rec = match Recorder::create(
+        &state.recording_dir,
+        row.client_id,
+        &sid,
+        &title,
+        80,
+        24,
+        &state.recording_keys,
+        state.recording_max_bytes,
+    ) {
         Ok(r) => Some(r),
         Err(err) => {
             tracing::error!(%err, %sid, "cannot create the recording; closing the session");
@@ -212,8 +222,7 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                             if let Some(r) = rec.as_mut()
                                 && let Err(err) = r.output(&data.0)
                             {
-                                tracing::error!(%err, %sid, "recording write failed");
-                                break End::Recording;
+                                break recording_end(&err, &sid);
                             }
                             if socket.send(Message::Binary(data.0.into())).await.is_err() {
                                 break End::BrowserGone;
@@ -232,12 +241,7 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                         None | Some(Err(_)) => break End::BrowserGone,
                         Some(Ok(Message::Close(_))) => break End::BrowserClosed,
                         Some(Ok(Message::Binary(bytes))) => {
-                            if let Some(r) = rec.as_mut()
-                                && let Err(err) = r.input(&bytes)
-                            {
-                                tracing::error!(%err, %sid, "recording write failed");
-                                break End::Recording;
-                            }
+                            // Keystrokes go to the agent but never into the recording.
                             for chunk in bytes.chunks(MAX_CHUNK) {
                                 let msg = ShellIn::Data { data: WireBytes(chunk.to_vec()) };
                                 publish(&nats, &in_subj, msg.to_cbor()).await;
@@ -252,8 +256,7 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                                     if let Some(r) = rec.as_mut()
                                         && let Err(err) = r.resize(c.cols, c.rows)
                                     {
-                                        tracing::error!(%err, %sid, "recording write failed");
-                                        break End::Recording;
+                                        break recording_end(&err, &sid);
                                     }
                                     let msg = ShellIn::Resize { cols: c.cols, rows: c.rows };
                                     publish(&nats, &in_subj, msg.to_cbor()).await;
@@ -282,7 +285,7 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     // (then the agent's liveness timer ends the session).
     if matches!(
         end,
-        End::BrowserClosed | End::MaxDuration | End::Recording | End::Link
+        End::BrowserClosed | End::MaxDuration | End::Recording | End::RecordingLimit | End::Link
     ) {
         publish(&nats, &ctl_subj, ShellCtl::Close.to_cbor()).await;
     }
@@ -305,6 +308,17 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
         None => None,
     };
     mark_closed(&state, &row, &end.reason(), recording.as_ref()).await;
+}
+
+/// Why a failed recording write ends the session.
+fn recording_end(err: &std::io::Error, sid: &str) -> End {
+    if is_limit(err) {
+        tracing::warn!(%sid, "recording size limit reached; closing the session");
+        End::RecordingLimit
+    } else {
+        tracing::error!(%err, %sid, "recording write failed");
+        End::Recording
+    }
 }
 
 async fn set_status(

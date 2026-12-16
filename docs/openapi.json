@@ -902,7 +902,7 @@
         ],
         "responses": {
           "200": {
-            "description": "asciicast v2 recording",
+            "description": "asciicast v2 recording; encrypted recordings (.cast.enc) are decrypted with the server's recording key, older plaintext ones are served as stored",
             "content": {
               "application/x-asciicast": {
                 "schema": {
@@ -942,7 +942,7 @@
             }
           },
           "500": {
-            "description": "The file does not match the stored hash",
+            "description": "The file does not match the stored hash, cannot be decrypted (unknown key, failed authentication) or is incomplete (no final record)",
             "content": {
               "application/json": {
                 "schema": {
@@ -988,7 +988,7 @@
         ],
         "responses": {
           "101": {
-            "description": "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control"
+            "description": "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written) and recording_limit (the recording reached RMM_RECORDING_MAX_BYTES)"
           },
           "401": {
             "description": "Ticket unknown, used, expired or for another session",

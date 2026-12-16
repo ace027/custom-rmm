@@ -8,6 +8,7 @@ pub mod auth;
 pub mod distribution;
 pub mod enroll;
 pub mod recording;
+pub mod recording_crypto;
 pub mod relay;
 pub mod shell;
 pub mod state;

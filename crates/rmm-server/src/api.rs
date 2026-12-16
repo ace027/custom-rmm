@@ -55,8 +55,28 @@ pub async fn build_router() -> Result<Router> {
         }
     };
 
+    let recording_keys = rmm_api::recording_crypto::RecordingKeys::from_env()
+        .map_err(anyhow::Error::msg)
+        .context("recording key")?;
+    if recording_keys.current.is_none() {
+        tracing::warn!(
+            "RMM_RECORDING_KEY_FILE is not set; shell sessions cannot be recorded and are closed with recording_unavailable"
+        );
+    }
+    let recording_max_bytes: u64 = crate::env_or(
+        "RMM_RECORDING_MAX_BYTES",
+        &rmm_api::state::DEFAULT_RECORDING_MAX_BYTES.to_string(),
+    )
+    .parse()
+    .context("RMM_RECORDING_MAX_BYTES must be a number of bytes")?;
+    anyhow::ensure!(
+        recording_max_bytes >= 1,
+        "RMM_RECORDING_MAX_BYTES must be at least 1"
+    );
+
     let state = AppState::new(pool, authenticator, nats, roots, nats_public_url)
-        .with_command_key(command_key);
+        .with_command_key(command_key)
+        .with_recording(recording_keys, recording_max_bytes);
 
     let retention_days: u32 = crate::env_or(
         "RMM_RECORDING_RETENTION_DAYS",
@@ -71,6 +91,7 @@ pub async fn build_router() -> Result<Router> {
     tracing::info!(
         dir = %state.recording_dir.display(),
         retention_days,
+        max_bytes = state.recording_max_bytes,
         "shell recordings"
     );
     tokio::spawn(rmm_api::recording::retention_loop(

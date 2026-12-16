@@ -1,20 +1,23 @@
 //! Shell session recordings: asciicast v2 files, their retention and the
 //! admin download.
 //!
-//! One file per session at `<recording_dir>/<client_id>/<session_id>.cast`
-//! (directories 0700, files 0600). Every event is written as it happens; at
-//! the end the SHA-256 and size are stored on the session row, so a changed
-//! file is detected when it is downloaded. Input events (`i`) include what the
-//! technician typed, so treat the files as sensitive.
+//! One file per session at `<recording_dir>/<client_id>/<session_id>.cast.enc`
+//! (directories 0700, files 0600), encrypted with the server's recording key
+//! (see [`crate::recording_crypto`]). Every event is written as it happens; at
+//! the end the SHA-256 and size of the stored file are kept on the session
+//! row, so a changed file is detected when it is downloaded. Typed input is
+//! never recorded, only terminal output and resizes. Older plaintext `.cast`
+//! files are still served as they are.
 
 use std::fs::{DirBuilder, File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use axum::extract::{Path as AxPath, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::TryStreamExt;
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::shell;
 use sha2::{Digest, Sha256};
@@ -22,6 +25,7 @@ use sqlx::types::Uuid;
 use sqlx::types::chrono::{DateTime, Utc};
 
 use crate::auth::{Admin, RequireRole};
+use crate::recording_crypto::{EncWriter, RecordingKeys, decrypt_stream};
 use crate::shell::parse_grant_id;
 use crate::state::AppState;
 use crate::{ApiError, ErrorBody};
@@ -44,18 +48,27 @@ pub struct Finished {
     pub bytes: u64,
 }
 
-/// Writer of one asciicast v2 file.
+/// The error [`Recorder`] returns when the plaintext size limit is reached.
+pub const LIMIT_REASON: &str = "recording_limit";
+
+/// Whether `err` is the recorder's size-limit error.
+pub fn is_limit(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::Other && err.to_string() == LIMIT_REASON
+}
+
+/// Writer of one encrypted asciicast v2 file.
 #[derive(Debug)]
 pub struct Recorder {
+    /// A handle to the same file, to sync it at the end.
     file: File,
+    enc: EncWriter<File>,
     rel_path: String,
     start: Instant,
-    hasher: Sha256,
-    bytes: u64,
+    /// Plaintext bytes recorded so far.
+    plain: u64,
+    max_bytes: u64,
     /// Incomplete UTF-8 sequence at the end of the last output chunk.
     out_tail: Vec<u8>,
-    /// Same for input.
-    in_tail: Vec<u8>,
 }
 
 fn private_dir(path: &Path) -> io::Result<()> {
@@ -113,7 +126,9 @@ fn utf8_text(tail: &mut Vec<u8>, data: &[u8]) -> String {
 }
 
 impl Recorder {
-    /// Create `<dir>/<client_id>/<sid>.cast` and write the header.
+    /// Create `<dir>/<client_id>/<sid>.cast.enc` and write the header. Fails
+    /// when `keys` has no current key: there is no plaintext fallback.
+    #[allow(clippy::too_many_arguments)]
     pub fn create(
         dir: &Path,
         client_id: Uuid,
@@ -121,19 +136,26 @@ impl Recorder {
         title: &str,
         cols: u16,
         rows: u16,
+        keys: &RecordingKeys,
+        max_bytes: u64,
     ) -> io::Result<Self> {
+        let key = keys
+            .current
+            .as_ref()
+            .ok_or_else(|| io::Error::other("no recording key is configured"))?;
         let client_dir = dir.join(client_id.to_string());
         private_dir(&client_dir)?;
-        let rel_path = format!("{client_id}/{sid}.cast");
-        let file = create_private(&client_dir.join(format!("{sid}.cast")))?;
+        let rel_path = format!("{client_id}/{sid}.cast.enc");
+        let file = create_private(&client_dir.join(format!("{sid}.cast.enc")))?;
+        let enc = EncWriter::new(file.try_clone()?, key, sid)?;
         let mut rec = Self {
             file,
+            enc,
             rel_path,
             start: Instant::now(),
-            hasher: Sha256::new(),
-            bytes: 0,
+            plain: 0,
+            max_bytes,
             out_tail: Vec::new(),
-            in_tail: Vec::new(),
         };
         let header = serde_json::json!({
             "version": 2,
@@ -150,10 +172,13 @@ impl Recorder {
         let mut buf = Vec::with_capacity(line.len() + 1);
         buf.extend_from_slice(line.as_bytes());
         buf.push(b'\n');
-        // One write per event, so the file holds every event seen so far.
-        self.file.write_all(&buf)?;
-        self.hasher.update(&buf);
-        self.bytes += buf.len() as u64;
+        let total = self.plain + buf.len() as u64;
+        if total > self.max_bytes {
+            return Err(io::Error::other(LIMIT_REASON));
+        }
+        // One record per event, so the file holds every event seen so far.
+        self.enc.write(&buf)?;
+        self.plain = total;
         Ok(())
     }
 
@@ -172,27 +197,19 @@ impl Recorder {
         self.event("o", &text)
     }
 
-    /// Keystrokes.
-    pub fn input(&mut self, data: &[u8]) -> io::Result<()> {
-        let text = utf8_text(&mut self.in_tail, data);
-        if text.is_empty() {
-            return Ok(());
-        }
-        self.event("i", &text)
-    }
-
     /// Terminal size change.
     pub fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
         self.event("r", &format!("{cols}x{rows}"))
     }
 
-    /// Sync the file and return its path, hash and size.
+    /// Write the final record, sync the file and return its path, hash and size.
     pub fn finish(self) -> io::Result<Finished> {
+        let (sha256, bytes) = self.enc.finish()?;
         self.file.sync_data()?;
         Ok(Finished {
             rel_path: self.rel_path,
-            sha256: self.hasher.finalize().into(),
-            bytes: self.bytes,
+            sha256,
+            bytes,
         })
     }
 }
@@ -210,11 +227,11 @@ fn safe_relative(rel: &str) -> bool {
     params(("session_id" = String, Path, description = "Session id (hex)")),
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "asciicast v2 recording", content_type = "application/x-asciicast", body = String),
+        (status = 200, description = "asciicast v2 recording; encrypted recordings (.cast.enc) are decrypted with the server's recording key, older plaintext ones are served as stored", content_type = "application/x-asciicast", body = String),
         (status = 401, description = "Not authenticated", body = ErrorBody),
         (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
         (status = 404, description = "Unknown session or no recording", body = ErrorBody),
-        (status = 500, description = "The file does not match the stored hash", body = ErrorBody)
+        (status = 500, description = "The file does not match the stored hash, cannot be decrypted (unknown key, failed authentication) or is incomplete (no final record)", body = ErrorBody)
     )
 )]
 pub async fn get_recording(
@@ -254,7 +271,23 @@ pub async fn get_recording(
         tracing::error!(session_id, "recording does not match its stored hash");
         return Err(ApiError::Internal);
     }
-    let mut res = (StatusCode::OK, data).into_response();
+    let body = if rel.ends_with(".cast.enc") {
+        // Decrypt everything before answering, so a failure never follows
+        // plaintext already sent.
+        let sid = rmm_proto::subjects::sid_from_grant_id(&grant_id);
+        let chunks: Vec<Vec<u8>> =
+            decrypt_stream(std::io::Cursor::new(data), &state.recording_keys, &sid)
+                .try_collect()
+                .await
+                .map_err(|err| {
+                    tracing::error!(%err, session_id, "recording cannot be decrypted");
+                    ApiError::Internal
+                })?;
+        chunks.concat()
+    } else {
+        data
+    };
+    let mut res = (StatusCode::OK, body).into_response();
     res.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(CONTENT_TYPE));
     Ok(res)
@@ -318,7 +351,8 @@ pub async fn retention_loop(state: AppState, days: u32) {
 
 /// Where recordings of a session live, for tests and tooling.
 pub fn path_of(dir: &Path, client_id: Uuid, sid: &str) -> PathBuf {
-    dir.join(client_id.to_string()).join(format!("{sid}.cast"))
+    dir.join(client_id.to_string())
+        .join(format!("{sid}.cast.enc"))
 }
 
 #[cfg(test)]

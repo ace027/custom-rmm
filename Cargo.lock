@@ -3175,6 +3175,7 @@ dependencies = [
  "async-nats",
  "aws-lc-rs",
  "axum",
+ "chacha20poly1305 0.11.0",
  "ciborium",
  "data-encoding",
  "ed25519-dalek 3.0.0",
@@ -3198,6 +3199,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "x509-cert",
+ "zeroize",
 ]
 
 [[package]]
