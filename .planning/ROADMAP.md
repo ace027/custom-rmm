@@ -178,6 +178,6 @@
 | 8 | 3 | 3 | Complete |
 | 9 | 2 | 2 | Shipped |
 | 10 | 2 | 2 | Shipped |
-| 11 | 2 | 2 | Complete |
+| 11 | 2 | 2 | Shipped |
 | 12 | 2 | 2 | Complete |
 | 13 | 2 | 2 | Shipped |
