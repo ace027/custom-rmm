@@ -67,6 +67,7 @@ Managed by the memory manager. Learnings recorded with /triad:learn are kept bel
 | D-059 | 2026-11-01 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 9 review | PASS | accepted | positive | system | review |
 | D-060 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 10 review | PASS | accepted | positive | system | review |
 | D-061 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | manual-edit | Phase 10, post-build manual edit to crates/rmm-watchdog/src/state.rs | Agent output for crates/rmm-watchdog/src/state.rs (see plan 10-01 SUMMARY.md) | User edited crates/rmm-watchdog/src/state.rs — +3/-0 lines: +            // shortcut: both files absent is a fresh insta / +            // Residual risk: someone with write access to / +            // resets the floors. Upgrade: treat Fresh as C | corrective | engineering-security-engineer | manual-edit, rs, engineering |
+| D-062 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 11 review | PASS | accepted | positive | system | review |
 
 ## PRF-001: Open a PR via GitHub MCP for each working branch so CI runs
 - **Date**: 2026-10-31
