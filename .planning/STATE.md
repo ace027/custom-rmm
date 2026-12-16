@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 10 of 13 (executed, pending review)
-- **Status**: Phase 10 complete — all plans executed successfully
-- **Last Activity**: Plan 10-02 execution (2026-12-16)
+- **Phase**: 10 of 13 (complete)
+- **Status**: Phase 10 complete — review passed (1 cycle(s))
+- **Last Activity**: Phase 10 review (2026-12-16)
 
 ## Progress
 ```
@@ -30,7 +30,7 @@
 - Post-merge code read (quick task): the agent now refuses a release whose envelope or artifact hash is on the signed revocation list; the nginx shell-relay location no longer logs the ticket query string; technician-onboarding runbook corrected (agents refresh trust every 15 min). Open recommendations: watchdog manifest seq floor, release revocation in the watchdog, keystrokes in recordings, agent version storage, a production deployment profile
 
 ## Next Action
-Run `/triad:review` to verify Phase 10: Watchdog trust hardening
+Run `/triad:plan 11` to plan Phase 11: Shell recording privacy
 
 ## Phase 1 Results
 (build started 2026-10-31)

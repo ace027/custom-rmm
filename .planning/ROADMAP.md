@@ -11,7 +11,7 @@
 - [x] Phase 7: Co-signed remote shell (4 plans)
 - [x] Phase 8: Watchdog and A/B updater (3 plans)
 - [x] Phase 9: MSI packaging (2 plans)
-- [ ] Phase 10: Watchdog trust hardening (2 plans)
+- [x] Phase 10: Watchdog trust hardening (2 plans)
 - [ ] Phase 11: Shell recording privacy (2 plans)
 - [ ] Phase 12: Production deployment profile (2 plans)
 - [ ] Phase 13: Agent version tracking and rollout visibility (2 plans)
@@ -177,7 +177,7 @@
 | 7 | 4 | 4 | Complete |
 | 8 | 3 | 3 | Complete |
 | 9 | 2 | 2 | Shipped |
-| 10 | 2 | 2 | Executed |
+| 10 | 2 | 2 | Complete |
 | 11 | 2 | 0 | Planned |
 | 12 | 2 | 0 | Planned |
 | 13 | 2 | 0 | Planned |

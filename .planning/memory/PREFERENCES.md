@@ -65,6 +65,7 @@ Managed by the memory manager. Learnings recorded with /triad:learn are kept bel
 | D-057 | 2026-11-01 | claude/rmm-backend-explore-plan-6pu4ue | manual-edit | Phase 7, post-build manual edit to crates/rmm-api/tests/technicians.rs | Agent output for crates/rmm-api/tests/technicians.rs (see plan 07-02 SUMMARY.md) | User edited crates/rmm-api/tests/technicians.rs — +11/-5 lines: -use x509_cert::der::oid::ObjectIdentifier; / -use x509_cert::der::{Decode, Document}; / -use x509_cert::spki::{AlgorithmIdentifierOwned, DynSignatur / ... | corrective | engineering-security-engineer | manual-edit, rs, engineering |
 | D-058 | 2026-11-01 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 8 review | PASS | accepted | positive | system | review |
 | D-059 | 2026-11-01 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 9 review | PASS | accepted | positive | system | review |
+| D-060 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 10 review | PASS | accepted | positive | system | review |
 
 ## PRF-001: Open a PR via GitHub MCP for each working branch so CI runs
 - **Date**: 2026-10-31
