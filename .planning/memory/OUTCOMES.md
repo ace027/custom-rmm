@@ -92,3 +92,4 @@ agent: ship-pipeline
 result: success
 pr: N/A
 verification: 7/7 passed
+| O-079 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-01 | engineering-security-engineer | implementation | success | 2 | watchdog-trust-hardening, engineering | Watchdog manifest and revocation floors, revoked-release rejection: Complete |

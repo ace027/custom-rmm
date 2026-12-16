@@ -14,9 +14,9 @@ use rmm_trust::keys::PublicKey;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::apply::{self, Staged};
+use crate::apply::{self, ApplyReject, Staged};
 use crate::log;
-use crate::state::State;
+use crate::state::{Load, State};
 
 /// Restart delays after consecutive exits (the last one repeats).
 pub const BACKOFF: [Duration; 4] = [
@@ -88,6 +88,8 @@ struct TrialRun {
 pub struct Supervisor {
     cfg: Config,
     state: State,
+    /// State was corrupt: supervise the bootstrap slot, reject every release.
+    frozen: bool,
     child: Option<Running>,
     trial: Option<TrialRun>,
     backoff: usize,
@@ -102,7 +104,7 @@ impl Supervisor {
         cfg.health_timeout = cfg.health_timeout.min(MAX_HEALTH_TIMEOUT);
         fs::create_dir_all(&cfg.root)?;
         fs::create_dir_all(&cfg.state_dir)?;
-        let state = State::load(&cfg.root)?;
+        let (state, loaded) = State::load(&cfg.root)?;
         let now = Instant::now();
         let trial = state.trial.as_ref().map(|t| {
             log(
@@ -117,6 +119,7 @@ impl Supervisor {
         Ok(Self {
             cfg,
             state,
+            frozen: loaded == Load::Corrupt,
             child: None,
             trial,
             backoff: 0,
@@ -292,13 +295,19 @@ impl Supervisor {
     }
 
     fn poll_pending(&mut self) {
+        if self.frozen {
+            if apply::is_ready(&self.cfg.root) {
+                apply::reject(&self.cfg.root, ApplyReject::StateCorrupt);
+            }
+            return;
+        }
         let now = (self.cfg.clock)();
         let staged = match apply::check_pending(
             &self.cfg.root,
             &self.cfg.roots,
             self.cfg.threshold,
             &self.cfg.platform,
-            &self.state,
+            &mut self.state,
             now,
         ) {
             Ok(Some(s)) => s,

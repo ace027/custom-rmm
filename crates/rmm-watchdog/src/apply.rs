@@ -30,6 +30,8 @@ pub const READY_FILE: &str = "READY";
 pub const MANIFEST_FILE: &str = "manifest.env";
 /// Release envelope.
 pub const RELEASE_FILE: &str = "release.env";
+/// The agent's current revocation list envelope.
+pub const REVOCATIONS_FILE: &str = "revocations.env";
 /// The artifact for this platform.
 pub const ARTIFACT_FILE: &str = "artifact";
 
@@ -71,6 +73,15 @@ pub enum ApplyReject {
     HashMismatch,
     /// The artifact failed a previous trial.
     KnownBad,
+    /// The manifest is older than one already accepted.
+    StaleManifest,
+    /// The revocation list is missing, invalid, expired or older than one
+    /// already accepted.
+    BadRevocations,
+    /// The release envelope or artifact is on the revocation list.
+    Revoked,
+    /// `state.json` was unreadable: updates are frozen.
+    StateCorrupt,
 }
 
 impl ApplyReject {
@@ -87,6 +98,10 @@ impl ApplyReject {
             ApplyReject::SizeMismatch => "size_mismatch",
             ApplyReject::HashMismatch => "hash_mismatch",
             ApplyReject::KnownBad => "known_bad",
+            ApplyReject::StaleManifest => "stale_manifest",
+            ApplyReject::BadRevocations => "bad_revocations",
+            ApplyReject::Revoked => "revoked",
+            ApplyReject::StateCorrupt => "state_corrupt",
         }
     }
 }
@@ -111,42 +126,64 @@ pub fn discard_pending(root: &Path) {
     }
 }
 
+/// Whether `<root>/pending/READY` exists.
+pub fn is_ready(root: &Path) -> bool {
+    root.join(PENDING_DIR).join(READY_FILE).is_file()
+}
+
+/// Log `reject` and delete `pending/`.
+pub fn reject(root: &Path, reject: ApplyReject) {
+    log(
+        "release_rejected",
+        serde_json::json!({ "reason": reject.reason() }),
+    );
+    discard_pending(root);
+}
+
 /// Verify the release staged in `<root>/pending/`. `Ok(None)` when nothing is
 /// staged or `READY` is not written yet. On a reject `pending/` is deleted
-/// and the reason logged.
+/// and the reason logged. A manifest or revocation sequence above its floor
+/// raises the floor in `state` and saves it at once, whatever the outcome.
 pub fn check_pending(
     root: &Path,
     roots: &[PublicKey],
     threshold: u8,
     platform: &str,
-    state: &State,
+    state: &mut State,
     now: u64,
 ) -> Result<Option<Staged>, ApplyReject> {
-    let dir = root.join(PENDING_DIR);
-    if !dir.join(READY_FILE).is_file() {
+    if !is_ready(root) {
         return Ok(None);
     }
-    match verify_pending(&dir, roots, threshold, platform, state, now) {
+    match verify_pending(root, roots, threshold, platform, state, now) {
         Ok(staged) => Ok(Some(staged)),
-        Err(reject) => {
-            log(
-                "release_rejected",
-                serde_json::json!({ "reason": reject.reason() }),
-            );
-            discard_pending(root);
-            Err(reject)
+        Err(why) => {
+            reject(root, why);
+            Err(why)
         }
     }
 }
 
+/// Persist a raised floor; a failed save is logged and the in-memory floor
+/// stands (it is saved again with the next state change).
+fn save_floors(root: &Path, state: &State) {
+    if let Err(e) = state.save(root) {
+        log(
+            "state_save_failed",
+            serde_json::json!({ "error": e.to_string() }),
+        );
+    }
+}
+
 fn verify_pending(
-    dir: &Path,
+    root: &Path,
     roots: &[PublicKey],
     threshold: u8,
     platform: &str,
-    state: &State,
+    state: &mut State,
     now: u64,
 ) -> Result<Staged, ApplyReject> {
+    let dir = root.join(PENDING_DIR);
     let release_bytes = fs::read(dir.join(RELEASE_FILE)).map_err(|_| ApplyReject::NoPending)?;
     let manifest_bytes = fs::read(dir.join(MANIFEST_FILE)).map_err(|_| ApplyReject::BadManifest)?;
 
@@ -158,10 +195,40 @@ fn verify_pending(
             &mut MemorySeqStore::new(),
         )
         .map_err(|_| ApplyReject::BadManifest)?;
-    let (_, release) = verify_release(&store, &release_bytes, now).map_err(|e| match e {
+    let manifest_seq = store.manifest().map_or(0, |m| m.seq);
+    if manifest_seq < state.manifest_seq_floor {
+        return Err(ApplyReject::StaleManifest);
+    }
+    if manifest_seq > state.manifest_seq_floor {
+        state.manifest_seq_floor = manifest_seq;
+        save_floors(root, state);
+    }
+
+    let revocations_bytes =
+        fs::read(dir.join(REVOCATIONS_FILE)).map_err(|_| ApplyReject::BadRevocations)?;
+    store
+        .apply_revocations(
+            &revocations_bytes,
+            &FixedClock(now),
+            &mut MemorySeqStore::new(),
+        )
+        .map_err(|_| ApplyReject::BadRevocations)?;
+    let revocations_seq = store.revocations().map_or(0, |r| r.seq);
+    if revocations_seq < state.revocations_seq_floor {
+        return Err(ApplyReject::BadRevocations);
+    }
+    if revocations_seq > state.revocations_seq_floor {
+        state.revocations_seq_floor = revocations_seq;
+        save_floors(root, state);
+    }
+
+    let (envelope, release) = verify_release(&store, &release_bytes, now).map_err(|e| match e {
         TrustError::Expired | TrustError::NotYetValid => ApplyReject::Expired,
         _ => ApplyReject::BadRelease,
     })?;
+    if store.is_artifact_revoked(&envelope.content_id()) {
+        return Err(ApplyReject::Revoked);
+    }
 
     if release.seq <= state.release_seq_floor {
         return Err(ApplyReject::ReplayedSeq);
@@ -182,6 +249,9 @@ fn verify_pending(
         .try_into()
         .map_err(|_| ApplyReject::BadRelease)?;
     let size = artifact.size;
+    if store.is_artifact_revoked(&sha256) {
+        return Err(ApplyReject::Revoked);
+    }
     if state.bad_hashes.iter().any(|h| *h == hex(&sha256)) {
         return Err(ApplyReject::KnownBad);
     }
