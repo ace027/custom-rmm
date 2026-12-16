@@ -13,6 +13,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use p256::ecdsa::{DerSignature, SigningKey as P256Key};
 use rmm_api::auth::{AuthConfig, Authenticator, Claims, DEV_ISSUER, rsa_private_der_from_pem};
+use rmm_api::recording_crypto::RecordingKeys;
 use rmm_api::shell::{OpenRequest, open_session, ticket_hash};
 use rmm_api::{ApiError, AppState, TrustRoots};
 use rmm_db::repo::{self, NewAgent, NewDevice};
@@ -220,7 +221,7 @@ fn dev_auth() -> Authenticator {
 
 fn token(sub: &str, roles: &[&str]) -> String {
     let c = json!({"iss": DEV_ISSUER, "aud": AUD, "exp": now() + 600, "sub": sub,
-        "oid": format!("oid-{sub}"), "name": "Tech One", "roles": roles});
+        "oid": sub, "name": "Tech One", "roles": roles});
     let k = EncodingKey::from_rsa_der(&rsa_private_der_from_pem(DEV_KEY.as_bytes()).unwrap());
     format!(
         "Bearer {}",
@@ -231,7 +232,7 @@ fn token(sub: &str, roles: &[&str]) -> String {
 fn claims(sub: &str) -> Claims {
     Claims {
         sub: sub.into(),
-        oid: format!("oid-{sub}"),
+        oid: sub.into(),
         name: "Tech One".into(),
         roles: vec![],
     }
@@ -407,7 +408,7 @@ async fn status_of(ctx: &Ctx, grant_id: &[u8]) -> String {
         .status
 }
 
-async fn count(pool: &PgPool, sql: &str) -> i64 {
+async fn count(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query(sql).fetch_one(pool).await.unwrap().get(0)
 }
 
@@ -823,30 +824,20 @@ async fn revoked_credential_cannot_open(pool: PgPool) {
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
-#[sqlx::test(migrations = "../rmm-db/migrations")]
-async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
-    use rmm_api::recording::Recorder;
-    let ctx = setup(pool).await;
-    link_technician(&ctx).await;
-    let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
-    let state = ctx.state.clone().with_recording_dir(&dir);
-    let app = rmm_api::router(state.clone());
-    let (id, _, _) = fresh_grant(&ctx).await;
-    let sid = sid_from_grant_id(&id);
+fn rec_keys() -> RecordingKeys {
+    RecordingKeys {
+        current: Some(zeroize::Zeroizing::new([7u8; 32])),
+        old: Vec::new(),
+    }
+}
 
-    let mut rec = Recorder::create(&dir, ctx.client, &sid, "agent tech", 80, 24).unwrap();
-    rec.output(b"hello ").unwrap();
-    rec.input(b"ls\n").unwrap();
-    rec.resize(100, 30).unwrap();
-    rec.output("wor".as_bytes()).unwrap();
-    rec.output(b"ld\r\n").unwrap();
-    let fin = rec.finish().unwrap();
+async fn store_recording(ctx: &Ctx, id: &[u8], fin: &rmm_api::recording::Finished) {
     let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
         .await
         .unwrap();
     shell::set_recording(
         &mut tx,
-        &id,
+        id,
         &fin.rel_path,
         &fin.sha256,
         i64::try_from(fin.bytes).unwrap(),
@@ -854,18 +845,62 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
     .await
     .unwrap();
     tx.commit().await.unwrap();
+}
 
-    let get = |auth: String| {
-        Request::get(format!("/api/v1/shell-sessions/{sid}/recording"))
-            .header("authorization", auth)
-            .body(Body::empty())
-            .unwrap()
-    };
-    let (s, _) = call(&app, get(token(TECH, &[]))).await;
+fn get_recording(sid: &str, auth: String) -> Request<Body> {
+    Request::get(format!("/api/v1/shell-sessions/{sid}/recording"))
+        .header("authorization", auth)
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn cast_events(text: &str) -> (Value, Vec<Value>) {
+    let mut lines = text.lines();
+    let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    (
+        head,
+        lines.map(|l| serde_json::from_str(l).unwrap()).collect(),
+    )
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
+    use rmm_api::recording::Recorder;
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
+    let state = ctx
+        .state
+        .clone()
+        .with_recording_dir(&dir)
+        .with_recording(rec_keys(), 1 << 20);
+    let app = rmm_api::router(state.clone());
+    let (id, _, _) = fresh_grant(&ctx).await;
+    let sid = sid_from_grant_id(&id);
+
+    let keys = rec_keys();
+    let mut rec =
+        Recorder::create(&dir, ctx.client, &sid, "agent tech", 80, 24, &keys, 1 << 20).unwrap();
+    rec.output(b"hello secretmarker ").unwrap();
+    rec.resize(100, 30).unwrap();
+    rec.output("wor".as_bytes()).unwrap();
+    rec.output(b"ld\r\n").unwrap();
+    let fin = rec.finish().unwrap();
+    assert!(fin.rel_path.ends_with(".cast.enc"));
+    store_recording(&ctx, &id, &fin).await;
+
+    // The file on disk holds neither the text nor the asciicast header in the clear.
+    let path = dir.join(&fin.rel_path);
+    let stored = std::fs::read(&path).unwrap();
+    assert_eq!(stored.len() as u64, fin.bytes);
+    assert!(!stored.windows(12).any(|w| w == b"secretmarker"));
+    assert!(!stored.windows(7).any(|w| w == b"version"));
+
+    let (s, _) = call(&app, get_recording(&sid, token(TECH, &[]))).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let res = app
         .clone()
-        .oneshot(get(token("admin", &["RMM.Admin"])))
+        .oneshot(get_recording(&sid, token("admin", &["RMM.Admin"])))
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
@@ -873,24 +908,39 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
     let body = axum::body::to_bytes(res.into_body(), 1 << 20)
         .await
         .unwrap();
-    let text = String::from_utf8(body.to_vec()).unwrap();
-    let mut lines = text.lines();
-    let head: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    let (head, events) = cast_events(core::str::from_utf8(&body).unwrap());
     assert_eq!(head["version"], 2);
     assert_eq!(head["width"], 80);
     assert_eq!(head["title"], "agent tech");
-    let events: Vec<Value> = lines.map(|l| serde_json::from_str(l).unwrap()).collect();
     let kinds: Vec<_> = events.iter().map(|e| e[1].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["o", "i", "r", "o", "o"]);
-    assert_eq!(events[2][2], "100x30");
-    assert_eq!(body.len() as u64, fin.bytes);
+    assert_eq!(kinds, ["o", "r", "o", "o"]);
+    assert_eq!(events[0][2], "hello secretmarker ");
+    assert_eq!(events[1][2], "100x30");
 
     // A file that no longer matches its hash is not served.
-    let path = dir.join(&fin.rel_path);
-    let mut data = std::fs::read(&path).unwrap();
-    data.extend_from_slice(b"[9, \"o\", \"forged\"]\n");
+    let mut data = stored.clone();
+    data.extend_from_slice(b"forged");
     std::fs::write(&path, data).unwrap();
-    let (s, _) = call(&app, get(token("admin", &["RMM.Admin"]))).await;
+    let (s, _) = call(&app, get_recording(&sid, token("admin", &["RMM.Admin"]))).await;
+    assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR);
+
+    // With the right hash but a missing final record the download fails too.
+    let cut = &stored[..stored.len() - (4 + 16)];
+    std::fs::write(&path, cut).unwrap();
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    shell::set_recording(
+        &mut tx,
+        &id,
+        &fin.rel_path,
+        &<[u8; 32]>::from(Sha256::digest(cut)),
+        i64::try_from(cut.len()).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (s, _) = call(&app, get_recording(&sid, token("admin", &["RMM.Admin"]))).await;
     assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR);
 
     // Retention: nothing is old yet; backdate the session and it goes, file and all.
@@ -916,6 +966,227 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
         0
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn legacy_plaintext_recording_still_downloads(pool: PgPool) {
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
+    let app = rmm_api::router(ctx.state.clone().with_recording_dir(&dir));
+    let (id, _, _) = fresh_grant(&ctx).await;
+    let sid = sid_from_grant_id(&id);
+    let rel = format!("{}/{sid}.cast", ctx.client);
+    let text =
+        "{\"version\":2,\"width\":80,\"height\":24}\n[0.1,\"o\",\"hi\"]\n[0.2,\"i\",\"ls\"]\n";
+    std::fs::create_dir_all(dir.join(ctx.client.to_string())).unwrap();
+    std::fs::write(dir.join(&rel), text).unwrap();
+    store_recording(
+        &ctx,
+        &id,
+        &rmm_api::recording::Finished {
+            rel_path: rel,
+            sha256: Sha256::digest(text).into(),
+            bytes: text.len() as u64,
+        },
+    )
+    .await;
+    let (s, body) = call(&app, get_recording(&sid, token("admin", &["RMM.Admin"]))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(body, text.as_bytes());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn recorder_limit_and_no_key() {
+    use rmm_api::recording::{Recorder, is_limit};
+    let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
+    let client = Uuid::new_v4();
+    // No current key: nothing is created.
+    assert!(
+        Recorder::create(
+            &dir,
+            client,
+            "aa",
+            "t",
+            80,
+            24,
+            &RecordingKeys::default(),
+            1 << 20
+        )
+        .is_err()
+    );
+    assert!(!dir.exists());
+    // The limit counts plaintext; reaching it errors without recording the event.
+    let mut rec = Recorder::create(&dir, client, "bb", "t", 80, 24, &rec_keys(), 200).unwrap();
+    rec.output(b"fits").unwrap();
+    let err = rec.output(&[b'x'; 300]).unwrap_err();
+    assert!(is_limit(&err));
+    assert_eq!(err.to_string(), "recording_limit");
+    assert!(is_limit(
+        &rec.resize(1, 1).and(rec.output(&[b'y'; 300])).unwrap_err()
+    ));
+    rec.finish().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Runs the real relay: the test is the browser (a raw WebSocket on a loopback
+/// listener) and the agent (a second NATS user), streams output until the
+/// recorder cannot take it and checks the three effects of the end: the
+/// browser's closed note, `ShellCtl::Close` to the agent and the stored reason.
+/// Needs the dev NATS (`RMM_TEST_NATS_URL`).
+async fn relay_closes_with(pool: PgPool, keys: RecordingKeys, max_bytes: u64, reason: &str) {
+    use futures_util::StreamExt;
+    use rmm_proto::shell::{Bytes as WireBytes, ShellCtl, ShellOut};
+    use rmm_proto::subjects::{shell_ctl, shell_out};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::time::timeout;
+
+    let Ok(url) = std::env::var("RMM_TEST_NATS_URL") else {
+        println!("skipping relay test ({reason}): RMM_TEST_NATS_URL is unset");
+        return;
+    };
+    let pass = |var: &str, default: &str| std::env::var(var).unwrap_or_else(|_| default.into());
+    let server = async_nats::ConnectOptions::with_user_and_password(
+        "api".into(),
+        pass("RMM_NATS_API_PASSWORD", "dev-only-nats-api"),
+    )
+    .connect(url.as_str())
+    .await
+    .expect("connect api");
+    // The api user may not publish output or read control: the agent side is `ingest`.
+    let agent_nats = async_nats::ConnectOptions::with_user_and_password(
+        "ingest".into(),
+        pass("RMM_NATS_INGEST_PASSWORD", "dev-only-nats-ingest"),
+    )
+    .connect(url.as_str())
+    .await
+    .expect("connect ingest");
+
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (id, challenge, _) = fresh_grant(&ctx).await;
+    let a = assertion_for(&cred_key(), &challenge, 0x05);
+    let grant_id: [u8; 16] = id.as_slice().try_into().unwrap();
+    let opened = open_session(&ctx.state, &claims(TECH), &grant_id, &open_body(&a))
+        .await
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
+    let mut state = ctx
+        .state
+        .clone()
+        .with_recording_dir(&dir)
+        .with_recording(keys, max_bytes);
+    state.nats = Some(server);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = rmm_api::router(state);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let (out_subj, ctl_subj) = (
+        shell_out(&ctx.agent.to_string(), &opened.session_id),
+        shell_ctl(&ctx.agent.to_string(), &opened.session_id),
+    );
+    let mut ctl = agent_nats.subscribe(ctl_subj).await.unwrap();
+    agent_nats.flush().await.unwrap();
+
+    let mut sock = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "GET /api/v1/shell-sessions/{}/ws?ticket={} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\
+         Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n",
+        opened.session_id, opened.ticket
+    );
+    sock.write_all(req.as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(sock.read_u8().await.unwrap());
+    }
+    assert!(head.starts_with(b"HTTP/1.1 101"), "{head:?}");
+
+    // The relay subscribes after the upgrade: keep sending until it has.
+    let chunk = ShellOut::Data {
+        seq: 1,
+        data: WireBytes(vec![b'x'; 300]),
+    }
+    .to_cbor()
+    .unwrap();
+    let feeder = tokio::spawn(async move {
+        loop {
+            let _ = agent_nats
+                .publish(out_subj.clone(), chunk.clone().into())
+                .await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    // Server frames are unmasked: 2 header bytes, an optional extended length.
+    let note: Value = timeout(Duration::from_secs(15), async {
+        loop {
+            let (b0, b1) = (sock.read_u8().await.unwrap(), sock.read_u8().await.unwrap());
+            let len = match b1 & 0x7f {
+                126 => u64::from(sock.read_u16().await.unwrap()),
+                127 => sock.read_u64().await.unwrap(),
+                n => u64::from(n),
+            };
+            let mut payload = vec![0; usize::try_from(len).unwrap()];
+            sock.read_exact(&mut payload).await.unwrap();
+            assert_ne!(b0 & 0x0f, 8, "closed without a note");
+            if b0 & 0x0f == 1 {
+                break serde_json::from_slice(&payload).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("no closed note from the relay");
+    assert_eq!(note, json!({"type": "closed", "reason": reason}));
+
+    timeout(Duration::from_secs(5), async {
+        while let Some(m) = ctl.next().await {
+            if matches!(ShellCtl::from_cbor(&m.payload), Ok(ShellCtl::Close)) {
+                return;
+            }
+        }
+        panic!("control subscription ended");
+    })
+    .await
+    .expect("the agent was not sent Close");
+    feeder.abort();
+
+    let mut stored = None;
+    for _ in 0..50 {
+        stored = sqlx::query_scalar::<_, Option<String>>(
+            "select close_reason from tenant.shell_session where grant_id = $1",
+        )
+        .bind(&id)
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+        if stored.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(stored.as_deref(), Some(reason));
+    assert_eq!(status_of(&ctx, &id).await, "closed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn relay_closes_at_the_recording_limit(pool: PgPool) {
+    relay_closes_with(pool, rec_keys(), 200, "recording_limit").await;
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn relay_closes_without_a_recording_key(pool: PgPool) {
+    relay_closes_with(
+        pool,
+        RecordingKeys::default(),
+        1 << 20,
+        "recording_unavailable",
+    )
+    .await;
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----

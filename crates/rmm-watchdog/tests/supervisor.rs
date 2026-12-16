@@ -49,6 +49,16 @@ impl Harness {
     /// A root with a bootstrap agent; `stage` puts a release in pending/
     /// before the watchdog starts.
     fn start(name: &str, health_timeout: Duration, stage: Option<(&str, &str)>) -> Self {
+        Self::start_with(name, health_timeout, stage, |_| {})
+    }
+
+    /// Like [`Harness::start`], with `prepare(root)` run before the watchdog starts.
+    fn start_with(
+        name: &str,
+        health_timeout: Duration,
+        stage: Option<(&str, &str)>,
+        prepare: impl FnOnce(&Path),
+    ) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let base = std::env::temp_dir().join(format!(
             "rmm-wd-sup-{}-{}-{name}",
@@ -70,6 +80,7 @@ impl Harness {
             handle: None,
             started: Instant::now(),
         };
+        prepare(&h.root);
         if let Some((release, artifact)) = stage {
             h.stage(release, artifact);
         }
@@ -100,6 +111,8 @@ impl Harness {
         let p = self.root.join(apply::PENDING_DIR);
         fs::create_dir_all(&p).expect("mkdir pending");
         fs::write(p.join(apply::MANIFEST_FILE), fixture("manifest.env")).expect("manifest");
+        fs::write(p.join(apply::REVOCATIONS_FILE), fixture("revocations.env"))
+            .expect("revocations");
         fs::write(p.join(apply::RELEASE_FILE), fixture(release)).expect("release");
         fs::write(p.join(apply::ARTIFACT_FILE), fixture(artifact)).expect("artifact");
         fs::write(p.join(apply::READY_FILE), b"").expect("ready");
@@ -248,4 +261,122 @@ fn crash_looping_trial_rolls_back_after_three_crashes() {
     h.wait(Duration::from_secs(3), "bootstrap restart", |h| {
         h.bootstrap_pids().first().copied()
     });
+}
+
+fn saved_state(floors: (u64, u64, u64)) -> State {
+    let mut s = State::bootstrap("0.1.0".into());
+    (
+        s.release_seq_floor,
+        s.manifest_seq_floor,
+        s.revocations_seq_floor,
+    ) = floors;
+    s
+}
+
+#[test]
+fn absent_state_starts_normally_and_old_format_state_loads_with_zero_floors() {
+    let h = Harness::start(
+        "fresh",
+        Duration::from_secs(3),
+        Some(("release-0.1.1.env", "agent-0.1.1.sh")),
+    );
+    let s = h.wait(Duration::from_secs(5), "promotion", |h| {
+        h.state()
+            .filter(|s| s.trial.is_none() && s.active == Slot::A)
+    });
+    assert_eq!((s.manifest_seq_floor, s.revocations_seq_floor), (2, 2));
+
+    let h = Harness::start_with("oldformat", Duration::from_secs(3), None, |root| {
+        fs::write(
+            root.join("state.json"),
+            br#"{"active":"bootstrap","active_version":"0.1.0","previous":null,"release_seq_floor":1,"bad_hashes":[],"trial":null}"#,
+        )
+        .expect("old state");
+    });
+    h.wait(Duration::from_secs(5), "bootstrap start", |h| {
+        h.bootstrap_pids().first().copied()
+    });
+    let (s, how) = State::load(&h.root).expect("load");
+    assert_eq!(how, rmm_watchdog::state::Load::Loaded);
+    assert_eq!(
+        (
+            s.release_seq_floor,
+            s.manifest_seq_floor,
+            s.revocations_seq_floor
+        ),
+        (1, 0, 0)
+    );
+}
+
+#[test]
+fn corrupt_state_with_a_valid_backup_keeps_the_backup_floors() {
+    let h = Harness::start_with(
+        "bakfloors",
+        Duration::from_secs(3),
+        Some(("release-0.1.1.env", "agent-0.1.1.sh")),
+        |root| {
+            saved_state((0, 2, 2)).save(root).expect("save");
+            fs::write(root.join("state.json"), b"{ not json").expect("corrupt");
+        },
+    );
+    // Floors are 2 and 2, equal to the staged manifest and list: still accepted.
+    let s = h.wait(Duration::from_secs(5), "promotion", |h| {
+        h.state()
+            .filter(|s| s.trial.is_none() && s.active == Slot::A)
+    });
+    assert_eq!((s.manifest_seq_floor, s.revocations_seq_floor), (2, 2));
+
+    // A backup with a higher manifest floor rejects the same staging.
+    let h = Harness::start_with(
+        "bakstale",
+        Duration::from_secs(3),
+        Some(("release-0.1.1.env", "agent-0.1.1.sh")),
+        |root| {
+            saved_state((0, 3, 0)).save(root).expect("save");
+            fs::write(root.join("state.json"), b"{ not json").expect("corrupt");
+        },
+    );
+    h.wait(Duration::from_secs(7), "pending discarded", |h| {
+        (!h.root.join(apply::PENDING_DIR).exists()).then_some(())
+    });
+    let (s, _) = State::load(&h.root).expect("load");
+    assert_eq!((s.trial, s.manifest_seq_floor), (None, 3));
+    assert!(!Slot::A.binary(&h.root).exists());
+}
+
+#[test]
+fn corrupt_state_and_backup_freeze_updates_but_not_the_bootstrap_agent() {
+    let h = Harness::start_with(
+        "frozen",
+        Duration::from_secs(3),
+        Some(("release-0.1.1.env", "agent-0.1.1.sh")),
+        |root| {
+            fs::write(root.join("state.json"), b"{ not json").expect("corrupt");
+            fs::write(root.join("state.json.bak"), b"also bad").expect("corrupt");
+        },
+    );
+    let pid = h.wait(Duration::from_secs(5), "bootstrap start", |h| {
+        h.bootstrap_pids().first().copied()
+    });
+    h.wait(Duration::from_secs(7), "pending discarded", |h| {
+        (!h.root.join(apply::PENDING_DIR).exists()).then_some(())
+    });
+    assert!(!Slot::A.binary(&h.root).exists(), "nothing installed");
+    assert_eq!(h.bootstrap_pids(), vec![pid], "bootstrap kept running");
+    // The corrupt files are left for the operator.
+    assert_eq!(
+        fs::read(h.root.join("state.json")).expect("read"),
+        b"{ not json"
+    );
+    assert_eq!(
+        fs::read(h.root.join("state.json.bak")).expect("read"),
+        b"also bad"
+    );
+
+    // Every later release is refused too.
+    h.stage("release-0.1.1.env", "agent-0.1.1.sh");
+    h.wait(Duration::from_secs(7), "pending discarded again", |h| {
+        (!h.root.join(apply::PENDING_DIR).exists()).then_some(())
+    });
+    assert!(!Slot::A.binary(&h.root).exists());
 }

@@ -341,6 +341,19 @@ fn has_nul(s: &str) -> bool {
     s.contains('\0')
 }
 
+/// A reported agent version worth storing: semver, at most 64 bytes.
+fn valid_version(v: &str) -> Option<&str> {
+    (v.len() <= 64 && rmm_trust::docs::is_semver(v)).then_some(v)
+}
+
+fn warn_bad_version(agent: Uuid, raw: &str) {
+    if raw.len() <= 64 && raw.bytes().all(|b| b.is_ascii_graphic()) {
+        tracing::warn!(%agent, version = raw, "ignoring invalid agent version");
+    } else {
+        tracing::warn!(%agent, "ignoring invalid agent version (not printable ASCII or too long)");
+    }
+}
+
 fn decode_item(kind: Kind, payload: &[u8]) -> Option<Parsed> {
     match kind {
         Kind::Hb => {
@@ -612,7 +625,12 @@ impl Processor {
                         at
                     };
                     if let Some(t) = sent.or(at) {
-                        telemetry::touch_heartbeat(&mut tx, agent.agent_id, t.into()).await?;
+                        let version = valid_version(&hb.agent_version);
+                        if version.is_none() {
+                            warn_bad_version(agent.agent_id, &hb.agent_version);
+                        }
+                        telemetry::record_heartbeat(&mut tx, agent.agent_id, t.into(), version)
+                            .await?;
                         heartbeats += 1;
                     }
                 }

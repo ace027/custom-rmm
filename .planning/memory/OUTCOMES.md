@@ -92,3 +92,51 @@ agent: ship-pipeline
 result: success
 pr: N/A
 verification: 7/7 passed
+| O-079 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-01 | engineering-security-engineer | implementation | success | 2 | watchdog-trust-hardening, engineering | Watchdog manifest and revocation floors, revoked-release rejection: Complete |
+| O-080 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-02 | engineering-senior-developer | implementation | failed | 5 | watchdog-trust-hardening, engineering | Agent stages the revocation list; end-to-end checks and runbook: Partial |
+| O-081 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-02 | engineering-senior-developer | implementation | failed | 5 | watchdog-trust-hardening, engineering | Agent stages the revocation list; end-to-end checks and runbook: Failed — Verification failed: bash scripts/e2e-update.sh |
+| O-082 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-02 | engineering-senior-developer | implementation | success | 2 | watchdog-trust-hardening, engineering | Agent stages the revocation list; end-to-end checks and runbook: Complete |
+| O-083 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-00 | testing-qa-verification-specialist | quality-review | success | 2 | review, testing | Phase 10 review PASSED in 1 cycle(s), 0 finding(s) |
+| O-084 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-00 | marketing-content-social-strategist | quality-review | success | 4 | review, marketing | Phase 10 review PASSED in 1 cycle(s), 0 finding(s) |
+| O-085 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-01 | engineering-security-engineer | implementation | failed | 5 | shell-recording-privacy, engineering | Encrypted, input-free recordings with a size limit: Failed — Verification failed: cargo deny check advisories bans licenses |
+| O-086 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-01 | engineering-security-engineer | implementation | success | 2 | shell-recording-privacy, engineering | Encrypted, input-free recordings with a size limit: Complete |
+| O-087 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-02 | engineering-infrastructure-devops | implementation | success | 2 | shell-recording-privacy, engineering | Recording key in the dev stack, end-to-end check and runbook: Complete |
+| O-088 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-00 | testing-qa-verification-specialist | quality-review | success | 3 | review, testing | Phase 11 review PASSED in 2 cycle(s), 1 finding(s) |
+| O-089 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-00 | design-ui-designer | quality-review | success | 5 | review, design | Phase 11 review PASSED in 2 cycle(s), 1 finding(s) |
+| O-090 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-01 | engineering-security-engineer | implementation | success | 2 | production-deployment-profile, engineering | Server profile gate and check-config: Complete |
+| O-091 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-02 | engineering-infrastructure-devops | implementation | success | 2 | production-deployment-profile, engineering | Production compose, env template, CI check and deployment runbook: Complete |
+| O-092 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-00 | testing-qa-verification-specialist | quality-review | success | 3 | review, testing | Phase 12 review PASSED in 2 cycle(s), 2 finding(s) |
+| O-093 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-00 | engineering-infrastructure-devops | quality-review | success | 5 | review, engineering | Phase 12 review PASSED in 2 cycle(s), 2 finding(s) |
+| O-094 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 13 | 13-01 | engineering-backend-architect | implementation | success | 2 | agent-version-tracking-and-rollout-visibility, engineering | Store the reported agent version and record changes: Complete |
+| O-095 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 13 | 13-02 | engineering-senior-developer | implementation | failed | 5 | agent-version-tracking-and-rollout-visibility, engineering | Agent and rollout API, end-to-end check and runbook: Partial |
+| O-096 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 13 | 13-02 | engineering-senior-developer | implementation | success | 2 | agent-version-tracking-and-rollout-visibility, engineering | Agent and rollout API, end-to-end check and runbook: Complete |
+| O-097 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 13 | 13-00 | testing-qa-verification-specialist | quality-review | success | 2 | review, testing | Phase 13 review PASSED in 1 cycle(s), 0 finding(s) |
+| O-098 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 13 | 13-00 | design-ui-designer | quality-review | success | 3 | review, design | Phase 13 review PASSED in 1 cycle(s), 0 finding(s) |
+
+## Phase 13 — Shipped 2026-12-16
+task_type: ship
+agent: ship-pipeline
+result: success
+pr: N/A
+verification: 7/7 passed
+
+## Phase 10 — Shipped 2026-12-16
+task_type: ship
+agent: ship-pipeline
+result: success
+pr: N/A
+verification: 7/7 passed
+
+## Phase 11 — Shipped 2026-12-16
+task_type: ship
+agent: ship-pipeline
+result: success
+pr: N/A
+verification: 7/7 passed
+
+## Phase 12 — Shipped 2026-12-16
+task_type: ship
+agent: ship-pipeline
+result: success
+pr: N/A
+verification: 8/8 passed

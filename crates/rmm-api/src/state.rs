@@ -11,6 +11,7 @@ use sqlx::PgPool;
 
 use crate::attestation::AttestationConfig;
 use crate::auth::Authenticator;
+use crate::recording_crypto::RecordingKeys;
 
 /// Compiled-in trust roots used to verify uploaded trust artifacts.
 #[derive(Debug, Clone, Default)]
@@ -149,6 +150,10 @@ pub struct AppState {
     pub attestation: Option<Arc<AttestationConfig>>,
     /// Directory holding shell session recordings (`RMM_RECORDING_DIR`).
     pub recording_dir: PathBuf,
+    /// Keys recordings are encrypted and decrypted with.
+    pub recording_keys: Arc<RecordingKeys>,
+    /// Plaintext size limit of one recording (`RMM_RECORDING_MAX_BYTES`).
+    pub recording_max_bytes: u64,
     /// Directory holding release artifacts, one file per SHA-256
     /// (`RMM_ARTIFACT_DIR`).
     pub artifact_dir: PathBuf,
@@ -156,6 +161,8 @@ pub struct AppState {
 
 /// Default for `RMM_RECORDING_DIR`.
 pub const DEFAULT_RECORDING_DIR: &str = "/var/lib/rmm/recordings";
+/// Default for `RMM_RECORDING_MAX_BYTES`.
+pub const DEFAULT_RECORDING_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Default for `RMM_ARTIFACT_DIR`.
 pub const DEFAULT_ARTIFACT_DIR: &str = "/var/lib/rmm/artifacts";
 
@@ -184,6 +191,8 @@ impl AppState {
             recording_dir: std::env::var_os("RMM_RECORDING_DIR")
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| PathBuf::from(DEFAULT_RECORDING_DIR), PathBuf::from),
+            recording_keys: Arc::new(RecordingKeys::default()),
+            recording_max_bytes: DEFAULT_RECORDING_MAX_BYTES,
             artifact_dir: std::env::var_os("RMM_ARTIFACT_DIR")
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| PathBuf::from(DEFAULT_ARTIFACT_DIR), PathBuf::from),
@@ -208,6 +217,14 @@ impl AppState {
     #[must_use]
     pub fn with_recording_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.recording_dir = dir.into();
+        self
+    }
+
+    /// Set the recording keys and the plaintext size limit of one recording.
+    #[must_use]
+    pub fn with_recording(mut self, keys: RecordingKeys, max_bytes: u64) -> Self {
+        self.recording_keys = Arc::new(keys);
+        self.recording_max_bytes = max_bytes;
         self
     }
 

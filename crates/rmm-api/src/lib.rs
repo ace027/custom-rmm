@@ -7,7 +7,9 @@ pub mod attestation;
 pub mod auth;
 pub mod distribution;
 pub mod enroll;
+pub mod fleet;
 pub mod recording;
+pub mod recording_crypto;
 pub mod relay;
 pub mod shell;
 pub mod state;
@@ -147,6 +149,8 @@ impl Modify for BearerAuth {
         admin::approve_device,
         admin::reject_device,
         admin::put_trust,
+        fleet::list_agents,
+        fleet::rollout,
         artifacts::upload_artifact,
         artifacts::download_artifact,
         actions::put_catalog,
@@ -165,6 +169,11 @@ impl Modify for BearerAuth {
         ErrorBody,
         admin::CreateTokenRequest,
         admin::CreateTokenResponse,
+        fleet::AgentRow,
+        fleet::AgentList,
+        fleet::LatestRelease,
+        fleet::VersionCount,
+        fleet::Rollout,
         artifacts::UploadResponse,
         actions::CatalogEntry,
         actions::IssueRequest,
@@ -210,6 +219,8 @@ pub fn router(state: AppState) -> Router {
             post(admin::reject_device),
         )
         .route("/api/v1/trust/{kind}", put(admin::put_trust))
+        .route("/api/v1/admin/agents", get(fleet::list_agents))
+        .route("/api/v1/admin/rollout", get(fleet::rollout))
         .route(
             "/api/v1/admin/artifacts",
             post(artifacts::upload_artifact).layer(DefaultBodyLimit::max(artifacts::BODY_LIMIT)),
@@ -275,6 +286,8 @@ mod tests {
             "/api/v1/devices/{device_id}/reject",
             "/api/v1/trust/{kind}",
             "/api/v1/admin/artifacts",
+            "/api/v1/admin/agents",
+            "/api/v1/admin/rollout",
             "/v1/artifacts/{sha256_hex}",
             "/api/v1/catalog",
             "/api/v1/agents/{agent_id}/actions",

@@ -438,6 +438,65 @@ fn heartbeat_from_an_active_agent_is_acked() {
     });
 }
 
+/// Whether the agent's stored version is `v`: re-reporting `v` changes nothing
+/// only then (the server tests have no direct row reader).
+async fn stored_version_is(url: &str, agent: Uuid, v: &str) -> bool {
+    let mut tx = admin_tx(url).await;
+    let change =
+        telemetry::record_heartbeat(&mut tx, agent, std::time::SystemTime::now().into(), Some(v))
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    change.is_none()
+}
+
+async fn version_events(url: &str, device: Uuid) -> usize {
+    events(url, device)
+        .await
+        .iter()
+        .filter(|e| e.r#type == "agent.version_changed")
+        .count()
+}
+
+#[test]
+fn a_newer_heartbeat_version_is_stored_once_with_one_event() {
+    let Some(url) = database_url() else { return };
+    block(async {
+        let s = seed(&url).await;
+        let p = processor(&url).await;
+        for _ in 0..2 {
+            let hb = Heartbeat {
+                agent_version: "0.2.0+abc".into(),
+                ..heartbeat()
+            };
+            let out = send(&p, &subject(s.client, s.agent, "hb"), &encode(&hb).unwrap()).await;
+            assert_eq!(out, acked());
+        }
+        assert!(stored_version_is(&url, s.agent, "0.2.0+abc").await);
+        assert_eq!(version_events(&url, s.device).await, 1);
+    });
+}
+
+#[test]
+fn a_garbage_heartbeat_version_leaves_the_stored_one_and_updates_last_seen() {
+    let Some(url) = database_url() else { return };
+    block(async {
+        let s = seed(&url).await;
+        let p = processor(&url).await;
+        for bad in ["not-a-version", &"1".repeat(65)] {
+            let hb = Heartbeat {
+                agent_version: bad.into(),
+                ..heartbeat()
+            };
+            let out = send(&p, &subject(s.client, s.agent, "hb"), &encode(&hb).unwrap()).await;
+            assert_eq!(out, acked());
+        }
+        assert_eq!(Stats::get(&p.stats.heartbeats), 2);
+        assert!(stored_version_is(&url, s.agent, "0.1.0").await);
+        assert_eq!(version_events(&url, s.device).await, 0);
+    });
+}
+
 #[test]
 fn first_inventory_writes_the_columns_and_one_event() {
     let Some(url) = database_url() else { return };

@@ -13,7 +13,7 @@ type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 async fn tx_as(pool: &PgPool, role: &str, scope: Scope) -> Tx {
     let mut tx = begin_scoped(pool, &scope, "test").await.unwrap();
-    sqlx::query(&format!("SET LOCAL ROLE {role}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE {role}"))) // test-only: fixed role names
         .execute(&mut *tx)
         .await
         .unwrap();

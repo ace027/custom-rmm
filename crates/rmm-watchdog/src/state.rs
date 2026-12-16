@@ -1,5 +1,6 @@
-//! `state.json`: which slot is active, the release sequence floor, known-bad
-//! artifact hashes and the trial in progress. Written atomically.
+//! `state.json`: which slot is active, the release, manifest and revocation
+//! sequence floors, known-bad artifact hashes and the trial in progress.
+//! Written atomically, with a `state.json.bak` copy as fallback.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -12,6 +13,8 @@ use crate::{AGENT_FILE, log};
 
 /// File name of the state inside the root.
 pub const STATE_FILE: &str = "state.json";
+/// Copy of the last saved state, used when `state.json` does not parse.
+pub const STATE_BACKUP_FILE: &str = "state.json.bak";
 /// Version assumed when the bootstrap binary does not report one.
 pub const UNKNOWN_VERSION: &str = "0.0.0";
 
@@ -89,10 +92,40 @@ pub struct State {
     pub previous: Option<Slot>,
     /// Releases must have a sequence number above this.
     pub release_seq_floor: u64,
+    /// Trust manifests must have a sequence number of at least this.
+    #[serde(default)]
+    pub manifest_seq_floor: u64,
+    /// Revocation lists must have a sequence number of at least this.
+    #[serde(default)]
+    pub revocations_seq_floor: u64,
     /// Hex SHA-256 of artifacts that failed a trial; never installed again.
     pub bad_hashes: Vec<String>,
     /// Trial in progress, if any.
     pub trial: Option<Trial>,
+}
+
+/// How [`State::load`] obtained the state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Load {
+    /// No state file: a fresh install, floors at 0.
+    Fresh,
+    /// Parsed from `state.json` or its backup.
+    Loaded,
+    /// A state file exists but nothing parses: bootstrap state, updates frozen.
+    Corrupt,
+}
+
+/// `None` when absent; `Some(Err(why))` when present but invalid.
+fn read_state(path: &Path) -> io::Result<Option<Result<State, String>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(match serde_json::from_slice::<State>(&bytes) {
+            Ok(s) if s.is_consistent() => Ok(s),
+            Ok(_) => Err("inconsistent".to_owned()),
+            Err(e) => Err(e.to_string()),
+        })),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 impl State {
@@ -103,46 +136,59 @@ impl State {
             active_version: version,
             previous: None,
             release_seq_floor: 0,
+            manifest_seq_floor: 0,
+            revocations_seq_floor: 0,
             bad_hashes: Vec::new(),
             trial: None,
         }
     }
 
-    /// Load `<root>/state.json`. A missing or corrupt file falls back to the
-    /// bootstrap slot, with the version reported by `bootstrap/rmm-agent
-    /// --version`; only other I/O errors are returned.
-    pub fn load(root: &Path) -> io::Result<Self> {
-        let path = root.join(STATE_FILE);
-        let why = match fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<State>(&bytes) {
-                Ok(s) if s.is_consistent() => return Ok(s),
-                Ok(_) => "inconsistent".to_owned(),
-                Err(e) => e.to_string(),
-            },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let version = bootstrap_version(root);
-                log(
-                    "state_initialized",
-                    serde_json::json!({ "active": "bootstrap", "active_version": version }),
-                );
-                return Ok(Self::bootstrap(version));
-            }
-            Err(e) => return Err(e),
-        };
+    /// Load `<root>/state.json`, falling back to `state.json.bak`. Neither
+    /// file present is a fresh install ([`Load::Fresh`]); a file present but
+    /// unparseable with no usable backup is [`Load::Corrupt`], and the
+    /// bootstrap state returned with it must not be saved over the file.
+    /// Only other I/O errors are returned.
+    pub fn load(root: &Path) -> io::Result<(Self, Load)> {
+        let main = read_state(&root.join(STATE_FILE))?;
+        if let Some(Ok(s)) = main {
+            return Ok((s, Load::Loaded));
+        }
+        let bak = read_state(&root.join(STATE_BACKUP_FILE))?;
+        if let Some(Ok(s)) = bak {
+            log("state_restored_from_backup", serde_json::json!({}));
+            return Ok((s, Load::Loaded));
+        }
         let version = bootstrap_version(root);
+        if main.is_none() && bak.is_none() {
+            // shortcut: both files absent is a fresh install (floors 0), per 10-CONTEXT.md.
+            // Residual risk: someone with write access to the root who deletes both files
+            // resets the floors. Upgrade: treat Fresh as Corrupt when slots/ holds a binary.
+            log(
+                "state_initialized",
+                serde_json::json!({ "active": "bootstrap", "active_version": version }),
+            );
+            return Ok((Self::bootstrap(version), Load::Fresh));
+        }
+        let why = [main, bak]
+            .into_iter()
+            .flatten()
+            .filter_map(Result::err)
+            .collect::<Vec<_>>();
         log(
             "state_corrupt",
-            serde_json::json!({ "error": why, "fallback": "bootstrap", "active_version": version }),
+            serde_json::json!({ "error": why, "frozen": true, "active_version": version }),
         );
-        Ok(Self::bootstrap(version))
+        Ok((Self::bootstrap(version), Load::Corrupt))
     }
 
-    /// Save to `<root>/state.json` (temp file, fsync, rename, fsync dir).
+    /// Save to `<root>/state.json` and `state.json.bak` (temp file, fsync,
+    /// rename, fsync dir).
     pub fn save(&self, root: &Path) -> io::Result<()> {
         let mut bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
         bytes.push(b'\n');
         fs::create_dir_all(root)?;
-        write_atomic(&root.join(STATE_FILE), &bytes)
+        write_atomic(&root.join(STATE_FILE), &bytes)?;
+        write_atomic(&root.join(STATE_BACKUP_FILE), &bytes)
     }
 
     fn is_consistent(&self) -> bool {

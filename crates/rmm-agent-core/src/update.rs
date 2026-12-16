@@ -10,7 +10,7 @@
 //! anything. The download channel is untrusted: the signed hash is the anchor.
 //!
 //! Layout written (watchdog contract): `manifest.env`, `release.env`,
-//! `artifact`, then `READY`.
+//! `revocations.env`, `artifact`, then `READY`.
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -37,6 +37,8 @@ pub const READY_FILE: &str = "READY";
 pub const RELEASE_FILE: &str = "release.env";
 /// Trust manifest envelope file name.
 pub const MANIFEST_FILE: &str = "manifest.env";
+/// Revocation list envelope file name.
+pub const REVOCATIONS_FILE: &str = "revocations.env";
 /// Staged artifact file name.
 pub const ARTIFACT_FILE: &str = "artifact";
 /// Watchdog state file inside the root (read only here).
@@ -159,14 +161,19 @@ fn sync_dir(dir: &Path) {
 }
 
 /// Decide about, download and stage `release` (already verified by the
-/// caller). `release_env` and `manifest_env` are the envelopes the watchdog
-/// verifies again.
+/// caller). `release_env`, `manifest_env` and `revocations_env` are the
+/// envelopes the watchdog verifies again; an empty `revocations_env` means the
+/// agent has no stored list and nothing is staged.
 pub async fn on_release(
     release: &ReleaseManifest,
     release_env: &[u8],
     manifest_env: &[u8],
+    revocations_env: &[u8],
     ctx: &UpdateCtx,
 ) -> UpdateOutcome {
+    if revocations_env.is_empty() {
+        return failed("no_revocations");
+    }
     let Ok(current) = semver::Version::parse(&ctx.current_version) else {
         return failed("bad_current_version");
     };
@@ -224,6 +231,7 @@ pub async fn on_release(
     let staged = (|| -> io::Result<()> {
         write_synced(&dir.join(MANIFEST_FILE), manifest_env)?;
         write_synced(&dir.join(RELEASE_FILE), release_env)?;
+        write_synced(&dir.join(REVOCATIONS_FILE), revocations_env)?;
         fs::rename(&part, dir.join(ARTIFACT_FILE))?;
         sync_dir(&dir);
         write_synced(&dir.join(READY_FILE), b"")?;
@@ -391,14 +399,22 @@ impl Updater {
         let verified = tokio::task::spawn_blocking(move || {
             let doc = verify_release_latest(&reply2, &agent, &store, &SystemClock)?;
             let manifest = store.trust_get(DocKind::Manifest).ok().flatten()?;
-            Some((doc, manifest))
+            // Read with the manifest, right after verifying, so the staged list
+            // is the one this release was checked against even if a refresh
+            // replaces it during the download.
+            let revocations = store
+                .trust_get(DocKind::Revocations)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            Some((doc, manifest, revocations))
         })
         .await
         .ok()
         .flatten();
         match verified {
-            Some((doc, manifest)) if doc == *release => {
-                on_release(release, &env.0, &manifest, &self.ctx).await
+            Some((doc, manifest, revocations)) if doc == *release => {
+                on_release(release, &env.0, &manifest, &revocations, &self.ctx).await
             }
             _ => failed("release_changed"),
         }

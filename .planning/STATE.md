@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 9 of 9 (complete)
-- **Status**: Phase 9 shipped (2026-11-02)
-- **Last Activity**: Phase 9 shipped (2026-11-02)
+- **Phase**: 13 of 13 (complete)
+- **Status**: Phase 12 shipped (2026-12-16)
+- **Last Activity**: Phase 12 shipped (2026-12-16)
 
 ## Progress
 ```
-[####################] 100% — 30/30 plans complete
+[####################] 100% — 38/38 plans complete
 ```
 
 ## Recent Decisions
@@ -27,6 +27,8 @@
 - Open a pull request for the working branch through the GitHub MCP tools so CI runs on every push (replaces the earlier "no PR" default; gh CLI is not available)
 - Phase 4 throughput check split (user-approved): real agent at 50 ms interval must land >= 40 batches in 20 s (sysinfo CPU sampling blocks 200 ms per sample); ingest capacity proven by a 10000-sample burst within 60 s
 - rmm-sign extended (user-approved quick task): `definition` doc type (validated with rmm-recipe, catalog role) and `keygen-command` for the online server command key (0600 seed file; no seed export for root, catalog or card keys)
+- Post-merge code read (quick task): the agent now refuses a release whose envelope or artifact hash is on the signed revocation list; the nginx shell-relay location no longer logs the ticket query string; technician-onboarding runbook corrected (agents refresh trust every 15 min). Open recommendations: watchdog manifest seq floor, release revocation in the watchdog, keystrokes in recordings, agent version storage, a production deployment profile
+- Dependency security upgrades (user-approved, 2026-12-16): url 2.5.9, serde_json 1.0.157, curve25519-dalek 5.1.0; sqlx 0.8 -> 0.9.1 and rusqlite 0.32 -> 0.43 (libsqlite3-sys 0.40, SQLite >= 3.54, RUSTSEC-2026-0459) since only one libsqlite3-sys may link; 7 audited dynamic SQL sites marked AssertSqlSafe; curve25519-dalek 4.1.3 (via nkeys and age) ignored as RUSTSEC-2026-0620 needs a nightly build
 
 ## Next Action
 All phases complete — project review finished!
@@ -105,3 +107,27 @@ All phases complete — project review finished!
 - Plan 09-01 (Wave 1): WiX package, xtask msi and agent enrollment flag — Complete
 - Plan 09-02 (Wave 2): MSI CI checks and Windows validation matrix — PARTIAL: I wrote the check script, the CI `msi` job and the runbook, and linked the runbook from `docs/dev-environment.md`. The plan's grep and yaml checks pass. The script and the CI job have never run, becau
 - Plan 09-02 (Wave 2): MSI CI checks and Windows validation matrix — Complete
+
+## Phase 10 Results
+(build started 2026-12-16)
+- Plan 10-01 (Wave 1): Watchdog manifest and revocation floors, revoked-release rejection — Complete
+- Plan 10-02 (Wave 2): Agent stages the revocation list; end-to-end checks and runbook — PARTIAL: The agent now stages revocations.env before READY, and the e2e script has checks 6-8. All verification passed except check-agent-no-sign.sh, which can't run here because cargo-xwin is missing. The ful
+- Plan 10-02 (Wave 2): Agent stages the revocation list; end-to-end checks and runbook — FAILED: Verification failed: bash scripts/e2e-update.sh
+- Plan 10-02 (Wave 2): Agent stages the revocation list; end-to-end checks and runbook — Complete
+
+## Phase 11 Results
+(build started 2026-12-16)
+- Plan 11-01 (Wave 1): Encrypted, input-free recordings with a size limit — FAILED: Verification failed: cargo deny check advisories bans licenses
+- Plan 11-01 (Wave 1): Encrypted, input-free recordings with a size limit — Complete
+- Plan 11-02 (Wave 2): Recording key in the dev stack, end-to-end check and runbook — Complete
+
+## Phase 12 Results
+(build started 2026-12-16)
+- Plan 12-01 (Wave 1): Server profile gate and check-config — Complete
+- Plan 12-02 (Wave 2): Production compose, env template, CI check and deployment runbook — Complete
+
+## Phase 13 Results
+(build started 2026-12-16)
+- Plan 13-01 (Wave 1): Store the reported agent version and record changes — Complete
+- Plan 13-02 (Wave 2): Agent and rollout API, end-to-end check and runbook — PARTIAL: Both admin endpoints, their tests, the regenerated OpenAPI, the e2e script changes and the runbook rewrite are done. `bash scripts/e2e-update.sh` was not verified. The dev stack fails to start because
+- Plan 13-02 (Wave 2): Agent and rollout API, end-to-end check and runbook — Complete

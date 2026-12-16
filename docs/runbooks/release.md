@@ -66,15 +66,64 @@ HTTP 204 means the server verified and stored it. 422 means verification failed 
 
 ## Watch the rollout
 
-- Agents that applied the update report the new `agent_version` in their heartbeats; compare against the number of active agents. Agents that are offline update when they reconnect.
-- On an endpoint, `rmm-watchdog status --root "%ProgramData%\RMM"` prints `state.json`: `active_version`, `trial` (set while a new build is being proven), `bad_hashes`, `release_seq_floor`. The watchdog logs one JSON line per transition (`release_staged`, `release_installed`, `trial_promoted`, `trial_rolled_back`, `release_rejected` with a `reason`).
-- Roll out to a few machines first by publishing during a quiet period and checking the first promotions before the rest reconnect.
+Agents report their version in every heartbeat and the server keeps it. Two read-only Admin endpoints show it. Keep the token in an environment variable (`ADMIN`), never inline in a command or script.
+
+Progress against the newest stored release:
+
+```sh
+curl -sS -H "Authorization: Bearer $ADMIN" https://rmm.example.com/api/v1/admin/rollout
+# {"latest_release":{"version":"1.4.0","seq":12},"total_active":240,"on_latest":180,"behind":60,
+#  "versions":[{"version":"1.3.2","count":60},{"version":"1.4.0","count":180}]}
+```
+
+- `latest_release` is the newest release stored on the server (`null` when there is none; then `on_latest` is 0 and `behind` equals `total_active`).
+- `total_active`, `on_latest`, `behind` and `versions` count active agents only. `behind` counts agents on a lower version, and agents whose stored version is not a semantic version. An agent on a higher version than the release counts as neither.
+- Offline agents stay in `behind` until they reconnect and update; the rollout is done when `behind` reaches 0 apart from machines you know are off.
+
+Who is on which version, with filters `client_id`, `version`, `status`, and paging `limit` (1 to 500, default 100) and `offset`:
+
+```sh
+curl -sS -H "Authorization: Bearer $ADMIN" \
+  'https://rmm.example.com/api/v1/admin/agents?version=1.3.2&status=active&limit=100'
+# {"agents":[{"agent_id":"...","client_id":"...","device_id":"...","hostname":"PC-017","status":"active",
+#   "version":"1.3.2","version_reported_at":"2027-01-10T08:00:00+00:00","last_seen":"2027-01-10T08:00:30+00:00"}],"total":60}
+```
+
+`version_reported_at` is when the version was last reported; an old value with an old `last_seen` means the machine is offline, not that the update failed. Each version change is also recorded as an `agent.version_changed` device event.
+
+On an endpoint, `rmm-watchdog status --root "%ProgramData%\RMM"` prints `state.json`: `active_version`, `trial` (set while a new build is being proven), `bad_hashes`, `release_seq_floor`. The watchdog logs one JSON line per transition (`release_staged`, `release_installed`, `trial_promoted`, `trial_rolled_back`, `release_rejected` with a `reason`).
+
+Roll out to a few machines first by publishing during a quiet period and checking the first promotions in `/api/v1/admin/agents` before the rest reconnect.
 
 ## Roll back
 
 Downgrades are rejected by design, on the agent and in the watchdog, so a release cannot be replaced by an older version number. To go back to the previous build, publish it again as a newer release: rebuild (or reuse the previous artifact bytes) with a higher version, for example `1.4.1`, a higher `seq`, and the previous build's hash. Agents install it like any other update.
 
 A build that starts but never reports healthy (crash, hang, no heartbeat within the health timeout) needs no action on the endpoint: the watchdog goes back to the previous slot by itself and records the hash in `bad_hashes`. The server keeps offering the release, the agent finds the hash in `bad_hashes` (`KnownBad`) and does nothing. Publish a fixed build with a higher version.
+
+## Revoke a release
+
+A release that must never install (even though it is correctly signed and the server still offers it) is revoked by publishing a new signed revocation list that names its artifact SHA-256 (or the release envelope's content id) in `revoked_hashes`. Sign it with the `artifact-revoke` role (the catalog key in the dev stack) and give it a `seq` above the current list; the validity window is at most 60 days. Keep every hash that is still revoked in the new list, because it replaces the old one.
+
+```sh
+cat > revocations.json <<'JSON'
+{"seq": 1800000000001, "issued_at": 1800000000, "expires_at": 1803000000, "revoked_hashes": ["<64 hex artifact sha256>"]}
+JSON
+rmm-sign sign --type revocations --in revocations.json --backend <artifact-revoke key backend> --out revocations.env
+curl -sS -X PUT --data-binary @revocations.env -H "Authorization: Bearer $ADMIN" \
+  -H 'Content-Type: application/octet-stream' https://rmm.example.com/api/v1/trust/revocations
+```
+
+What happens next:
+
+- Agents fetch the list on their next refresh (within 15 minutes or at reconnect). An offered release on the list is logged (`offered release is revoked`) and never downloaded or staged.
+- Every staged release carries the agent's stored revocation list as `revocations.env`. The watchdog verifies it again, raises `revocations_seq_floor` and rejects a release on the list with `release_rejected` reason `revoked`. A missing, invalid, expired or older list is rejected with `bad_revocations`; an agent without a stored list stages nothing (`no_revocations`).
+- A staged manifest older than the highest one the watchdog has accepted is rejected with `stale_manifest` (`manifest_seq_floor`).
+- A build that is already installed is not removed by revoking it. Publish a fixed build with a higher version.
+
+### `state_corrupt` freeze
+
+If `state.json` and `state.json.bak` are both unreadable, the watchdog cannot know its sequence floors and known-bad hashes. It keeps running the bootstrap agent, logs `state_corrupt` with `frozen: true` and rejects every staged release with `state_corrupt` (updates are frozen) instead of resetting the floors. To clear it: stop the watchdog, inspect both files, restore a good copy of `state.json` (or, if none exists, delete both files so the watchdog starts as a fresh install, accepting that the floors and `bad_hashes` start at zero), then start the watchdog again.
 
 ## What `bad_hashes` means
 
@@ -87,6 +136,9 @@ A build that starts but never reports healthy (crash, hang, no heartbeat within 
 | Agent log `update failed ... hash_mismatch` | The stored artifact differs from the signed hash: upload again and publish a new release. |
 | `release_rejected` `bad_manifest` / `bad_release` | The staged manifest does not chain to the compiled root keys, or the release was not signed with the `release` role. |
 | `release_rejected` `replayed_seq` | `seq` is not above the one installed last. |
+| `release_rejected` `stale_manifest` | The staged manifest has a lower `seq` than one the watchdog already accepted. |
+| `release_rejected` `bad_revocations` / `revoked` | The staged revocation list is missing, invalid, expired or older than the accepted one; or the release is on it. |
+| `release_rejected` `state_corrupt` | `state.json` and its backup are unreadable; see the freeze above. |
 | `release_rejected` `downgrade` | The version is not higher than the active one. |
 | `trial_rolled_back` | The new build did not report healthy in time; read the agent's own log first. |
 | Agent log `no watchdog root: updates are disabled` | The agent runs without `rmm-watchdog` (set `RMM_WATCHDOG_ROOT` if the root is elsewhere). |

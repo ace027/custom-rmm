@@ -21,7 +21,7 @@ docker build --network host \
 
 # Auth callout issuer: generate an account nkey once and keep it in deploy/.env.
 if [[ -z $(sed -n 's/^RMM_AUTHD_ISSUER_SEED=//p' deploy/.env) ]]; then
-  keys=$(docker run --rm rmm-server:dev gen-nkey --type account)
+  keys=$(docker run --rm -e RMM_PROFILE=dev rmm-server:dev gen-nkey --type account)
   seed=$(sed -n 's/^seed=//p' <<<"$keys")
   pub=$(sed -n 's/^public=//p' <<<"$keys")
   [[ $seed == SA* && $pub == A* ]] || { echo "error: gen-nkey failed" >&2; exit 1; }
@@ -42,6 +42,21 @@ if [[ ! -f $auth/dev-key.pem || ! -f $auth/dev-pub.pem ]]; then
   # The server containers run as uid 10001; dev-only key, deploy/dev is gitignored.
   chmod 644 "$auth/dev-key.pem" "$auth/dev-pub.pem"
   echo "generated dev token issuer key in $auth"
+fi
+
+# Dev recording key (64 hex chars, mode 0600, throwaway). Created once and kept
+# on reruns: a new key would make earlier dev recordings unreadable. The API
+# container runs as uid 10001, so hand the file to it (root or passwordless sudo).
+key=deploy/dev/recording.key
+if [[ ! -f $key ]]; then
+  (umask 077 && head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$key")
+  chmod 600 "$key"
+  if [[ $(id -u) -eq 0 ]]; then
+    chown 10001:10001 "$key"
+  elif ! sudo -n chown 10001:10001 "$key" 2>/dev/null; then
+    echo "warning: cannot chown $key to uid 10001; the API cannot read it and shell recording stays unavailable" >&2
+  fi
+  echo "generated dev recording key in $key"
 fi
 
 # Dev trust chain: keys, signed manifest, revocations and spooler definition.

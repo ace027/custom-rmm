@@ -37,5 +37,6 @@ GitHub Actions runs lint, Windows cross-compilation, Linux tests and native Wind
 
 ## Documents
 
+- Production deployment: [docs/runbooks/deployment.md](docs/runbooks/deployment.md)
 - Product spec: [docs/spec.md](docs/spec.md)
 - Phase 1 design: [.planning/explorations/2026-10-31-rmm-backend-phase1-design.md](.planning/explorations/2026-10-31-rmm-backend-phase1-design.md)

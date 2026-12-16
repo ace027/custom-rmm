@@ -5,11 +5,16 @@ the output is deterministic and CI checks it with `git diff --exit-code`.
 
 All times are relative to `NOW = 1800000000`; tests must verify at `NOW`. Releases are
 issued NOW-86400 and expire NOW+30 days. Key seeds: root 0x11, catalog 0x22,
-release 0x55 (repeated 32 times).
+release 0x55, old release 0x56 (repeated 32 times).
 
 - `root.pub.hex`: the root public key (single root, threshold 1).
-- `manifest.env`: root-signed manifest (seq 1). Release key holds release; catalog key holds
-catalog. Thresholds 1.
+- `manifest.env`: root-signed manifest (seq 2). Release key holds release; catalog key holds
+catalog and artifact-revoke. Revokes the old release key. Thresholds 1.
+- `manifest-old.env`: seq 1, the same plus a release cert for the old release key.
+- `revocations.env`: catalog-signed list (seq 2), empty. `revocations-old.env`: seq 1, empty.
+`revocations-artifact.env`: seq 3, lists the sha256 of `agent-0.1.1.sh`.
+`revocations-envelope.env`: seq 3, lists the content id of `release-0.1.1.env`.
+`revocations-expired.env`: seq 4, expired at NOW-30 days.
 - `agent-0.1.1.sh`: shell 'agent' that writes `health.json` with version 0.1.1 and its pid.
 - `agent-silent.sh`: never writes a health signal. `agent-crash.sh`: exits 3 at once.
 - `release-0.1.1.env`: seq 2, version 0.1.1, `agent-0.1.1.sh` for linux-x86_64 and windows-x86_64.
@@ -19,3 +24,4 @@ that file with its last byte flipped.
 - `release-wrong-role.env`: seq 5, version 0.1.3, same artifact, signed by the catalog key.
 - `release-silent.env`: seq 6, version 0.1.4, `agent-silent.sh`.
 - `release-crash.env`: seq 7, version 0.1.5, `agent-crash.sh`.
+- `release-revoked-key.env`: seq 8, version 0.1.6, `agent-0.1.1.sh`, signed by the old release key.

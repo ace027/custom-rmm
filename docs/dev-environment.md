@@ -4,6 +4,9 @@ A Docker Compose stack runs Timescale (Postgres 17), NATS (JetStream and
 WebSocket), nginx with TLS, and the `rmm-server` processes `api`, `ingest`,
 `authd` and `migrate`.
 
+`deploy/compose.yaml` is for development only. A production deployment uses
+`deploy/compose.prod.yaml`; see [runbooks/deployment.md](runbooks/deployment.md).
+
 ## Prerequisites
 
 - Docker with the Compose plugin
@@ -267,7 +270,13 @@ authenticator instead of a YubiKey. `scripts/dev-trust.sh` creates
 `deploy/dev/webauthn/` (the dev FIDO attestation root, `attestation-root.pem`,
 its key and `aaguid.hex`) with `cargo run -p xtask -- fake-authn ca --out DIR`,
 and `deploy/dev/recordings/` (where the API container writes session
-recordings, asciicast v2, one file per session). The API mounts the first
+recordings, asciicast v2, encrypted, one `.cast.enc` file per session). The
+recording key is `deploy/dev/recording.key` (64 hex chars, mode 0600, owned by
+uid 10001), created once by `scripts/dev-up.sh` (reruns keep it; delete it and
+the recordings together to start over) and mounted read-only as
+`RMM_RECORDING_KEY_FILE`. It is a throwaway dev key; see
+`docs/runbooks/recordings.md`. Without it the API starts with a warning and
+shell sessions close with `recording_unavailable`. The API mounts the first
 read-only; `deploy/.env` needs `RMM_WEBAUTHN_ATTESTATION_ROOTS` and
 `RMM_WEBAUTHN_AAGUIDS` from `deploy/.env.example` (the e2e script appends them
 when missing). The dev AAGUID is `726d6d2d6465762d66616b652d6b6579`
@@ -315,7 +324,15 @@ staged again; (3) a signed 0.1.0 is skipped as a downgrade, and planted in
 `pending/` the watchdog rejects it; (4) an artifact whose bytes differ from the
 signed hash is rejected by the agent, and one altered in `pending/` by the
 watchdog (both `hash_mismatch`); (5) `kill -9` of the agent starts a new one
-within 10 s. The server does not store the agent version, so the script reads
+within 10 s; (6) a signed revocation list naming a new 0.1.3 artifact is
+published, then the release: the agent logs it as revoked and stages nothing,
+and planted in `pending/` (with the current manifest and revocation list) the
+watchdog rejects it with `revoked`; (7) a `pending/` whose manifest has a lower
+`seq` than the accepted one is rejected with `stale_manifest`; (8)
+`manifest_seq_floor` and `revocations_seq_floor` in `state.json` equal the
+published sequence numbers. Every release the agent stages now carries
+`revocations.env`. The script publishes its own revocation list first and an
+empty one on exit. The server does not store the agent version, so the script reads
 the new version from `health.json`, which the agent writes only after a
 heartbeat went out, and checks that `last_seen` keeps advancing. The agent
 stages updates only when `RMM_WATCHDOG_ROOT` (default: the parent of the state

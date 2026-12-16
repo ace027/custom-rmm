@@ -6,42 +6,90 @@
       {
         "ordinal": 0,
         "name": "os_version",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenant.device",
+            "name": "os_version"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "cpu_model",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tenant.device",
+            "name": "cpu_model"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "cpu_cores",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tenant.device",
+            "name": "cpu_cores"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "ram_bytes",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tenant.device",
+            "name": "ram_bytes"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "disk_total_bytes",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tenant.device",
+            "name": "disk_total_bytes"
+          }
+        }
       },
       {
         "ordinal": 5,
         "name": "disk_free_bytes",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tenant.device",
+            "name": "disk_free_bytes"
+          }
+        }
       },
       {
         "ordinal": 6,
         "name": "last_boot",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "tenant.device",
+            "name": "last_boot"
+          }
+        }
       },
       {
         "ordinal": 7,
         "name": "inventory_hash",
-        "type_info": "Bytea"
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "tenant.device",
+            "name": "inventory_hash"
+          }
+        }
       }
     ],
     "parameters": {

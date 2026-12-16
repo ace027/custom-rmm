@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into tenant.device_event (client_id, device_id, at, type, before, after) values ($1, $2, $3, 'agent.version_changed', $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b10fd302a9e87995c7b47f67ee08fc2a91ddd8392e73ab5fb52e6c8771a71f8d"
+}

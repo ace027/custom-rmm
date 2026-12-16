@@ -315,9 +315,11 @@ pub async fn transition_agent_status(
     to: &str,
 ) -> Result<Option<AgentRow>> {
     let from: Vec<String> = from.iter().map(|s| (*s).to_owned()).collect();
-    let row = sqlx::query(&format!(
+    let row = // Audited: only compile-time column/RETURNING constants are interpolated;
+    // every value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "update tenant.agent set status = $3 where id = $1 and status = any($2) {AGENT_RETURNING}"
-    ))
+    )))
     .bind(agent_id)
     .bind(from)
     .bind(to)
@@ -355,10 +357,12 @@ pub async fn approve_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<Option<A
     };
     let client_id: Uuid = dev.try_get("client_id")?;
     let clone_of: Option<Uuid> = dev.try_get("possible_clone_of")?;
-    let activated = sqlx::query(&format!(
+    let activated = // Audited: only compile-time column/RETURNING constants are interpolated;
+    // every value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "update tenant.agent set status = 'active'
          where device_id = $1 and status = 'suspect_clone' {AGENT_RETURNING}"
-    ))
+    )))
     .bind(device_id)
     .fetch_all(&mut **tx)
     .await?
@@ -366,18 +370,23 @@ pub async fn approve_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<Option<A
     .map(agent_row)
     .collect::<Result<Vec<_>>>()?;
     let superseded = match clone_of {
-        Some(old) => sqlx::query(&format!(
-            "update tenant.agent set status = 'superseded'
+        Some(old) =>
+        // Audited: only compile-time column/RETURNING constants are interpolated;
+        // every value is a bind parameter.
+        {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "update tenant.agent set status = 'superseded'
              where device_id = $1 and client_id = $2 and status in ('active', 'suspect_clone')
              {AGENT_RETURNING}"
-        ))
-        .bind(old)
-        .bind(client_id)
-        .fetch_all(&mut **tx)
-        .await?
-        .iter()
-        .map(agent_row)
-        .collect::<Result<Vec<_>>>()?,
+            )))
+            .bind(old)
+            .bind(client_id)
+            .fetch_all(&mut **tx)
+            .await?
+            .iter()
+            .map(agent_row)
+            .collect::<Result<Vec<_>>>()?
+        }
         None => Vec::new(),
     };
     Ok(Some(Approval {
@@ -405,10 +414,12 @@ pub async fn reject_device(
         return Ok(None);
     };
     let client_id: Uuid = dev.try_get("client_id")?;
-    let revoked = sqlx::query(&format!(
+    let revoked = // Audited: only compile-time column/RETURNING constants are interpolated;
+    // every value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "update tenant.agent set status = 'revoked'
          where device_id = $1 and status in ('active', 'suspect_clone') {AGENT_RETURNING}"
-    ))
+    )))
     .bind(device_id)
     .fetch_all(&mut **tx)
     .await?
