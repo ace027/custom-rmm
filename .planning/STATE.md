@@ -2,8 +2,8 @@
 
 ## Current Position
 - **Phase**: 13 of 13 (executing)
-- **Status**: Phase 13 executing — Plan 13-01 complete
-- **Last Activity**: Plan 13-01 execution (2026-12-16)
+- **Status**: Phase 13 executing — Plan 13-02 failed
+- **Last Activity**: Plan 13-02 execution (2026-12-16)
 
 ## Progress
 ```
@@ -129,3 +129,4 @@ Run `/triad:plan 13` to plan Phase 13: Agent version tracking and rollout visibi
 ## Phase 13 Results
 (build started 2026-12-16)
 - Plan 13-01 (Wave 1): Store the reported agent version and record changes — Complete
+- Plan 13-02 (Wave 2): Agent and rollout API, end-to-end check and runbook — PARTIAL: Both admin endpoints, their tests, the regenerated OpenAPI, the e2e script changes and the runbook rewrite are done. `bash scripts/e2e-update.sh` was not verified. The dev stack fails to start because
