@@ -27,6 +27,14 @@
 #       (hash_mismatch)
 #   (5) kill -9 of the agent child: the watchdog starts a new agent (new pid)
 #       within 10 s
+#   (6) a signed revocation list naming the hash of a new signed 0.1.3 release
+#       is published, then that release: the agent logs it as revoked and stages
+#       nothing; planted in pending/ with the current manifest and revocation
+#       list the watchdog rejects it with revoked
+#   (7) a complete pending/ whose manifest.env is older (lower seq) than the
+#       one the watchdog already accepted is rejected with stale_manifest
+#   (8) state.json manifest_seq_floor and revocations_seq_floor equal the
+#       published sequence numbers
 #
 # (4) needs bytes the server would never serve: the stored artifact file is
 # altered in deploy/dev/artifacts (same size) after it was uploaded. Needs
@@ -96,6 +104,10 @@ cleanup() {
   # Leave the dev database with a release no agent acts on, and no artifacts.
   if [[ -n $ADMIN && -n ${NEUTRAL_READY:-} ]]; then
     (publish_neutral) >/dev/null 2>&1 || true
+  fi
+  # Leave the dev database with a revocation list that revokes nothing.
+  if [[ -n $ADMIN && -n ${REV_READY:-} ]]; then
+    (revocations revclear "") >/dev/null 2>&1 || true
   fi
   local h
   for h in "${UPLOADED[@]}"; do "${SUDO[@]}" rm -f "$ARTIFACTS/$h" 2>/dev/null || true; done
@@ -189,6 +201,25 @@ publish_neutral() {
   sign_release "neutral$NEUTRAL_N" 0.0.1 "$(printf '00%.0s' $(seq 1 32))" 1
   publish_env "neutral$NEUTRAL_N"
 }
+# revocations <name> <hash-or-empty>: sign a revocation list (catalog key, seq
+# above every earlier one) revoking the hash, publish it and remember it as the
+# current list (REV_CUR, REV_SEQ) that plant() stages.
+revocations() {
+  local now hashes= code
+  now=$(date +%s)
+  [[ -z $2 ]] || hashes="\"$2\""
+  REV_SEQ=$(date +%s%N)
+  cat >"$WORK/$1.json" <<JSON
+{"seq": $REV_SEQ, "issued_at": $((now - 60)), "expires_at": $((now + 45 * 86400)), "revoked_hashes": [$hashes]}
+JSON
+  RMM_SIGN_PASSPHRASE=dev-only "$SIGN" sign --type revocations --in "$WORK/$1.json" \
+    --backend "file:$TRUST/catalog.age" --out "$WORK/$1.env" --yes --force >/dev/null 2>"$WORK/sign.err" \
+    || fail "sign revocations $1: $(cat "$WORK/sign.err")"
+  code=$(curl_api -o "$WORK/put.out" -w '%{http_code}' -X PUT "$SERVER/api/v1/trust/revocations" \
+    -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/octet-stream' --data-binary "@$WORK/$1.env")
+  [[ $code == 204 ]] || fail "publish revocations $1: HTTP $code $(cat "$WORK/put.out")"
+  REV_CUR=$WORK/$1.env
+}
 # release <name> <version> <file>: upload, sign and publish.
 release() {
   upload_artifact "$3"
@@ -197,12 +228,15 @@ release() {
   publish_env "$1"
 }
 
-# plant <release-env-name> <artifact-file>: a complete pending/ appears at once.
+# plant <release-env-name> <artifact-file> [manifest-file]: a complete pending/
+# appears at once, with the current manifest (or the given one) and the current
+# revocation list.
 plant() {
   rm -rf "$WORK/plant"
   mkdir -p "$WORK/plant"
-  cp "$TRUST/manifest.env" "$WORK/plant/manifest.env"
+  cp "${3:-$TRUST/manifest.env}" "$WORK/plant/manifest.env"
   cp "$WORK/$1.env" "$WORK/plant/release.env"
+  cp "$REV_CUR" "$WORK/plant/revocations.env"
   cp "$2" "$WORK/plant/artifact"
   : >"$WORK/plant/READY"
   local i
@@ -252,6 +286,10 @@ ns() {
 # Whatever an earlier run left as the latest release must not be acted on.
 publish_neutral
 NEUTRAL_READY=1
+# The list every agent stages with its releases: known, so planted releases can
+# carry the same one.
+revocations rev0 ""
+REV_READY=1
 
 tag=$RANDOM$RANDOM
 C1=$(q "insert into tenant.client (name) values ('e2e-update-$tag') returning id")
@@ -386,5 +424,51 @@ until [[ -n $NEW && $NEW != "$OLD" ]]; do
 done
 [[ $(cat "/proc/$NEW/comm") == rmm-agent ]] || fail "(5) new child $NEW is '$(cat "/proc/$NEW/comm")'"
 pass "(5) kill -9 of agent $OLD: new agent $NEW started $((SECONDS - T5)) s later (budget $RESTART_BUDGET s)"
+
+# ------------------------------------------------------------------- (6)
+
+printf '#!/bin/sh\n# revoked %s\nexec sleep 100000\n' "$tag" >"$WORK/agent-0.1.5"
+chmod +x "$WORK/agent-0.1.5"
+publish_neutral
+upload_artifact "$WORK/agent-0.1.5"
+REVOKED=$UP_HASH
+sign_release rel015 0.1.3 "$REVOKED" "$(stat -c %s "$WORK/agent-0.1.5")"
+revocations rev6 "$REVOKED"
+# Let the agent refresh (trust first, then release) before the release appears.
+sleep 8
+publish_env rel015
+await_log 'offered release is revoked.*version=0\.1\.3|version=0\.1\.3.*offered release is revoked' 60 "(6)"
+sleep 7
+[[ ! -e $RDIR/pending ]] || fail "(6) a revoked release was staged"
+pass "(6) the agent logged the revoked 0.1.3 release and staged nothing"
+plant rel015 "$WORK/agent-0.1.5"
+await_log '"event":"release_rejected".*"reason":"revoked"|"reason":"revoked".*"event":"release_rejected"' 30 "(6)"
+[[ $(st "s['active_version']") == 0.1.1 && $(st "s['trial']") == None ]] || fail "(6) state changed: $(cat "$RDIR/state.json")"
+pass "(6) a revoked release planted in pending/ was rejected by the watchdog with revoked"
+
+# ------------------------------------------------------------------- (7)
+
+# The dev manifest, re-signed by the root key with a lower seq: valid on its
+# own, but older than the one the watchdog accepted.
+MANIFEST_SEQ=$(jget seq <"$TRUST/manifest.json")
+python3 -I - "$TRUST/manifest.json" "$WORK/manifest-old.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+m["seq"] -= 1
+json.dump(m, open(sys.argv[2], "w"))
+PY
+RMM_SIGN_PASSPHRASE=dev-only "$SIGN" sign --type manifest --in "$WORK/manifest-old.json" \
+  --backend "file:$TRUST/root.age" --out "$WORK/manifest-old.env" --yes --force >/dev/null 2>"$WORK/sign.err" \
+  || fail "(7) sign old manifest: $(cat "$WORK/sign.err")"
+plant rel014 "$WORK/agent-0.1.4" "$WORK/manifest-old.env"
+await_log '"event":"release_rejected".*"reason":"stale_manifest"|"reason":"stale_manifest".*"event":"release_rejected"' 30 "(7)"
+[[ $(st "s['active_version']") == 0.1.1 && $(st "s['trial']") == None ]] || fail "(7) state changed: $(cat "$RDIR/state.json")"
+pass "(7) a pending/ with an older manifest was rejected by the watchdog with stale_manifest"
+
+# ------------------------------------------------------------------- (8)
+
+[[ $(st "s['manifest_seq_floor']") == "$MANIFEST_SEQ" ]] || fail "(8) manifest_seq_floor is $(st "s['manifest_seq_floor']"), published $MANIFEST_SEQ"
+[[ $(st "s['revocations_seq_floor']") == "$REV_SEQ" ]] || fail "(8) revocations_seq_floor is $(st "s['revocations_seq_floor']"), published $REV_SEQ"
+pass "(8) state.json floors equal the published manifest ($MANIFEST_SEQ) and revocation list ($REV_SEQ) sequence numbers"
 
 echo "e2e update: all checks passed"

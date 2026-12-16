@@ -105,7 +105,14 @@ fn ctx(url: &str, root: &Path) -> UpdateCtx {
 }
 
 async fn run(rel: &ReleaseManifest, ctx: &UpdateCtx) -> UpdateOutcome {
-    on_release(rel, b"release-env", b"manifest-env", ctx).await
+    on_release(
+        rel,
+        b"release-env",
+        b"manifest-env",
+        b"revocations-env",
+        ctx,
+    )
+    .await
 }
 
 #[tokio::test]
@@ -128,13 +135,26 @@ async fn newer_release_is_staged_with_ready_last() {
         fs::read(pending.join("manifest.env")).unwrap(),
         b"manifest-env"
     );
+    assert_eq!(
+        fs::read(pending.join("revocations.env")).unwrap(),
+        b"revocations-env"
+    );
     assert_eq!(fs::read(pending.join("READY")).unwrap(), b"");
     let mut names: Vec<_> = fs::read_dir(&pending)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     names.sort();
-    assert_eq!(names, ["READY", "artifact", "manifest.env", "release.env"]);
+    assert_eq!(
+        names,
+        [
+            "READY",
+            "artifact",
+            "manifest.env",
+            "release.env",
+            "revocations.env"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -233,4 +253,13 @@ async fn release_without_an_artifact_for_this_platform_fails() {
         run(&rel, &c).await,
         UpdateOutcome::Failed("no_artifact_for_platform".into())
     );
+}
+
+#[tokio::test]
+async fn no_stored_revocation_list_stages_nothing() {
+    let dir = TempDir::new();
+    let c = ctx("http://127.0.0.1:1", &dir.0);
+    let out = on_release(&release("0.1.1", BODY), b"r", b"m", b"", &c).await;
+    assert_eq!(out, UpdateOutcome::Failed("no_revocations".into()));
+    assert!(!dir.0.join("pending").exists());
 }

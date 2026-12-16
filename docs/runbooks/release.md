@@ -76,6 +76,30 @@ Downgrades are rejected by design, on the agent and in the watchdog, so a releas
 
 A build that starts but never reports healthy (crash, hang, no heartbeat within the health timeout) needs no action on the endpoint: the watchdog goes back to the previous slot by itself and records the hash in `bad_hashes`. The server keeps offering the release, the agent finds the hash in `bad_hashes` (`KnownBad`) and does nothing. Publish a fixed build with a higher version.
 
+## Revoke a release
+
+A release that must never install (even though it is correctly signed and the server still offers it) is revoked by publishing a new signed revocation list that names its artifact SHA-256 (or the release envelope's content id) in `revoked_hashes`. Sign it with the `artifact-revoke` role (the catalog key in the dev stack) and give it a `seq` above the current list; the validity window is at most 60 days. Keep every hash that is still revoked in the new list, because it replaces the old one.
+
+```sh
+cat > revocations.json <<'JSON'
+{"seq": 1800000000001, "issued_at": 1800000000, "expires_at": 1803000000, "revoked_hashes": ["<64 hex artifact sha256>"]}
+JSON
+rmm-sign sign --type revocations --in revocations.json --backend <artifact-revoke key backend> --out revocations.env
+curl -sS -X PUT --data-binary @revocations.env -H "Authorization: Bearer $ADMIN" \
+  -H 'Content-Type: application/octet-stream' https://rmm.example.com/api/v1/trust/revocations
+```
+
+What happens next:
+
+- Agents fetch the list on their next refresh (within 15 minutes or at reconnect). An offered release on the list is logged (`offered release is revoked`) and never downloaded or staged.
+- Every staged release carries the agent's stored revocation list as `revocations.env`. The watchdog verifies it again, raises `revocations_seq_floor` and rejects a release on the list with `release_rejected` reason `revoked`. A missing, invalid, expired or older list is rejected with `bad_revocations`; an agent without a stored list stages nothing (`no_revocations`).
+- A staged manifest older than the highest one the watchdog has accepted is rejected with `stale_manifest` (`manifest_seq_floor`).
+- A build that is already installed is not removed by revoking it. Publish a fixed build with a higher version.
+
+### `state_corrupt` freeze
+
+If `state.json` and `state.json.bak` are both unreadable, the watchdog cannot know its sequence floors and known-bad hashes. It keeps running the bootstrap agent, logs `state_corrupt` with `frozen: true` and rejects every staged release with `state_corrupt` (updates are frozen) instead of resetting the floors. To clear it: stop the watchdog, inspect both files, restore a good copy of `state.json` (or, if none exists, delete both files so the watchdog starts as a fresh install, accepting that the floors and `bad_hashes` start at zero), then start the watchdog again.
+
 ## What `bad_hashes` means
 
 `bad_hashes` in `state.json` lists SHA-256 values of artifacts that failed a trial on this endpoint. The watchdog never installs them again and the agent does not download them. It is per endpoint and persistent. The same bytes are never retried; a fixed build has a different hash. Do not edit the file by hand; reinstalling the agent resets it.
@@ -87,6 +111,9 @@ A build that starts but never reports healthy (crash, hang, no heartbeat within 
 | Agent log `update failed ... hash_mismatch` | The stored artifact differs from the signed hash: upload again and publish a new release. |
 | `release_rejected` `bad_manifest` / `bad_release` | The staged manifest does not chain to the compiled root keys, or the release was not signed with the `release` role. |
 | `release_rejected` `replayed_seq` | `seq` is not above the one installed last. |
+| `release_rejected` `stale_manifest` | The staged manifest has a lower `seq` than one the watchdog already accepted. |
+| `release_rejected` `bad_revocations` / `revoked` | The staged revocation list is missing, invalid, expired or older than the accepted one; or the release is on it. |
+| `release_rejected` `state_corrupt` | `state.json` and its backup are unreadable; see the freeze above. |
 | `release_rejected` `downgrade` | The version is not higher than the active one. |
 | `trial_rolled_back` | The new build did not report healthy in time; read the agent's own log first. |
 | Agent log `no watchdog root: updates are disabled` | The agent runs without `rmm-watchdog` (set `RMM_WATCHDOG_ROOT` if the root is elsewhere). |
