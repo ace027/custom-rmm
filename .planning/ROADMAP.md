@@ -180,4 +180,4 @@
 | 10 | 2 | 2 | Complete |
 | 11 | 2 | 2 | Complete |
 | 12 | 2 | 2 | Complete |
-| 13 | 2 | 2 | Complete |
+| 13 | 2 | 2 | Shipped |
