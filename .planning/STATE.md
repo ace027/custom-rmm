@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 10 of 13 (executing)
-- **Status**: Phase 10 executing — Plan 10-02 failed
+- **Phase**: 10 of 13 (partial — 1 plan(s) failed)
+- **Status**: Phase 10 partial — 10-02 failed, stopped after wave 2, review needed
 - **Last Activity**: Plan 10-02 execution (2026-12-16)
 
 ## Progress
@@ -30,7 +30,7 @@
 - Post-merge code read (quick task): the agent now refuses a release whose envelope or artifact hash is on the signed revocation list; the nginx shell-relay location no longer logs the ticket query string; technician-onboarding runbook corrected (agents refresh trust every 15 min). Open recommendations: watchdog manifest seq floor, release revocation in the watchdog, keystrokes in recordings, agent version storage, a production deployment profile
 
 ## Next Action
-Run `/triad:build 10` — phases 10-13 are planned; build them in order (10 and 13 both extend scripts/e2e-update.sh).
+Fix the failed plans and run `/triad:build` again (completed plans are kept), or run `/triad:review`
 
 ## Phase 1 Results
 (build started 2026-10-31)
