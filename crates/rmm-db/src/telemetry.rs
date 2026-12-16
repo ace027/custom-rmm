@@ -104,6 +104,75 @@ pub async fn touch_heartbeat(tx: &mut Tx<'_>, agent_id: Uuid, at: DateTime<Utc>)
     Ok(())
 }
 
+/// A reported agent version that differs from the stored one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionChange {
+    /// Version stored before the heartbeat.
+    pub from: String,
+    /// Version now stored.
+    pub to: String,
+}
+
+/// Record that the agent was seen at `at`. With `version`, also record it and
+/// when it was reported, unless a newer report is already stored (out-of-order
+/// heartbeat); `None` leaves the version fields alone. A changed version
+/// appends one `agent.version_changed` event (`before`/`after` hold
+/// `{"version": ..}`) and is returned. One statement reads the old row and
+/// writes the new one.
+pub async fn record_heartbeat(
+    tx: &mut Tx<'_>,
+    agent_id: Uuid,
+    at: DateTime<Utc>,
+    version: Option<&str>,
+) -> Result<Option<VersionChange>> {
+    let row = sqlx::query!(
+        "update tenant.agent a set last_seen = $2, \
+         version_reported_at = case when $3::text is not null \
+             and (a.version_reported_at is null or a.version_reported_at <= $2) \
+             then $2 else a.version_reported_at end, \
+         version = case when $3::text is not null \
+             and (a.version_reported_at is null or a.version_reported_at <= $2) \
+             then $3 else a.version end \
+         from (select id, version from tenant.agent where id = $1 for update) o \
+         where a.id = o.id \
+         returning o.version as old_version, a.version as new_version, a.client_id, a.device_id",
+        agent_id,
+        at,
+        version
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    if row.old_version == row.new_version {
+        return Ok(None);
+    }
+    sqlx::query!(
+        "insert into tenant.device_event (client_id, device_id, at, type, before, after) \
+         values ($1, $2, $3, 'agent.version_changed', $4, $5)",
+        row.client_id,
+        row.device_id,
+        at,
+        version_json(&row.old_version),
+        version_json(&row.new_version)
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(Some(VersionChange {
+        from: row.old_version,
+        to: row.new_version,
+    }))
+}
+
+fn version_json(v: &str) -> JsonValue {
+    JsonValue::Object(
+        [("version".to_owned(), JsonValue::from(v))]
+            .into_iter()
+            .collect(),
+    )
+}
+
 struct Current {
     os_version: Option<String>,
     cpu_model: Option<String>,
