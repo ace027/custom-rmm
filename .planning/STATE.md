@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 10 of 13 (partial — 1 plan(s) failed)
-- **Status**: Phase 10 partial — 10-02 failed, stopped after wave 2, review needed
+- **Phase**: 10 of 13 (executing)
+- **Status**: Phase 10 executing — Plan 10-02 failed
 - **Last Activity**: Plan 10-02 execution (2026-12-16)
 
 ## Progress
@@ -111,3 +111,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 (build started 2026-12-16)
 - Plan 10-01 (Wave 1): Watchdog manifest and revocation floors, revoked-release rejection — Complete
 - Plan 10-02 (Wave 2): Agent stages the revocation list; end-to-end checks and runbook — PARTIAL: The agent now stages revocations.env before READY, and the e2e script has checks 6-8. All verification passed except check-agent-no-sign.sh, which can't run here because cargo-xwin is missing. The ful
+- Plan 10-02 (Wave 2): Agent stages the revocation list; end-to-end checks and runbook — FAILED: Verification failed: bash scripts/e2e-update.sh
