@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 13 of 13 (executing)
-- **Status**: Phase 13 executing — Plan 13-02 complete
+- **Phase**: 13 of 13 (executed, pending review)
+- **Status**: Phase 13 complete — all plans executed successfully
 - **Last Activity**: Plan 13-02 execution (2026-12-16)
 
 ## Progress
@@ -31,7 +31,7 @@
 - Dependency security upgrades (user-approved, 2026-12-16): url 2.5.9, serde_json 1.0.157, curve25519-dalek 5.1.0; sqlx 0.8 -> 0.9.1 and rusqlite 0.32 -> 0.43 (libsqlite3-sys 0.40, SQLite >= 3.54, RUSTSEC-2026-0459) since only one libsqlite3-sys may link; 7 audited dynamic SQL sites marked AssertSqlSafe; curve25519-dalek 4.1.3 (via nkeys and age) ignored as RUSTSEC-2026-0620 needs a nightly build
 
 ## Next Action
-Fix the failed plans and run `/triad:build` again (completed plans are kept), or run `/triad:review`
+Run `/triad:review` to verify Phase 13: Agent version tracking and rollout visibility
 
 ## Phase 1 Results
 (build started 2026-10-31)
