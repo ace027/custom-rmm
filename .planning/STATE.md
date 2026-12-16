@@ -2,8 +2,8 @@
 
 ## Current Position
 - **Phase**: 10 of 13 (executing)
-- **Status**: Phase 10 executing — Plan 10-01 complete
-- **Last Activity**: Plan 10-01 execution (2026-12-16)
+- **Status**: Phase 10 executing — Plan 10-02 failed
+- **Last Activity**: Plan 10-02 execution (2026-12-16)
 
 ## Progress
 ```
@@ -110,3 +110,4 @@ Run `/triad:build 10` — phases 10-13 are planned; build them in order (10 and 
 ## Phase 10 Results
 (build started 2026-12-16)
 - Plan 10-01 (Wave 1): Watchdog manifest and revocation floors, revoked-release rejection — Complete
+- Plan 10-02 (Wave 2): Agent stages the revocation list; end-to-end checks and runbook — PARTIAL: The agent now stages revocations.env before READY, and the e2e script has checks 6-8. All verification passed except check-agent-no-sign.sh, which can't run here because cargo-xwin is missing. The ful
