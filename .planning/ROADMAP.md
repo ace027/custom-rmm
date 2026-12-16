@@ -177,7 +177,7 @@
 | 7 | 4 | 4 | Complete |
 | 8 | 3 | 3 | Complete |
 | 9 | 2 | 2 | Shipped |
-| 10 | 2 | 1 | Partial |
+| 10 | 2 | 2 | Executed |
 | 11 | 2 | 0 | Planned |
 | 12 | 2 | 0 | Planned |
 | 13 | 2 | 0 | Planned |
