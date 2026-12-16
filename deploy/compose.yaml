@@ -74,6 +74,7 @@ services:
     command: ["migrate"]
     restart: "no"
     environment:
+      RMM_PROFILE: dev
       RMM_DATABASE_URL: ${RMM_DATABASE_URL:?set in deploy/.env}
     depends_on:
       timescale:
@@ -83,6 +84,7 @@ services:
     <<: *server
     command: ["api"]
     environment:
+      RMM_PROFILE: dev
       RMM_API_LISTEN: 0.0.0.0:8080
       RMM_DATABASE_URL: ${RMM_DATABASE_URL:?set in deploy/.env}
       RMM_NATS_URL: ${RMM_NATS_URL:?set in deploy/.env}
@@ -136,6 +138,7 @@ services:
     <<: *server
     command: ["ingest"]
     environment:
+      RMM_PROFILE: dev
       RMM_HEALTH_LISTEN: 0.0.0.0:8081
       RMM_NATS_URL: ${RMM_NATS_URL:?set in deploy/.env}
       RMM_NATS_USER: ingest
@@ -156,6 +159,7 @@ services:
     <<: *server
     command: ["authd"]
     environment:
+      RMM_PROFILE: dev
       RMM_HEALTH_LISTEN: 0.0.0.0:8082
       RMM_NATS_URL: ${RMM_NATS_URL:?set in deploy/.env}
       RMM_NATS_USER: authd

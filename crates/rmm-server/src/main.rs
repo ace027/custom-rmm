@@ -15,6 +15,7 @@ mod authd;
 mod dev_token;
 mod ingest;
 mod natsjwt;
+mod profile;
 
 /// RMM server.
 #[derive(Debug, Parser)]
@@ -53,6 +54,12 @@ enum Command {
         /// Key type.
         #[arg(long = "type", value_enum)]
         kind: NkeyKind,
+    },
+    /// Check the environment against the production profile and exit 0 or 1.
+    CheckConfig {
+        /// Server process to check for: api, ingest, authd or results.
+        #[arg(long)]
+        role: profile::Role,
     },
     /// Probe an http:// URL and exit non-zero unless it answers 2xx.
     Healthcheck {
@@ -201,17 +208,32 @@ async fn main() -> Result<()> {
                 std::process::exit(1);
             }
         }
+        Command::CheckConfig { role } => profile::enforce(role)?,
         Command::DevToken { role, sub, ttl } => {
+            profile::require_dev("dev-token")?;
             println!("{}", dev_token::run(&role, &sub, ttl)?);
         }
         Command::Api => {
+            profile::enforce(profile::Role::Api)?;
             let app = api::build_router().await?;
             serve(&env_or("RMM_API_LISTEN", "0.0.0.0:8080"), app).await?;
         }
-        Command::Ingest => ingest::run().await?,
-        Command::Authd => authd::run().await?,
-        Command::GenNkey { kind } => println!("{}", gen_nkey(kind)?),
-        Command::Migrate => run_migrate().await?,
+        Command::Ingest => {
+            profile::enforce(profile::Role::Ingest)?;
+            ingest::run().await?;
+        }
+        Command::Authd => {
+            profile::enforce(profile::Role::Authd)?;
+            authd::run().await?;
+        }
+        Command::GenNkey { kind } => {
+            profile::require_dev("gen-nkey")?;
+            println!("{}", gen_nkey(kind)?);
+        }
+        Command::Migrate => {
+            profile::enforce(profile::Role::Migrate)?;
+            run_migrate().await?;
+        }
     }
     Ok(())
 }
