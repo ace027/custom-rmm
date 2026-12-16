@@ -70,6 +70,8 @@ Managed by the memory manager. Learnings recorded with /triad:learn are kept bel
 | D-062 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 11 review | PASS | accepted | positive | system | review |
 | D-063 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | manual-edit | Phase 11, post-build manual edit to deploy/compose.yaml | Agent output for deploy/compose.yaml (see plan 11-02 SUMMARY.md) | User edited deploy/compose.yaml — +3/-0 lines: +      RMM_PROFILE: dev / +      RMM_PROFILE: dev / +      RMM_PROFILE: dev | corrective | engineering-infrastructure-devops | manual-edit, yaml, engineering |
 | D-064 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 12 review | PASS | accepted | positive | system | review |
+| D-065 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | manual-edit | Phase 11, post-build manual edit to deploy/compose.yaml | Agent output for deploy/compose.yaml (see plan 11-02 SUMMARY.md) | User edited deploy/compose.yaml — +4/-0 lines: +      RMM_PROFILE: dev / +      RMM_PROFILE: dev / +      RMM_PROFILE: dev / ... | corrective | engineering-infrastructure-devops | manual-edit, yaml, engineering |
+| D-066 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 13 review | PASS | accepted | positive | system | review |
 
 ## PRF-001: Open a PR via GitHub MCP for each working branch so CI runs
 - **Date**: 2026-10-31

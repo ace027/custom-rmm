@@ -14,7 +14,7 @@
 - [x] Phase 10: Watchdog trust hardening (2 plans)
 - [x] Phase 11: Shell recording privacy (2 plans)
 - [x] Phase 12: Production deployment profile (2 plans)
-- [ ] Phase 13: Agent version tracking and rollout visibility (2 plans)
+- [x] Phase 13: Agent version tracking and rollout visibility (2 plans)
 
 ## Phase Details
 
@@ -180,4 +180,4 @@
 | 10 | 2 | 2 | Complete |
 | 11 | 2 | 2 | Complete |
 | 12 | 2 | 2 | Complete |
-| 13 | 2 | 2 | Executed |
+| 13 | 2 | 2 | Complete |
