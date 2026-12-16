@@ -77,6 +77,111 @@
         ]
       }
     },
+    "/api/v1/admin/agents": {
+      "get": {
+        "tags": [
+          "fleet"
+        ],
+        "summary": "List agents with their reported versions.",
+        "operationId": "list_agents",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Only agents of this client.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Only agents reporting exactly this version.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only agents in this status (`active`, `superseded`, `revoked`, `suspect_clone`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=500 (larger values are clamped); default 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Rows to skip; default 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of agents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/artifacts": {
       "post": {
         "tags": [
@@ -142,6 +247,52 @@
           },
           "413": {
             "description": "Larger than 256 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/rollout": {
+      "get": {
+        "tags": [
+          "fleet"
+        ],
+        "summary": "Rollout progress of the newest release.",
+        "operationId": "rollout",
+        "responses": {
+          "200": {
+            "description": "Rollout progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rollout"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
             "content": {
               "application/json": {
                 "schema": {
@@ -1429,6 +1580,82 @@
           }
         }
       },
+      "AgentList": {
+        "type": "object",
+        "description": "A page of agents.",
+        "required": [
+          "agents",
+          "total"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentRow"
+            },
+            "description": "The page."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Agents matching the filters, ignoring paging."
+          }
+        }
+      },
+      "AgentRow": {
+        "type": "object",
+        "description": "One agent and the version it last reported.",
+        "required": [
+          "agent_id",
+          "client_id",
+          "device_id",
+          "status",
+          "version"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "description": "Agent id."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device the agent runs on."
+          },
+          "hostname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Device hostname."
+          },
+          "last_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last time the agent was seen (RFC 3339)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Agent status."
+          },
+          "version": {
+            "type": "string",
+            "description": "Last reported agent version."
+          },
+          "version_reported_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the version was last reported (RFC 3339)."
+          }
+        }
+      },
       "AuthenticatorSelection": {
         "type": "object",
         "description": "`authenticatorSelection` of the creation options.",
@@ -1669,6 +1896,25 @@
           }
         }
       },
+      "LatestRelease": {
+        "type": "object",
+        "description": "Newest stored release.",
+        "required": [
+          "version",
+          "seq"
+        ],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Release sequence number."
+          },
+          "version": {
+            "type": "string",
+            "description": "Semantic version."
+          }
+        }
+      },
       "OpenRequest": {
         "type": "object",
         "description": "The authenticator's response to `navigator.credentials.get`.",
@@ -1835,6 +2081,51 @@
           }
         }
       },
+      "Rollout": {
+        "type": "object",
+        "description": "Rollout progress of the newest release over active agents.",
+        "required": [
+          "total_active",
+          "on_latest",
+          "behind",
+          "versions"
+        ],
+        "properties": {
+          "behind": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active agents on a lower version (or one that is not a semantic version)."
+          },
+          "latest_release": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LatestRelease",
+                "description": "Newest stored release; null when none is stored."
+              }
+            ]
+          },
+          "on_latest": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active agents on the latest release's version."
+          },
+          "total_active": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active agents. Agents on a version ahead of the latest release are in\nneither `on_latest` nor `behind`."
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VersionCount"
+            },
+            "description": "Active agents per reported version."
+          }
+        }
+      },
       "UploadResponse": {
         "type": "object",
         "description": "Result of a stored upload.",
@@ -1852,6 +2143,25 @@
             "format": "int64",
             "description": "Size in bytes.",
             "minimum": 0
+          }
+        }
+      },
+      "VersionCount": {
+        "type": "object",
+        "description": "Active agents on one version.",
+        "required": [
+          "version",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active agents reporting it."
+          },
+          "version": {
+            "type": "string",
+            "description": "Reported version."
           }
         }
       }

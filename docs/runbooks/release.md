@@ -66,9 +66,34 @@ HTTP 204 means the server verified and stored it. 422 means verification failed 
 
 ## Watch the rollout
 
-- Agents that applied the update report the new `agent_version` in their heartbeats; compare against the number of active agents. Agents that are offline update when they reconnect.
-- On an endpoint, `rmm-watchdog status --root "%ProgramData%\RMM"` prints `state.json`: `active_version`, `trial` (set while a new build is being proven), `bad_hashes`, `release_seq_floor`. The watchdog logs one JSON line per transition (`release_staged`, `release_installed`, `trial_promoted`, `trial_rolled_back`, `release_rejected` with a `reason`).
-- Roll out to a few machines first by publishing during a quiet period and checking the first promotions before the rest reconnect.
+Agents report their version in every heartbeat and the server keeps it. Two read-only Admin endpoints show it. Keep the token in an environment variable (`ADMIN`), never inline in a command or script.
+
+Progress against the newest stored release:
+
+```sh
+curl -sS -H "Authorization: Bearer $ADMIN" https://rmm.example.com/api/v1/admin/rollout
+# {"latest_release":{"version":"1.4.0","seq":12},"total_active":240,"on_latest":180,"behind":60,
+#  "versions":[{"version":"1.3.2","count":60},{"version":"1.4.0","count":180}]}
+```
+
+- `latest_release` is the newest release stored on the server (`null` when there is none; then `on_latest` is 0 and `behind` equals `total_active`).
+- `total_active`, `on_latest`, `behind` and `versions` count active agents only. `behind` counts agents on a lower version, and agents whose stored version is not a semantic version. An agent on a higher version than the release counts as neither.
+- Offline agents stay in `behind` until they reconnect and update; the rollout is done when `behind` reaches 0 apart from machines you know are off.
+
+Who is on which version, with filters `client_id`, `version`, `status`, and paging `limit` (1 to 500, default 100) and `offset`:
+
+```sh
+curl -sS -H "Authorization: Bearer $ADMIN" \
+  'https://rmm.example.com/api/v1/admin/agents?version=1.3.2&status=active&limit=100'
+# {"agents":[{"agent_id":"...","client_id":"...","device_id":"...","hostname":"PC-017","status":"active",
+#   "version":"1.3.2","version_reported_at":"2027-01-10T08:00:00+00:00","last_seen":"2027-01-10T08:00:30+00:00"}],"total":60}
+```
+
+`version_reported_at` is when the version was last reported; an old value with an old `last_seen` means the machine is offline, not that the update failed. Each version change is also recorded as an `agent.version_changed` device event.
+
+On an endpoint, `rmm-watchdog status --root "%ProgramData%\RMM"` prints `state.json`: `active_version`, `trial` (set while a new build is being proven), `bad_hashes`, `release_seq_floor`. The watchdog logs one JSON line per transition (`release_staged`, `release_installed`, `trial_promoted`, `trial_rolled_back`, `release_rejected` with a `reason`).
+
+Roll out to a few machines first by publishing during a quiet period and checking the first promotions in `/api/v1/admin/agents` before the rest reconnect.
 
 ## Roll back
 

@@ -12,12 +12,15 @@
 #   (1) a signed 0.1.1 release is downloaded, staged, installed and promoted:
 #       state.json shows active_version 0.1.1 within 120 s, health.json names
 #       0.1.1 and the running agent's pid, and the server keeps receiving
-#       heartbeats afterwards (last_seen advances; the server does not store
-#       the agent version, so the version itself is read from health.json,
-#       which the agent writes only after a heartbeat went out)
+#       heartbeats afterwards (last_seen advances); the version is read from
+#       health.json (written only after a heartbeat went out) and from the
+#       server: GET /api/v1/admin/agents lists the agent on 0.1.1 and
+#       GET /api/v1/admin/rollout reports latest 0.1.1 with on_latest >= 1
 #   (2) a signed 0.1.2 whose artifact sleeps forever never reports healthy: the
 #       watchdog rolls back to 0.1.1 within 60 s + 30 s of the install, puts
-#       the hash into bad_hashes, and the agent does not stage it again
+#       the hash into bad_hashes, and the agent does not stage it again; the
+#       server still lists the agent on 0.1.1 and holds exactly one
+#       agent.version_changed event for the device (0.1.0 -> 0.1.1)
 #   (3) a signed 0.1.0 release with a higher seq is skipped by the agent
 #       (downgrade, nothing staged); planted directly in pending/ the watchdog
 #       rejects it with downgrade
@@ -267,6 +270,14 @@ await_state() { # <python-expr that must print True> <seconds> <what>
   done
 }
 health() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$STATE/health.json" "$1" 2>/dev/null || true; }
+# listed_version: the version GET /api/v1/admin/agents shows for this run's agent.
+listed_version() {
+  curl_api -f "$SERVER/api/v1/admin/agents?client_id=$C1" -H "Authorization: Bearer $ADMIN" \
+    | python3 -I -c 'import json,sys
+for a in json.load(sys.stdin)["agents"]:
+    if a["agent_id"] == sys.argv[1]:
+        print(a["version"])' "$AG"
+}
 last_seen() { q "select coalesce(extract(epoch from last_seen)::bigint, 0) from tenant.agent where id = '$AG'"; }
 
 # ns <machine> <cmd...>: sets CMD running cmd with the fake DMI mounted.
@@ -339,8 +350,20 @@ until (($(last_seen) >= PROMOTED_AT)); do
   ((SECONDS < deadline)) || fail "(1) no heartbeat reached the server after the update"
   sleep 1
 done
+deadline=$((SECONDS + 90))
+until [[ $(curl_api -f "$SERVER/api/v1/admin/agents?version=0.1.1&client_id=$C1" -H "Authorization: Bearer $ADMIN" \
+  | python3 -I -c 'import json,sys
+print(sum(a["agent_id"] == sys.argv[1] for a in json.load(sys.stdin)["agents"]))' "$AG") == 1 ]]; do
+  ((SECONDS < deadline)) || fail "(1) GET /api/v1/admin/agents never listed agent $AG on 0.1.1"
+  sleep 2
+done
+rollout=$(curl_api -f "$SERVER/api/v1/admin/rollout" -H "Authorization: Bearer $ADMIN") || fail "(1) GET /api/v1/admin/rollout"
+python3 -I -c 'import json,sys
+r = json.loads(sys.argv[1])
+sys.exit(not (r["latest_release"] and r["latest_release"]["version"] == "0.1.1" and r["on_latest"] >= 1))' "$rollout" \
+  || fail "(1) rollout does not show latest 0.1.1 with on_latest >= 1: $rollout"
 [[ ! -e $RDIR/pending ]] || fail "(1) pending/ was not cleaned up"
-pass "(1) the updated agent reports 0.1.1 in health.json (own pid) and the server still sees heartbeats"
+pass "(1) the updated agent reports 0.1.1 in health.json (own pid), the API lists it on 0.1.1, the rollout shows it on latest, and the server still sees heartbeats"
 
 # ------------------------------------------------------------------- (2)
 
@@ -364,6 +387,11 @@ sleep 12 # at least two more refreshes
 [[ ! -e $RDIR/pending ]] || fail "(2) the bad release was staged again"
 [[ $(st "s['active_version']") == 0.1.1 && $(st "s['trial']") == None ]] || fail "(2) state changed: $(cat "$RDIR/state.json")"
 pass "(2) the agent skipped the known-bad release (KnownBad) on later refreshes"
+[[ $(listed_version) == 0.1.1 ]] || fail "(2) the API lists agent $AG on '$(listed_version)', want 0.1.1"
+events=$(q "select count(*) from tenant.device_event where device_id = (select device_id from tenant.agent where id = '$AG') and type = 'agent.version_changed' and before->>'version' = '0.1.0' and after->>'version' = '0.1.1'")
+total=$(q "select count(*) from tenant.device_event where device_id = (select device_id from tenant.agent where id = '$AG') and type = 'agent.version_changed'")
+[[ $events == 1 && $total == 1 ]] || fail "(2) want exactly one agent.version_changed event (0.1.0 -> 0.1.1), have $events of $total"
+pass "(2) the API still lists the agent on 0.1.1 and one agent.version_changed event (0.1.0 -> 0.1.1) exists"
 
 # ------------------------------------------------------------------- (3)
 
