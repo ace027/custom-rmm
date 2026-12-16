@@ -16,6 +16,7 @@ job_lint() {
   run cargo deny check
   run scripts/check-layering.sh
   run scripts/test-layering.sh
+  run scripts/check-prod-profile.sh
   run cargo run -q -p xtask -- openapi --check
 }
 

@@ -4,6 +4,9 @@ A Docker Compose stack runs Timescale (Postgres 17), NATS (JetStream and
 WebSocket), nginx with TLS, and the `rmm-server` processes `api`, `ingest`,
 `authd` and `migrate`.
 
+`deploy/compose.yaml` is for development only. A production deployment uses
+`deploy/compose.prod.yaml`; see [runbooks/deployment.md](runbooks/deployment.md).
+
 ## Prerequisites
 
 - Docker with the Compose plugin

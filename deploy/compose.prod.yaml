@@ -1,0 +1,156 @@
+# Production stack. Standalone: do not combine with compose.yaml (development only).
+# Every secret and site value comes from deploy/.env.production (see
+# deploy/.env.production.example and docs/runbooks/deployment.md). A missing
+# value stops compose before anything starts.
+name: rmm
+
+volumes:
+  pgdata:
+  natsdata:
+  artifacts:
+  recordings:
+
+x-server: &server
+  image: ${RMM_SERVER_IMAGE:?set RMM_SERVER_IMAGE}
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    nats:
+      condition: service_healthy
+
+services:
+  timescale:
+    image: ${RMM_TIMESCALE_IMAGE:-timescale/timescaledb:latest-pg17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rmm
+      POSTGRES_USER: rmm
+      POSTGRES_PASSWORD: ${RMM_PG_PASSWORD:?set RMM_PG_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U rmm -d rmm"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  nats:
+    image: nats:2.11-alpine
+    restart: unless-stopped
+    command: ["-c", "/etc/nats/nats.conf"]
+    environment:
+      RMM_NATS_API_PASSWORD: ${RMM_NATS_API_PASSWORD:?set RMM_NATS_API_PASSWORD}
+      RMM_NATS_INGEST_PASSWORD: ${RMM_NATS_INGEST_PASSWORD:?set RMM_NATS_INGEST_PASSWORD}
+      RMM_NATS_AUTHD_PASSWORD: ${RMM_NATS_AUTHD_PASSWORD:?set RMM_NATS_AUTHD_PASSWORD}
+      RMM_NATS_SYS_PASSWORD: ${RMM_NATS_SYS_PASSWORD:?set RMM_NATS_SYS_PASSWORD}
+      RMM_AUTHD_ISSUER_PUBKEY: ${RMM_AUTHD_ISSUER_PUBKEY:?set RMM_AUTHD_ISSUER_PUBKEY}
+    volumes:
+      - ${RMM_NATS_CONF_FILE:?set RMM_NATS_CONF_FILE}:/etc/nats/nats.conf:ro
+      - natsdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- 'http://127.0.0.1:8222/healthz?js-enabled-only=true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: ${RMM_SERVER_IMAGE:?set RMM_SERVER_IMAGE}
+    command: ["migrate"]
+    restart: "no"
+    environment:
+      RMM_DATABASE_URL: postgres://rmm:${RMM_PG_PASSWORD:?set RMM_PG_PASSWORD}@timescale:5432/rmm
+    depends_on:
+      timescale:
+        condition: service_healthy
+
+  api:
+    <<: *server
+    command: ["api"]
+    environment:
+      RMM_PROFILE: production
+      RMM_API_LISTEN: 0.0.0.0:8080
+      RMM_DATABASE_URL: postgres://rmm:${RMM_PG_PASSWORD:?set RMM_PG_PASSWORD}@timescale:5432/rmm
+      RMM_NATS_URL: nats://nats:4222
+      RMM_NATS_USER: api
+      RMM_NATS_PASSWORD: ${RMM_NATS_API_PASSWORD:?set RMM_NATS_API_PASSWORD}
+      RMM_NATS_PUBLIC_URL: ${RMM_NATS_PUBLIC_URL:?set RMM_NATS_PUBLIC_URL}
+      RMM_ROOT_PUBKEYS: ${RMM_ROOT_PUBKEYS:?set RMM_ROOT_PUBKEYS}
+      RMM_ROOT_THRESHOLD: ${RMM_ROOT_THRESHOLD:-1}
+      RMM_COMMAND_KEY_FILE: /run/rmm-command.seed
+      RMM_ENTRA_TENANT_ID: ${RMM_ENTRA_TENANT_ID:?set RMM_ENTRA_TENANT_ID}
+      RMM_ENTRA_AUDIENCE: ${RMM_ENTRA_AUDIENCE:?set RMM_ENTRA_AUDIENCE}
+      RMM_WEBAUTHN_ATTESTATION_ROOTS: /run/rmm-webauthn/attestation-root.pem
+      RMM_WEBAUTHN_AAGUIDS: ${RMM_WEBAUTHN_AAGUIDS:?set RMM_WEBAUTHN_AAGUIDS}
+      RMM_RECORDING_DIR: /var/lib/rmm/recordings
+      RMM_RECORDING_RETENTION_DAYS: ${RMM_RECORDING_RETENTION_DAYS:-365}
+      RMM_RECORDING_KEY_FILE: /run/rmm-recording.key
+      RMM_RECORDING_OLD_KEY_FILES: ${RMM_RECORDING_OLD_KEY_FILES:-}
+      RMM_RECORDING_MAX_BYTES: ${RMM_RECORDING_MAX_BYTES:-67108864}
+      RMM_ARTIFACT_DIR: /var/lib/rmm/artifacts
+    volumes:
+      - recordings:/var/lib/rmm/recordings
+      - artifacts:/var/lib/rmm/artifacts
+      - ${RMM_RECORDING_KEY_HOST_FILE:?set RMM_RECORDING_KEY_HOST_FILE}:/run/rmm-recording.key:ro
+      - ${RMM_COMMAND_KEY_HOST_FILE:?set RMM_COMMAND_KEY_HOST_FILE}:/run/rmm-command.seed:ro
+      - ${RMM_WEBAUTHN_ROOT_HOST_FILE:?set RMM_WEBAUTHN_ROOT_HOST_FILE}:/run/rmm-webauthn/attestation-root.pem:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/rmm-server", "healthcheck", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ingest:
+    <<: *server
+    command: ["ingest"]
+    environment:
+      RMM_PROFILE: production
+      RMM_HEALTH_LISTEN: 0.0.0.0:8081
+      RMM_NATS_URL: nats://nats:4222
+      RMM_NATS_USER: ingest
+      RMM_NATS_PASSWORD: ${RMM_NATS_INGEST_PASSWORD:?set RMM_NATS_INGEST_PASSWORD}
+      RMM_DATABASE_URL: postgres://rmm:${RMM_PG_PASSWORD:?set RMM_PG_PASSWORD}@timescale:5432/rmm
+      RMM_ROOT_PUBKEYS: ${RMM_ROOT_PUBKEYS:?set RMM_ROOT_PUBKEYS}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/rmm-server", "healthcheck", "http://127.0.0.1:8081/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  authd:
+    <<: *server
+    command: ["authd"]
+    environment:
+      RMM_PROFILE: production
+      RMM_HEALTH_LISTEN: 0.0.0.0:8082
+      RMM_NATS_URL: nats://nats:4222
+      RMM_NATS_USER: authd
+      RMM_NATS_PASSWORD: ${RMM_NATS_AUTHD_PASSWORD:?set RMM_NATS_AUTHD_PASSWORD}
+      RMM_NATS_SYS_USER: sys
+      RMM_NATS_SYS_PASSWORD: ${RMM_NATS_SYS_PASSWORD:?set RMM_NATS_SYS_PASSWORD}
+      RMM_AUTHD_ISSUER_SEED: ${RMM_AUTHD_ISSUER_SEED:?set RMM_AUTHD_ISSUER_SEED}
+      RMM_DATABASE_URL: postgres://rmm:${RMM_PG_PASSWORD:?set RMM_PG_PASSWORD}@timescale:5432/rmm
+      RMM_ROOT_PUBKEYS: ${RMM_ROOT_PUBKEYS:?set RMM_ROOT_PUBKEYS}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/rmm-server", "healthcheck", "http://127.0.0.1:8082/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Must contain server.pem (full chain) and server-key.pem.
+      - ${RMM_TLS_DIR:?set RMM_TLS_DIR}:/etc/nginx/certs:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
