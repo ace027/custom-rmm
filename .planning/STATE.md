@@ -2,12 +2,12 @@
 
 ## Current Position
 - **Phase**: 12 of 13 (executing)
-- **Status**: Phase 12 executing — Plan 12-01 complete
-- **Last Activity**: Plan 12-01 execution (2026-12-16)
+- **Status**: Phase 12 executing — Plan 12-02 complete
+- **Last Activity**: Plan 12-02 execution (2026-12-16)
 
 ## Progress
 ```
-[##################..] 92% — 35/38 plans complete
+[##################..] 94% — 36/38 plans complete
 ```
 
 ## Recent Decisions
@@ -124,3 +124,4 @@ Run `/triad:plan 12` to plan Phase 12: Production deployment profile
 ## Phase 12 Results
 (build started 2026-12-16)
 - Plan 12-01 (Wave 1): Server profile gate and check-config — Complete
+- Plan 12-02 (Wave 2): Production compose, env template, CI check and deployment runbook — Complete
