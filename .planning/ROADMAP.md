@@ -179,5 +179,5 @@
 | 9 | 2 | 2 | Shipped |
 | 10 | 2 | 2 | Shipped |
 | 11 | 2 | 2 | Shipped |
-| 12 | 2 | 2 | Complete |
+| 12 | 2 | 2 | Shipped |
 | 13 | 2 | 2 | Shipped |
