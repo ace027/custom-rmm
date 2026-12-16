@@ -28,6 +28,7 @@
 - Phase 4 throughput check split (user-approved): real agent at 50 ms interval must land >= 40 batches in 20 s (sysinfo CPU sampling blocks 200 ms per sample); ingest capacity proven by a 10000-sample burst within 60 s
 - rmm-sign extended (user-approved quick task): `definition` doc type (validated with rmm-recipe, catalog role) and `keygen-command` for the online server command key (0600 seed file; no seed export for root, catalog or card keys)
 - Post-merge code read (quick task): the agent now refuses a release whose envelope or artifact hash is on the signed revocation list; the nginx shell-relay location no longer logs the ticket query string; technician-onboarding runbook corrected (agents refresh trust every 15 min). Open recommendations: watchdog manifest seq floor, release revocation in the watchdog, keystrokes in recordings, agent version storage, a production deployment profile
+- Dependency security upgrades (user-approved, 2026-12-16): url 2.5.9, serde_json 1.0.157, curve25519-dalek 5.1.0; sqlx 0.8 -> 0.9.1 and rusqlite 0.32 -> 0.43 (libsqlite3-sys 0.40, SQLite >= 3.54, RUSTSEC-2026-0459) since only one libsqlite3-sys may link; 7 audited dynamic SQL sites marked AssertSqlSafe; curve25519-dalek 4.1.3 (via nkeys and age) ignored as RUSTSEC-2026-0620 needs a nightly build
 
 ## Next Action
 Fix the failed plans and run `/triad:build` again (completed plans are kept), or run `/triad:review`

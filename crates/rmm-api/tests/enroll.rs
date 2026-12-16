@@ -189,7 +189,7 @@ async fn enroll_ok(ctx: &Ctx, r: &EnrollRequest) -> EnrollResponse {
     serde_json::from_slice(&body).unwrap()
 }
 
-async fn count(pool: &PgPool, sql: &str, id: Uuid) -> i64 {
+async fn count(pool: &PgPool, sql: &'static str, id: Uuid) -> i64 {
     sqlx::query(sql)
         .bind(id)
         .fetch_one(pool)

@@ -6,17 +6,35 @@
       {
         "ordinal": 0,
         "name": "kind",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "msp.trust_artifact",
+            "name": "kind"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "seq",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "msp.trust_artifact",
+            "name": "seq"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "envelope",
-        "type_info": "Bytea"
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "msp.trust_artifact",
+            "name": "envelope"
+          }
+        }
       }
     ],
     "parameters": {

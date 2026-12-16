@@ -68,7 +68,10 @@ pub async fn connect_as(url: &str, role: &str) -> Result<PgPool, DbError> {
         .after_connect(move |conn, _meta| {
             let stmt = stmt.clone();
             Box::pin(async move {
-                sqlx::query(&stmt).execute(&mut *conn).await?;
+                // Audited: `role` passed valid_role() ([a-z_]+ only) before being formatted in.
+                sqlx::query(sqlx::AssertSqlSafe(stmt))
+                    .execute(&mut *conn)
+                    .await?;
                 Ok(())
             })
         })

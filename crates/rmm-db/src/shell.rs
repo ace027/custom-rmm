@@ -172,10 +172,12 @@ pub async fn insert_credential(tx: &mut Tx<'_>, c: NewCredential) -> Result<bool
 
 /// A technician's non-revoked credentials, oldest first.
 pub async fn list_credentials(tx: &mut Tx<'_>, tech_id: &str) -> Result<Vec<CredentialRow>> {
-    sqlx::query(&format!(
+    // Audited: only compile-time column/RETURNING constants are interpolated;
+    // every value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {CRED_COLS} from msp.webauthn_credential
          where tech_id = $1 and revoked_at is null order by created_at, cred_id"
-    ))
+    )))
     .bind(tech_id)
     .fetch_all(&mut **tx)
     .await?
@@ -186,9 +188,11 @@ pub async fn list_credentials(tx: &mut Tx<'_>, tech_id: &str) -> Result<Vec<Cred
 
 /// The credential with this id, revoked or not.
 pub async fn credential(tx: &mut Tx<'_>, cred_id: &[u8]) -> Result<Option<CredentialRow>> {
-    sqlx::query(&format!(
+    // Audited: only compile-time column/RETURNING constants are interpolated;
+    // every value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "select {CRED_COLS} from msp.webauthn_credential where cred_id = $1"
-    ))
+    )))
     .bind(cred_id)
     .fetch_optional(&mut **tx)
     .await?

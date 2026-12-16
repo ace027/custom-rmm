@@ -6,27 +6,57 @@
       {
         "ordinal": 0,
         "name": "content_id",
-        "type_info": "Bytea"
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "msp.action_definition",
+            "name": "content_id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "id",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "msp.action_definition",
+            "name": "id"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "version",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "msp.action_definition",
+            "name": "version"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "capability",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "msp.action_definition",
+            "name": "capability"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "envelope",
-        "type_info": "Bytea"
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "msp.action_definition",
+            "name": "envelope"
+          }
+        }
       }
     ],
     "parameters": {

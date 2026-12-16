@@ -13,7 +13,7 @@ type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 /// Scoped transaction running as the given restricted role.
 async fn tx_as(pool: &PgPool, role: &str, scope: Scope) -> Tx {
     let mut tx = begin_scoped(pool, &scope, "test").await.unwrap();
-    sqlx::query(&format!("SET LOCAL ROLE {role}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE {role}"))) // test-only: fixed role names
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -95,7 +95,7 @@ async fn seed(pool: &PgPool, name: &str, key: u8) -> Seed {
 }
 
 async fn count(tx: &mut Tx, table: &str) -> i64 {
-    sqlx::query_scalar(&format!("select count(*) from {table}"))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("select count(*) from {table}"))) // test-only: fixed table names
         .fetch_one(&mut **tx)
         .await
         .unwrap()

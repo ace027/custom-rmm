@@ -408,7 +408,7 @@ async fn status_of(ctx: &Ctx, grant_id: &[u8]) -> String {
         .status
 }
 
-async fn count(pool: &PgPool, sql: &str) -> i64 {
+async fn count(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query(sql).fetch_one(pool).await.unwrap().get(0)
 }
 
