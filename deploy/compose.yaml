@@ -107,6 +107,10 @@ services:
       # Shell session recordings (asciicast) and how long they are kept.
       RMM_RECORDING_DIR: /var/lib/rmm/recordings
       RMM_RECORDING_RETENTION_DAYS: ${RMM_RECORDING_RETENTION_DAYS:-365}
+      # Recordings are encrypted at rest; scripts/dev-up.sh creates the dev key.
+      RMM_RECORDING_KEY_FILE: /run/rmm-recording.key
+      RMM_RECORDING_OLD_KEY_FILES: ${RMM_RECORDING_OLD_KEY_FILES:-}
+      RMM_RECORDING_MAX_BYTES: ${RMM_RECORDING_MAX_BYTES:-67108864}
       # Release artifacts, stored under their SHA-256 (served at /v1/artifacts/).
       RMM_ARTIFACT_DIR: /var/lib/rmm/artifacts
     # Loopback only: the dev end-to-end script talks to the relay directly.
@@ -119,6 +123,7 @@ services:
       # Like recordings: must exist and be writable by uid 10001 before start.
       - ./dev/artifacts:/var/lib/rmm/artifacts
       - ./dev/auth:/run/rmm-auth:ro
+      - ./dev/recording.key:/run/rmm-recording.key:ro
       - ./dev/trust:/run/rmm-trust:ro
       - ./dev/webauthn:/run/rmm-webauthn:ro
     healthcheck:

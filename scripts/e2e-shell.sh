@@ -26,8 +26,10 @@
 #       technician and published: the server pushes a signed TrustUpdate, the
 #       live session is closed with reason tech_removed, and a new grant is
 #       refused with unknown_tech
-#   (8) the recording of check (2) exists, is valid asciicast v2, contains
-#       e2e-shell-ok and matches the hash stored on the session
+#   (8) the recording of check (2) is stored encrypted (<sid>.cast.enc, no
+#       plaintext e2e-shell-ok, hash and size match the database); the admin
+#       download is valid asciicast v2 with e2e-shell-ok in an output event, no
+#       input events, and not the marker typed with terminal echo off
 #
 # The WebSocket goes straight to the API's loopback port (RMM_API_PORT):
 # deploy/nginx/nginx.conf does not forward upgrades on /api/ yet.
@@ -58,6 +60,7 @@ C1=
 LIVENESS_BUDGET=60
 RSS_LIMIT_KB=51200
 BIG_BYTES=1073741824 # 1 GiB
+SECRET=e2e-typed-secret-$RANDOM$RANDOM # typed with echo off in check (2); must not be recorded
 
 stop_agent() {
   if [[ -n $BG_PID ]]; then
@@ -107,6 +110,9 @@ done
 API_PORT=$(sed -n 's/^RMM_API_PORT=//p' deploy/.env)
 API_PORT=${API_PORT:-8080}
 
+# Check (4) prints 1 GiB through a recorded session: lift the 64 MiB default
+# recording limit for this run (compose recreates the API with it).
+export RMM_RECORDING_MAX_BYTES=${RMM_RECORDING_MAX_BYTES:-4294967296}
 scripts/dev-up.sh
 
 AAGUID=$(cat "$WEBAUTHN/aaguid.hex")
@@ -482,6 +488,8 @@ open_shell "$AG" sh
 S1_ID=$SID
 S1_URL=$WS_URL
 WS_TIMEOUT=60 ws "$S1_URL" "resize:100x30" 'send:echo e2e-shell-ok\n' 'expect:(^|\n)e2e-shell-ok\r?\n' \
+  'send:stty -echo; echo noecho-ready; read e2e_x; stty echo\n' 'expect:noecho-ready\r?\n' \
+  "send:$SECRET\\n" 'send:echo echo-back-$((1+1))\n' 'expect:echo-back-2' \
   "touch:$WORK/s1.ready" "waitfile:$WORK/s1.go" 'send:exit\n' 'expect:\[ctl\].*"type":"exit"' \
   >"$WORK/ws1.out" 2>"$WORK/ws1.err" &
 WS1=$!
@@ -509,12 +517,16 @@ set -e
 pass "(2) the WebSocket ticket cannot be used twice (401)"
 
 # (8) The recording of that session.
+rel=$(q "select recording_path from tenant.shell_session where grant_id = decode('$S1_ID', 'hex')")
+[[ $rel == *.cast.enc ]] || fail "(8) recording path '$rel' does not end in .cast.enc"
+"${SUDO[@]}" cat "$ROOT/deploy/dev/recordings/$rel" >"$WORK/rec.enc" || fail "(8) read the stored recording $rel"
+grep -aq 'e2e-shell-ok' "$WORK/rec.enc" && fail "(8) the stored recording holds plaintext e2e-shell-ok"
 curl_api -f "$SERVER/api/v1/shell-sessions/$S1_ID/recording" -H "Authorization: Bearer $ADMIN" \
   -D "$WORK/rec.headers" -o "$WORK/rec.cast" || fail "(8) download the recording"
 grep -qi '^content-type: application/x-asciicast' "$WORK/rec.headers" || fail "(8) wrong content type: $(cat "$WORK/rec.headers")"
 curl_api -s -o /dev/null -w '%{http_code}' "$SERVER/api/v1/shell-sessions/$S1_ID/recording" \
   -H "Authorization: Bearer $TECH_TOKEN" | grep -q 403 || fail "(8) a technician token could download the recording"
-python3 -I - "$WORK/rec.cast" <<'PY' || fail "(8) the recording is not valid asciicast v2 with the session in it"
+python3 -I - "$WORK/rec.cast" <<'PY' || fail "(8) the recording is not valid asciicast v2 without input"
 import json, re, sys
 lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
 head = json.loads(lines[0])
@@ -522,18 +534,19 @@ assert head["version"] == 2 and head["width"] > 0 and head["height"] > 0 and hea
 out, last, kinds = "", 0.0, set()
 for l in lines[1:]:
     t, kind, data = json.loads(l)
-    assert isinstance(t, (int, float)) and t >= last and kind in ("o", "i", "r") and isinstance(data, str), l
+    assert isinstance(t, (int, float)) and t >= last and kind in ("o", "r") and isinstance(data, str), l
     last = t
     kinds.add(kind)
     if kind == "o":
         out += data
 assert re.search(r"(^|\n)e2e-shell-ok\r?\n", out), "no e2e-shell-ok in the output events"
-assert kinds >= {"o", "i", "r"}, kinds
+assert kinds >= {"o", "r"}, kinds
 PY
-want=$(sha256sum "$WORK/rec.cast" | cut -d' ' -f1)
+grep -aq -- "$SECRET" "$WORK/rec.cast" && fail "(8) the typed secret is in the downloaded recording"
+want=$(sha256sum "$WORK/rec.enc" | cut -d' ' -f1)
 got=$(q "select encode(recording_sha256, 'hex') || ' ' || recording_bytes from tenant.shell_session where grant_id = decode('$S1_ID', 'hex')")
-[[ $got == "$want $(stat -c %s "$WORK/rec.cast")" ]] || fail "(8) stored hash/size '$got' differ from the file ($want)"
-pass "(8) recording is valid asciicast v2 with e2e-shell-ok; its hash and size match the database"
+[[ $got == "$want $(stat -c %s "$WORK/rec.enc")" ]] || fail "(8) stored hash/size '$got' differ from the file ($want)"
+pass "(8) recording is stored encrypted; the download is valid asciicast v2 with e2e-shell-ok, no input events and no typed secret; hash and size match the database"
 
 # (4) 1 GiB of output.
 open_shell "$AG" sh

@@ -267,7 +267,13 @@ authenticator instead of a YubiKey. `scripts/dev-trust.sh` creates
 `deploy/dev/webauthn/` (the dev FIDO attestation root, `attestation-root.pem`,
 its key and `aaguid.hex`) with `cargo run -p xtask -- fake-authn ca --out DIR`,
 and `deploy/dev/recordings/` (where the API container writes session
-recordings, asciicast v2, one file per session). The API mounts the first
+recordings, asciicast v2, encrypted, one `.cast.enc` file per session). The
+recording key is `deploy/dev/recording.key` (64 hex chars, mode 0600, owned by
+uid 10001), created once by `scripts/dev-up.sh` (reruns keep it; delete it and
+the recordings together to start over) and mounted read-only as
+`RMM_RECORDING_KEY_FILE`. It is a throwaway dev key; see
+`docs/runbooks/recordings.md`. Without it the API starts with a warning and
+shell sessions close with `recording_unavailable`. The API mounts the first
 read-only; `deploy/.env` needs `RMM_WEBAUTHN_ATTESTATION_ROOTS` and
 `RMM_WEBAUTHN_AAGUIDS` from `deploy/.env.example` (the e2e script appends them
 when missing). The dev AAGUID is `726d6d2d6465762d66616b652d6b6579`
