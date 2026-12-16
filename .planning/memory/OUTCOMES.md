@@ -103,3 +103,4 @@ verification: 7/7 passed
 | O-087 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-02 | engineering-infrastructure-devops | implementation | success | 2 | shell-recording-privacy, engineering | Recording key in the dev stack, end-to-end check and runbook: Complete |
 | O-088 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-00 | testing-qa-verification-specialist | quality-review | success | 3 | review, testing | Phase 11 review PASSED in 2 cycle(s), 1 finding(s) |
 | O-089 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-00 | design-ui-designer | quality-review | success | 5 | review, design | Phase 11 review PASSED in 2 cycle(s), 1 finding(s) |
+| O-090 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-01 | engineering-security-engineer | implementation | success | 2 | production-deployment-profile, engineering | Server profile gate and check-config: Complete |
