@@ -21,7 +21,7 @@ docker build --network host \
 
 # Auth callout issuer: generate an account nkey once and keep it in deploy/.env.
 if [[ -z $(sed -n 's/^RMM_AUTHD_ISSUER_SEED=//p' deploy/.env) ]]; then
-  keys=$(docker run --rm rmm-server:dev gen-nkey --type account)
+  keys=$(docker run --rm -e RMM_PROFILE=dev rmm-server:dev gen-nkey --type account)
   seed=$(sed -n 's/^seed=//p' <<<"$keys")
   pub=$(sed -n 's/^public=//p' <<<"$keys")
   [[ $seed == SA* && $pub == A* ]] || { echo "error: gen-nkey failed" >&2; exit 1; }
