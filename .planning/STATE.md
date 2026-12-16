@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 11 of 13 (executing)
-- **Status**: Phase 11 executing — Plan 11-01 failed
+- **Phase**: 11 of 13 (partial — 1 plan(s) failed)
+- **Status**: Phase 11 partial — 11-01 failed, stopped after wave 1, review needed
 - **Last Activity**: Plan 11-01 execution (2026-12-16)
 
 ## Progress
@@ -30,7 +30,7 @@
 - Post-merge code read (quick task): the agent now refuses a release whose envelope or artifact hash is on the signed revocation list; the nginx shell-relay location no longer logs the ticket query string; technician-onboarding runbook corrected (agents refresh trust every 15 min). Open recommendations: watchdog manifest seq floor, release revocation in the watchdog, keystrokes in recordings, agent version storage, a production deployment profile
 
 ## Next Action
-Run `/triad:plan 11` to plan Phase 11: Shell recording privacy
+Fix the failed plans and run `/triad:build` again (completed plans are kept), or run `/triad:review`
 
 ## Phase 1 Results
 (build started 2026-10-31)
