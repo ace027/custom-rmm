@@ -178,6 +178,6 @@
 | 8 | 3 | 3 | Complete |
 | 9 | 2 | 2 | Shipped |
 | 10 | 2 | 2 | Complete |
-| 11 | 2 | 1 | In Progress |
+| 11 | 2 | 2 | Executed |
 | 12 | 2 | 0 | Planned |
 | 13 | 2 | 0 | Planned |
