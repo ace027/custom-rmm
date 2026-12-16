@@ -1030,6 +1030,165 @@ fn recorder_limit_and_no_key() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Runs the real relay: the test is the browser (a raw WebSocket on a loopback
+/// listener) and the agent (a second NATS user), streams output until the
+/// recorder cannot take it and checks the three effects of the end: the
+/// browser's closed note, `ShellCtl::Close` to the agent and the stored reason.
+/// Needs the dev NATS (`RMM_TEST_NATS_URL`).
+async fn relay_closes_with(pool: PgPool, keys: RecordingKeys, max_bytes: u64, reason: &str) {
+    use futures_util::StreamExt;
+    use rmm_proto::shell::{Bytes as WireBytes, ShellCtl, ShellOut};
+    use rmm_proto::subjects::{shell_ctl, shell_out};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::time::timeout;
+
+    let Ok(url) = std::env::var("RMM_TEST_NATS_URL") else {
+        println!("skipping relay test ({reason}): RMM_TEST_NATS_URL is unset");
+        return;
+    };
+    let pass = |var: &str, default: &str| std::env::var(var).unwrap_or_else(|_| default.into());
+    let server = async_nats::ConnectOptions::with_user_and_password(
+        "api".into(),
+        pass("RMM_NATS_API_PASSWORD", "dev-only-nats-api"),
+    )
+    .connect(url.as_str())
+    .await
+    .expect("connect api");
+    // The api user may not publish output or read control: the agent side is `ingest`.
+    let agent_nats = async_nats::ConnectOptions::with_user_and_password(
+        "ingest".into(),
+        pass("RMM_NATS_INGEST_PASSWORD", "dev-only-nats-ingest"),
+    )
+    .connect(url.as_str())
+    .await
+    .expect("connect ingest");
+
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (id, challenge, _) = fresh_grant(&ctx).await;
+    let a = assertion_for(&cred_key(), &challenge, 0x05);
+    let grant_id: [u8; 16] = id.as_slice().try_into().unwrap();
+    let opened = open_session(&ctx.state, &claims(TECH), &grant_id, &open_body(&a))
+        .await
+        .unwrap();
+
+    let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
+    let mut state = ctx
+        .state
+        .clone()
+        .with_recording_dir(&dir)
+        .with_recording(keys, max_bytes);
+    state.nats = Some(server);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = rmm_api::router(state);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let (out_subj, ctl_subj) = (
+        shell_out(&ctx.agent.to_string(), &opened.session_id),
+        shell_ctl(&ctx.agent.to_string(), &opened.session_id),
+    );
+    let mut ctl = agent_nats.subscribe(ctl_subj).await.unwrap();
+    agent_nats.flush().await.unwrap();
+
+    let mut sock = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "GET /api/v1/shell-sessions/{}/ws?ticket={} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\
+         Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n",
+        opened.session_id, opened.ticket
+    );
+    sock.write_all(req.as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(sock.read_u8().await.unwrap());
+    }
+    assert!(head.starts_with(b"HTTP/1.1 101"), "{head:?}");
+
+    // The relay subscribes after the upgrade: keep sending until it has.
+    let chunk = ShellOut::Data {
+        seq: 1,
+        data: WireBytes(vec![b'x'; 300]),
+    }
+    .to_cbor()
+    .unwrap();
+    let feeder = tokio::spawn(async move {
+        loop {
+            let _ = agent_nats
+                .publish(out_subj.clone(), chunk.clone().into())
+                .await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    // Server frames are unmasked: 2 header bytes, an optional extended length.
+    let note: Value = timeout(Duration::from_secs(15), async {
+        loop {
+            let (b0, b1) = (sock.read_u8().await.unwrap(), sock.read_u8().await.unwrap());
+            let len = match b1 & 0x7f {
+                126 => u64::from(sock.read_u16().await.unwrap()),
+                127 => sock.read_u64().await.unwrap(),
+                n => u64::from(n),
+            };
+            let mut payload = vec![0; usize::try_from(len).unwrap()];
+            sock.read_exact(&mut payload).await.unwrap();
+            assert_ne!(b0 & 0x0f, 8, "closed without a note");
+            if b0 & 0x0f == 1 {
+                break serde_json::from_slice(&payload).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("no closed note from the relay");
+    assert_eq!(note, json!({"type": "closed", "reason": reason}));
+
+    timeout(Duration::from_secs(5), async {
+        while let Some(m) = ctl.next().await {
+            if matches!(ShellCtl::from_cbor(&m.payload), Ok(ShellCtl::Close)) {
+                return;
+            }
+        }
+        panic!("control subscription ended");
+    })
+    .await
+    .expect("the agent was not sent Close");
+    feeder.abort();
+
+    let mut stored = None;
+    for _ in 0..50 {
+        stored = sqlx::query_scalar::<_, Option<String>>(
+            "select close_reason from tenant.shell_session where grant_id = $1",
+        )
+        .bind(&id)
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+        if stored.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(stored.as_deref(), Some(reason));
+    assert_eq!(status_of(&ctx, &id).await, "closed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn relay_closes_at_the_recording_limit(pool: PgPool) {
+    relay_closes_with(pool, rec_keys(), 200, "recording_limit").await;
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn relay_closes_without_a_recording_key(pool: PgPool) {
+    relay_closes_with(
+        pool,
+        RecordingKeys::default(),
+        1 << 20,
+        "recording_unavailable",
+    )
+    .await;
+}
+
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----
 MIIEowIBAAKCAQEAnwjZGao2uARmrdBW/iGXPrOmw0RZoMXO2hiNqo3Moq61Byvo
 OuFnBCcIM5NHrOB9qxvKuhPS2MuzsCpm1PXNC80T/sH28J4XX2+IRFpF8ohQyBN8
