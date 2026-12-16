@@ -68,7 +68,7 @@
 ## Escalations
 | # | Severity | Type | Decision | Status | Resolution |
 |---|----------|------|----------|--------|------------|
-| 1 | blocker | api | Resolve: $ cargo deny check advisories bans licenses (exit 1) | pending |  |
+| 1 | blocker | api | Resolve: $ cargo deny check advisories bans licenses (exit 1) | approved | User approved all dependency upgrades (2026-12-16): url, serde_json, curve25519-dalek 5.1.0, rusqlite 0.43 with sqlx 0.9.1; documented ignore for curve25519-dalek 4.1.3 (nightly-only AVX-512 backend). Commit cec981d; cargo deny passes. |
 
 - #1 context: Verification failed (cargo deny check advisories bans licenses); a BLOCKER is not auto-fixed.
 
