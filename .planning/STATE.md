@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 13 of 13 (partial — 1 plan(s) failed)
-- **Status**: Phase 13 partial — 13-02 failed, stopped after wave 2, review needed
+- **Phase**: 13 of 13 (executing)
+- **Status**: Phase 13 executing — Plan 13-02 complete
 - **Last Activity**: Plan 13-02 execution (2026-12-16)
 
 ## Progress
 ```
-[###################.] 97% — 37/38 plans complete
+[####################] 100% — 38/38 plans complete
 ```
 
 ## Recent Decisions
@@ -130,3 +130,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 (build started 2026-12-16)
 - Plan 13-01 (Wave 1): Store the reported agent version and record changes — Complete
 - Plan 13-02 (Wave 2): Agent and rollout API, end-to-end check and runbook — PARTIAL: Both admin endpoints, their tests, the regenerated OpenAPI, the e2e script changes and the runbook rewrite are done. `bash scripts/e2e-update.sh` was not verified. The dev stack fails to start because
+- Plan 13-02 (Wave 2): Agent and rollout API, end-to-end check and runbook — Complete
