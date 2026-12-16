@@ -179,5 +179,5 @@
 | 9 | 2 | 2 | Shipped |
 | 10 | 2 | 2 | Complete |
 | 11 | 2 | 2 | Complete |
-| 12 | 2 | 0 | Planned |
+| 12 | 2 | 1 | In Progress |
 | 13 | 2 | 0 | Planned |
