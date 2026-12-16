@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 10 of 13 (planned)
-- **Status**: Phases 10-13 planned (2 plans each); none built yet
-- **Last Activity**: Phase 13 planning (2026-11-11)
+- **Phase**: 10 of 13 (executing)
+- **Status**: Phase 10 executing — Plan 10-01 complete
+- **Last Activity**: Plan 10-01 execution (2026-12-16)
 
 ## Progress
 ```
-[###############.....] 79% — 30/38 plans complete
+[################....] 81% — 31/38 plans complete
 ```
 
 ## Recent Decisions
@@ -106,3 +106,7 @@ Run `/triad:build 10` — phases 10-13 are planned; build them in order (10 and 
 - Plan 09-01 (Wave 1): WiX package, xtask msi and agent enrollment flag — Complete
 - Plan 09-02 (Wave 2): MSI CI checks and Windows validation matrix — PARTIAL: I wrote the check script, the CI `msi` job and the runbook, and linked the runbook from `docs/dev-environment.md`. The plan's grep and yaml checks pass. The script and the CI job have never run, becau
 - Plan 09-02 (Wave 2): MSI CI checks and Windows validation matrix — Complete
+
+## Phase 10 Results
+(build started 2026-12-16)
+- Plan 10-01 (Wave 1): Watchdog manifest and revocation floors, revoked-release rejection — Complete
