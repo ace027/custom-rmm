@@ -177,7 +177,7 @@
 | 7 | 4 | 4 | Complete |
 | 8 | 3 | 3 | Complete |
 | 9 | 2 | 2 | Shipped |
-| 10 | 2 | 2 | Complete |
+| 10 | 2 | 2 | Shipped |
 | 11 | 2 | 2 | Complete |
 | 12 | 2 | 2 | Complete |
 | 13 | 2 | 2 | Shipped |
