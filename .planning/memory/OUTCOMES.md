@@ -105,3 +105,5 @@ verification: 7/7 passed
 | O-089 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-00 | design-ui-designer | quality-review | success | 5 | review, design | Phase 11 review PASSED in 2 cycle(s), 1 finding(s) |
 | O-090 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-01 | engineering-security-engineer | implementation | success | 2 | production-deployment-profile, engineering | Server profile gate and check-config: Complete |
 | O-091 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-02 | engineering-infrastructure-devops | implementation | success | 2 | production-deployment-profile, engineering | Production compose, env template, CI check and deployment runbook: Complete |
+| O-092 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-00 | testing-qa-verification-specialist | quality-review | success | 3 | review, testing | Phase 12 review PASSED in 2 cycle(s), 2 finding(s) |
+| O-093 | 2026-12-16 | claude/rmm-backend-explore-plan-6pu4ue | 12 | 12-00 | engineering-infrastructure-devops | quality-review | success | 5 | review, engineering | Phase 12 review PASSED in 2 cycle(s), 2 finding(s) |
