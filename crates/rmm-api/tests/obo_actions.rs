@@ -324,6 +324,44 @@ async fn out_of_scope_and_forbidden(pool: PgPool) {
     assert_eq!(run(&ctx, ctx.agent_b, admin()).await, StatusCode::ACCEPTED);
 }
 
+async fn poll(ctx: &Ctx, cmd_id: Uuid, auth: String) -> StatusCode {
+    let req = Request::get(format!("/api/v1/action-runs/{cmd_id}"))
+        .header("authorization", auth)
+        .body(Body::empty())
+        .unwrap();
+    call(&ctx.app, req).await.0
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn technician_polls_own_scope_only(pool: PgPool) {
+    let ctx = setup(pool).await;
+    assert_eq!(run(&ctx, ctx.agent_a, admin()).await, StatusCode::ACCEPTED);
+    assert_eq!(run(&ctx, ctx.agent_b, admin()).await, StatusCode::ACCEPTED);
+    let id_of = |agent: Uuid| {
+        let pool = ctx.pool.clone();
+        async move {
+            let r = sqlx::query("select cmd_id from tenant.action_run where agent_id = $1")
+                .bind(agent)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            r.get::<Uuid, _>(0)
+        }
+    };
+    let (in_scope, out_of_scope) = (id_of(ctx.agent_a).await, id_of(ctx.agent_b).await);
+
+    assert_eq!(poll(&ctx, in_scope, tech(PSA)).await, StatusCode::OK);
+    assert_eq!(
+        poll(&ctx, out_of_scope, tech(PSA)).await,
+        StatusCode::NOT_FOUND
+    );
+    let integration = bearer(json!({"idtyp": "app", "azp": PSA, "roles": ["RMM.Integration"]}));
+    assert_eq!(
+        poll(&ctx, in_scope, integration).await,
+        StatusCode::FORBIDDEN
+    );
+}
+
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----
 MIIEowIBAAKCAQEAnwjZGao2uARmrdBW/iGXPrOmw0RZoMXO2hiNqo3Moq61Byvo
 OuFnBCcIM5NHrOB9qxvKuhPS2MuzsCpm1PXNC80T/sH28J4XX2+IRFpF8ohQyBN8

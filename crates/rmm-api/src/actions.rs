@@ -592,21 +592,22 @@ pub async fn read_run(
     responses(
         (status = 200, description = "The run", body = ActionRunResponse),
         (status = 401, description = "Not authenticated", body = ErrorBody),
-        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
-        (status = 404, description = "Unknown run", body = ErrorBody)
+        (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
+        (status = 404, description = "Unknown run or outside the caller's client scope", body = ErrorBody)
     )
 )]
 pub async fn get_action_run(
     State(state): State<AppState>,
-    RequireRole(claims, _): RequireRole<Admin>,
+    caller: Caller,
     Path(cmd_id): Path<Uuid>,
 ) -> Result<Json<ActionRunResponse>, ApiError> {
-    read_run(
-        &state,
-        &Scope::Service("admin-actions"),
-        &claims.actor(),
-        cmd_id,
-    )
-    .await
-    .map(Json)
+    let claims = &caller.claims;
+    if caller.kind != CallerKind::User
+        || !(claims.has_role(ROLE_ADMIN) || claims.has_role(ROLE_TECHNICIAN))
+    {
+        return Err(ApiError::Forbidden);
+    }
+    read_run(&state, &caller.scope, &claims.actor(), cmd_id)
+        .await
+        .map(Json)
 }
