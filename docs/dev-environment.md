@@ -9,7 +9,7 @@ WebSocket), nginx with TLS, and the `rmm-server` processes `api`, `ingest`,
 
 ## Prerequisites
 
-- Docker with the Compose plugin
+- Docker with the Compose and Buildx plugins
 - `openssl`, `curl`, `python3`
 - `pkg-config` and `libpcsclite-dev` (`rmm-sign` links libpcsclite)
 - Rust toolchain from `rust-toolchain.toml`
@@ -31,13 +31,13 @@ The same steps work on Debian 12, except for Docker (see below).
 2. Docker and the Compose plugin, from Ubuntu's packages:
 
    ```sh
-   sudo apt install -y docker.io docker-compose-v2
+   sudo apt install -y docker.io docker-compose-v2 docker-buildx
    sudo systemctl enable --now docker
    sudo usermod -aG docker "$USER"   # then log out and back in (or: newgrp docker)
-   docker run --rm hello-world && docker compose version
+   docker run --rm hello-world && docker compose version && docker buildx version
    ```
 
-   For Docker's latest releases, or on Debian 12, install `docker-ce` and
+   For Docker's latest releases, or on Debian 12, install `docker-ce`, `docker-buildx-plugin` and
    `docker-compose-plugin` from Docker's own apt repository instead
    (docs.docker.com/engine/install).
 

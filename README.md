@@ -23,7 +23,7 @@ A security-first remote monitoring and management backend written as a Rust Carg
 
 ## Run a test server
 
-Prerequisites: Docker with the Compose plugin (daemon running), Rust (`cargo`), `openssl`, `curl`, `pkg-config` and `libpcsclite-dev`. `dev-up.sh` checks them first and lists what is missing. Install steps for Ubuntu 24.04 and Debian 12: [docs/dev-environment.md](docs/dev-environment.md#installing-them-on-ubuntu-2404).
+Prerequisites: Docker with the Compose and Buildx plugins (daemon running), Rust (`cargo`), `openssl`, `curl`, `pkg-config` and `libpcsclite-dev`. `dev-up.sh` checks them first and lists what is missing. Install steps for Ubuntu 24.04 and Debian 12: [docs/dev-environment.md](docs/dev-environment.md#installing-them-on-ubuntu-2404).
 
 ```sh
 scripts/dev-up.sh              # build, start and wait until healthy (first run takes minutes)

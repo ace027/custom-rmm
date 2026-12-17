@@ -12,6 +12,7 @@ need openssl "sudo apt install openssl"
 need curl "sudo apt install curl"
 if command -v docker >/dev/null 2>&1; then
   docker compose version >/dev/null 2>&1 || missing+=("docker compose plugin: sudo apt install docker-compose-v2 (or docker-compose-plugin)")
+  docker buildx version >/dev/null 2>&1 || missing+=("docker buildx plugin (BuildKit, needed for build secrets): sudo apt install docker-buildx (or docker-buildx-plugin)")
   docker info >/dev/null 2>&1 || missing+=("docker daemon not reachable: start it (sudo systemctl start docker) and check your user may use it")
 fi
 if command -v pkg-config >/dev/null 2>&1; then
