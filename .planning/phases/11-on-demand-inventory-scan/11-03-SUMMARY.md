@@ -5,13 +5,12 @@
 **Wave**: 2
 **Agent**: testing-qa-verification-specialist
 **Completed**: 2026-12-17
-**Failure Class**: BLOCKER — $ bash scripts/e2e-scan.sh (exit 1)
 
 ## Agent Selection Rationale
 
 | Candidate | Semantic | Heuristic | Memory | Total | Source |
 |-----------|----------|-----------|--------|-------|--------|
-| testing-qa-verification-specialist | — | 16 | 2.64 | 18.64 | mandatory |
+| testing-qa-verification-specialist | — | 16 | 2.65 | 18.65 | mandatory |
 | engineering-infrastructure-devops | — | 16 | 2.85 | 18.85 | heuristic |
 | engineering-senior-developer | — | 16 | 2.03 | 18.03 | heuristic |
 
@@ -22,68 +21,41 @@
 
 ## Completed Tasks
 - [ ] Task 1: e2e-scan.sh and CI (partial)
-- [x] Task 2: Release path and runbook (done)
+- [ ] Task 2: Release path and runbook (partial)
 
 ## Files Modified
-- `.github/workflows/ci.yml`
-- `docs/runbooks/dev-windows-agent.md`
-- `docs/runbooks/inventory-scan.md`
-- `scripts/e2e-scan.sh`
+(none)
 
 ## Verification Results
-3/4 verification commands passed (run by Triad after the agent finished).
+4/4 verification commands passed (run by Triad after the agent finished).
 
 ## Verification Commands
 | Command | Exit Code | Result |
 |---------|-----------|--------|
-| `bash scripts/e2e-scan.sh` | 1 | FAIL |
+| `bash scripts/e2e-scan.sh` | 0 | PASS |
 | `bash scripts/e2e-update.sh` | 0 | PASS |
 | `grep -q 'inventory-scan' docs/runbooks/inventory-scan.md` | 0 | PASS |
 | `grep -q 'inventory-scan' docs/runbooks/dev-windows-agent.md` | 0 | PASS |
 
 ## Key Decisions
-- The script waits 65 s after agent start before scanning. Otherwise the agent skips the scan (FORCED_MIN_INTERVAL, 60 s after the startup collect). My first run failed for that reason.
-- The runbook states the current behavior: inventory_at moves only when the stored inventory hash differs.
+(none)
 
 ## Issues Encountered
-- Root cause: apply_inventory in crates/rmm-db/src/telemetry.rs (lines 210-212) returns early when the hash is unchanged, before the update that sets inventory_at. A forced scan of an unchanged device is therefore invisible through inventory_at. Success criterion 2 cannot pass until that is decided.
-- I did not try the other path: a scan that changes the hash. I did not run e2e-scan.sh after resetting inventory_hash in the database.
-- Blocked: The fix is in crates/rmm-db (forbidden) and is a server semantics decision.
-- BLOCKER: $ bash scripts/e2e-scan.sh (exit 1)
+- The docker daemon was not running at the start. I started `dockerd` by hand. My first start used `timeout`, which killed the daemon and one run partway through the image build. I then restarted it without the timeout.
+- On the second run, the api container logged "listening addr=0.0.0.0:8080" and a successful NATS connection, but the compose healthcheck still reported it unhealthy. I did not find the cause. It may be the nested-docker sandbox, since the api itself started normally, but I haven't confirmed that.
+- Commit 20d68dd is titled "e2e-scan.sh still failing". Commit 6378759 ("an unchanged inventory still confirms inventory_at") appears to fix that. I could not confirm it end to end.
 
 ## Escalations
-| # | Severity | Type | Decision | Status | Resolution |
-|---|----------|------|----------|--------|------------|
-| 1 | blocker | architecture/behavior | Should a forced inventory scan bump inventory_at when the inventory hash is unchanged? | approved | Same question as #2: a forced scan now bumps inventory_at (commit 6378759). |
-| 2 | blocker | quality | Resolve: $ bash scripts/e2e-scan.sh (exit 1) | approved | User approved the fix: apply_inventory now sets inventory_at when the hash is unchanged (commit 6378759); e2e-scan.sh passes all 3 checks. |
-
-- #1 context: apply_inventory in crates/rmm-db/src/telemetry.rs (lines 210-212) returns early on an equal hash, so inventory_at stays put and the PSA cannot see a scan complete. Options: (a) in the unchanged-hash branch, run `update tenant.device set inventory_at = $at` and still write no event; (b) let the PSA treat the audit row or the command result as completion and drop the inventory_at criterion; (c) make the e2e script change the inventory before scanning, which proves the path but not the unchanged-device case. I recommend (a). It touches crates/ (an rmm-db change plus an ingest test), so it needs a plan amendment or a 11-01/11-02 follow-up.
-- #2 context: Verification failed (bash scripts/e2e-scan.sh); a BLOCKER is not auto-fixed.
+(none)
 
 ## Handoff Context
-- **Key outputs**: .github/workflows/ci.yml; docs/runbooks/dev-windows-agent.md; docs/runbooks/inventory-scan.md; scripts/e2e-scan.sh
-- **Decisions made**: The script waits 65 s after agent start before scanning. Otherwise the agent skips the scan (FORCED_MIN_INTERVAL, 60 s after the startup collect). My first run failed for that reason.; The runbook states the current behavior: inventory_at moves only when the stored inventory hash differs.
+- **Key outputs**: (none)
+- **Decisions made**: (none)
 - **Open questions**: (none)
-- **Conventions established**: Once the server decision below is made, rerun bash scripts/e2e-scan.sh. Checks (2) and (3) are untested.; If the server starts bumping inventory_at, update the "Observing completion" paragraph in inventory-scan.md.
+- **Conventions established**: Run `scripts/e2e-scan.sh` and `scripts/e2e-update.sh` on a host where `dev-up.sh` brings the stack up healthy, for example in CI. The scan script waits 65 s after agent start before the first POST, because the agent skips a forced scan within 60 s of its previous collect. A run takes about 2 minutes once the stack is up.; `dockerd` is still running in this sandbox, along with the partly started compose stack.
 
 ## Requirements Covered
 - REQ-12
 
-### Failed verification output
-`bash scripts/e2e-scan.sh`
-```
-m:[0m test platform enabled: services are simulated
-[2m2026-12-17T16:27:43.187961Z[0m [32m INFO[0m [2mrmm_agent[0m[2m:[0m no watchdog root: updates are disabled
-[2m2026-12-17T16:27:43.194013Z[0m [33m WARN[0m [2mrmm_agent_core::telemetry[0m[2m:[0m outbox drain incomplete [3msent[0m[2m=[0m0 [3mfailed[0m[2m=[0m1
-[2m2026-12-17T16:27:44.138173Z[0m [32m INFO[0m [2masync_nats::connector[0m[2m:[0m connected successfully [3mserver[0m[2m=[0m8080 [3mmax_payload[0m[2m=[0m1048576
-[2m2026-12-17T16:27:44.138479Z[0m [32m INFO[0m [2masync_nats[0m[2m:[0m event: connected
-[2m2026-12-17T16:27:44.138636Z[0m [32m INFO[0m [2mrmm_agent[0m[2m:[0m nats connected
-[2m2026-12-17T16:27:44.140594Z[0m [32m INFO[0m [2mrmm_agent_core::commands[0m[2m:[0m bound to command consumer [3mconsumer[0m[2m=[0magent_802381b0-a059-4378-a084-ecc730af0671
-[2m2026-12-17T16:27:44.187091Z[0m [32m INFO[0m [2mrmm_agent_core::refresh[0m[2m:[0m release offered [3mversion[0m[2m=[0m0.0.1 [3mseq[0m[2m=[0m1797524644819472356
-[2m2026-12-17T16:28:48.385515Z[0m [32m INFO[0m [2mrmm_agent_core::commands[0m[2m:[0m collect command accepted [3mcmd_id[0m[2m=[0mccf3981db104ba954a2481cc41f23c97 [3mkind[0m[2m=[0minventory
-[2m2026-12-17T16:28:48.385603Z[0m [32m INFO[0m [2mrmm_agent_core::commands[0m[2m:[0m command finished [3mcmd_id[0m[2m=[0mccf3981db104ba954a2481cc41f23c97 [3moutcome[0m[2m=[0mSucceeded [3mreason[0m[2m=[0mNone
-
-```
-
 ## Token Usage
-13 requests, 626123 input tokens (573558 cached), 11338 output tokens, $0.3595
+9 requests, 377992 input tokens (283827 cached), 2764 output tokens, $0.3198

@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 11 of 14 (partial — 1 plan(s) failed)
-- **Status**: Phase 11 partial — 11-03 failed, stopped after wave 2, review needed
+- **Phase**: 11 of 14 (executing)
+- **Status**: Phase 11 executing — Plan 11-03 failed
 - **Last Activity**: Plan 11-03 execution (2026-12-17)
 
 ## Progress
@@ -85,3 +85,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 - Plan 11-02 (Wave 1): inventory-scan endpoint — FAILED: Verification failed: bash -c 'SQLX_OFFLINE=true DATABASE_URL="postgres://rmm:$(sed -n s/^RMM_PG_PASSWORD=//p deploy/.env)@localhost:5432/rmm" cargo test -p rmm-api'
 - Plan 11-02 (Wave 1): inventory-scan endpoint — Complete
 - Plan 11-03 (Wave 2): End-to-end scan, release path and runbook — PARTIAL: The fix is in crates/rmm-db (forbidden) and is a server semantics decision.
+- Plan 11-03 (Wave 2): End-to-end scan, release path and runbook — PARTIAL: The scan script, CI step and both runbook edits were already on disk and committed (commits 20d68dd and 6378759), and I made no changes. I could not get a passing run of `e2e-scan.sh` or `e2e-update.s
