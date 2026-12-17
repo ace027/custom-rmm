@@ -476,6 +476,18 @@ async fn out_of_scope_technician_gets_403(pool: PgPool) {
     assert_eq!(s, StatusCode::FORBIDDEN);
     // A technician with no credential, even in scope, gets nothing.
     link_technician(&ctx).await;
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    shell::upsert_technician(&mut tx, "nobody", "Nobody")
+        .await
+        .unwrap();
+    assert!(
+        shell::add_technician_client(&mut tx, "nobody", ctx.client)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
     let (s, _) = post(
         &ctx,
         &format!("/api/v1/agents/{}/shell", ctx.agent),
@@ -874,6 +886,69 @@ async fn revoked_credential_cannot_open(pool: PgPool) {
     // And no new grant can be requested.
     let (s, _) = grant(&ctx, json!({"shell": "sh"})).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn unassigned_technician_cannot_open(pool: PgPool) {
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (id, challenge, g) = fresh_grant(&ctx).await;
+    sqlx::query("delete from msp.technician_client where tech_id = $1")
+        .bind(TECH)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let a = assertion_for(&cred_key(), &challenge, 0x05);
+    let path = format!(
+        "/api/v1/shell-sessions/{}/open",
+        g["grant_id_b64url"].as_str().unwrap()
+    );
+    let (s, _) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(&a)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(status_of(&ctx, &id).await, "pending");
+}
+
+/// Bearer token -> `Caller` extractor -> scope, over HTTP.
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn caller_extractor_resolves_scope_from_bearer(pool: PgPool) {
+    use rmm_api::caller::Caller;
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    async fn whoami(c: Caller) -> String {
+        match c.scope {
+            Scope::Clients(v) => format!("clients:{}", v.len()),
+            Scope::Service(_) => "service".into(),
+        }
+    }
+    let app = Router::new()
+        .route("/whoami", axum::routing::get(whoami))
+        .with_state(ctx.state.clone());
+    let get = |auth: String| {
+        let app = app.clone();
+        async move {
+            let req = Request::get("/whoami")
+                .header("authorization", auth)
+                .body(Body::empty())
+                .unwrap();
+            let (s, b) = call(&app, req).await;
+            (s, String::from_utf8(b).unwrap())
+        }
+    };
+    assert_eq!(
+        get(token(TECH, &["RMM.Technician"])).await,
+        (StatusCode::OK, "clients:1".into())
+    );
+    assert_eq!(
+        get(token("admin", &["RMM.Admin"])).await,
+        (StatusCode::OK, "service".into())
+    );
+    assert_eq!(
+        get(app_token("svc")).await,
+        (StatusCode::OK, "clients:1".into())
+    );
+    assert_eq!(get(token(TECH, &[])).await.0, StatusCode::FORBIDDEN);
+    let req = Request::get("/whoami").body(Body::empty()).unwrap();
+    assert_eq!(call(&app, req).await.0, StatusCode::UNAUTHORIZED);
 }
 
 fn rec_keys() -> RecordingKeys {

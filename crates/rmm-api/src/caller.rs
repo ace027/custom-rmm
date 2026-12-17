@@ -26,6 +26,8 @@ pub struct Caller {
 }
 
 /// Clients assigned to technician `tech` (same table as the signed techlist).
+/// Disabled clients are included on purpose: assignment, not client status,
+/// is the technician rule (the shell grant checks agent status instead).
 pub async fn technician_clients(tx: &mut Tx<'_>, tech: &str) -> Result<Vec<Uuid>, ApiError> {
     let rows = sqlx::query("select client_id from msp.technician_client where tech_id = $1")
         .bind(tech)

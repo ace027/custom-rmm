@@ -361,11 +361,16 @@ pub async fn open_session(
     // Which client owns the session? Only the grant's technician may see it.
     let mut tx = begin_scoped(&state.pool, &Scope::Service("shell-open"), &actor).await?;
     let found = shell::shell_session(&mut tx, grant_id).await?;
+    let clients = technician_clients(&mut tx, tech).await?;
     drop(tx);
     let client_id = found
         .filter(|s| s.tech_id == tech)
         .map(|s| s.client_id)
         .ok_or_else(|| ApiError::NotFound("unknown shell grant".into()))?;
+    // Unassigned since the grant was issued: same answer as at grant time.
+    if !clients.contains(&client_id) {
+        return Err(ApiError::Forbidden);
+    }
 
     let mut tx = begin_scoped(&state.pool, &Scope::Clients(vec![client_id]), &actor).await?;
     let row = shell::shell_session(&mut tx, grant_id)
