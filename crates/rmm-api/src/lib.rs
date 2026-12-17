@@ -4,6 +4,7 @@ pub mod actions;
 pub mod admin;
 pub mod artifacts;
 pub mod attestation;
+pub mod audit;
 pub mod auth;
 pub mod caller;
 pub mod catalog;
@@ -178,6 +179,7 @@ impl Modify for BearerAuth {
         integration::put_client,
         integration::put_site,
         integration::offboard_client,
+        audit::list_audit,
         devices::list_devices,
         devices::get_device,
         history::list_device_events,
@@ -221,6 +223,8 @@ impl Modify for BearerAuth {
         integration::ClientResponse,
         integration::SiteResponse,
         integration::OffboardResponse,
+        audit::AuditItem,
+        audit::AuditPage,
         devices::AgentBody,
         devices::DeviceItem,
         devices::DevicePage,
@@ -275,6 +279,7 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/agents/{agent_id}/revoke",
             post(admin::revoke_agent),
         )
+        .route("/api/v1/audit", get(audit::list_audit))
         .route("/api/v1/devices", get(devices::list_devices))
         .route("/api/v1/devices/{device_id}", get(devices::get_device))
         .route(
@@ -381,6 +386,7 @@ mod tests {
             "/v1/enroll",
             "/api/v1/enrollment-tokens",
             "/api/v1/agents/{agent_id}/revoke",
+            "/api/v1/audit",
             "/api/v1/devices",
             "/api/v1/devices/{device_id}",
             "/api/v1/devices/{device_id}/events",

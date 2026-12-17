@@ -81,6 +81,8 @@ pub struct DeviceItem {
     pub updated_at: String,
     /// Commit-safe change sequence; increases with every change to the device.
     pub change_seq: i64,
+    /// When the device was marked offline (RFC 3339); null while online.
+    pub offline_since: Option<String>,
     /// Newest non-superseded agent, if any.
     pub agent: Option<AgentBody>,
 }
@@ -145,6 +147,7 @@ fn item(r: DeviceRow) -> DeviceItem {
         status: r.status,
         updated_at: r.updated_at.to_rfc3339(),
         change_seq: r.change_seq,
+        offline_since: r.offline_since.map(|t| t.to_rfc3339()),
         agent: r.agent.map(agent_body),
     }
 }

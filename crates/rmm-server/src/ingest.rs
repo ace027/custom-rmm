@@ -66,6 +66,7 @@ const DB_MAX_AGE_SECS: u64 = 30;
 const DEDUPE_RETENTION: Duration = Duration::from_secs(7 * 24 * 3600);
 /// How often the dedupe table is pruned.
 const PRUNE_EVERY: Duration = Duration::from_secs(3600);
+const SWEEP_EVERY: Duration = Duration::from_secs(60);
 /// Role the ingest pool switches to on every connection.
 const DB_ROLE: &str = "rmm_ingest";
 
@@ -497,6 +498,14 @@ impl Processor {
         Ok(n)
     }
 
+    /// One offline sweep under the ingest service scope; returns `(went_offline, came_back)`.
+    pub async fn sweep(&self) -> Result<(u64, u64), DbError> {
+        let mut tx = self.db.begin().await?;
+        let counts = rmm_db::offline::sweep(&mut tx).await?;
+        tx.commit().await?;
+        Ok(counts)
+    }
+
     /// Handle one batch. Identity (client and agent) comes from the subject
     /// and is checked against the agent row; all writes share one
     /// transaction, so a database failure naks every message that needed it.
@@ -799,6 +808,20 @@ async fn check_loop(client: async_nats::Client, js: jetstream::Context, proc: Ar
     }
 }
 
+/// Mark devices offline (and clear those that came back) every minute.
+async fn sweep_loop(proc: Arc<Processor>) {
+    loop {
+        match proc.sweep().await {
+            Ok((0, 0)) => {}
+            Ok((offline, online)) => {
+                tracing::debug!(offline, online, "offline sweep");
+            }
+            Err(err) => tracing::warn!(%err, "offline sweep failed"),
+        }
+        tokio::time::sleep(SWEEP_EVERY).await;
+    }
+}
+
 /// Prune the dedupe table once an hour.
 async fn prune_loop(proc: Arc<Processor>) {
     loop {
@@ -931,6 +954,7 @@ async fn worker(cfg: Arc<Config>, health: Arc<Health>) {
     tokio::spawn(check_loop(client, js, proc.clone()));
     tokio::spawn(log_loop(proc.clone()));
     tokio::spawn(prune_loop(proc.clone()));
+    tokio::spawn(sweep_loop(proc.clone()));
     consume_loop(consumer, proc).await;
 }
 
