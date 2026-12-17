@@ -2,12 +2,12 @@
 
 ## Current Position
 - **Phase**: 5 of 14 (executing)
-- **Status**: Phase 5 executing — Plan 05-01 complete
-- **Last Activity**: Plan 05-01 execution (2026-12-17)
+- **Status**: Phase 5 executing — Plan 05-02 complete
+- **Last Activity**: Plan 05-02 execution (2026-12-17)
 
 ## Progress
 ```
-[######..............] 30% — 9/30 plans complete
+[######..............] 33% — 10/30 plans complete
 ```
 
 ## Recent Decisions
@@ -49,3 +49,4 @@ Run `/triad:build` to execute Phase 5: Events, action-run and enrollment-token A
 ## Phase 5 Results
 (build started 2026-12-17)
 - Plan 05-01 (Wave 1): History and token queries in rmm-db — Complete
+- Plan 05-02 (Wave 2): Event, action-run and enrollment-token endpoints — Complete

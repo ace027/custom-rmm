@@ -165,7 +165,7 @@
 | 2 | 2 | 2 | Complete |
 | 3 | 2 | 2 | Complete |
 | 4 | 2 | 2 | Complete |
-| 5 | 2 | 1 | In Progress |
+| 5 | 2 | 2 | Executed |
 | 6 | 2 | 0 | Pending |
 | 7 | 2 | 0 | Pending |
 | 8 | 2 | 0 | Pending |
