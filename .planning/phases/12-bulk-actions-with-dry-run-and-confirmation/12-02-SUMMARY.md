@@ -50,7 +50,7 @@
 ## Escalations
 | # | Severity | Type | Decision | Status | Resolution |
 |---|----------|------|----------|--------|------------|
-| 1 | warning | out-of-scope file | Add `RMM_BULK_DEVICE_CAP: ${RMM_BULK_DEVICE_CAP:-50}` to the api environment in `deploy/compose.prod.yaml` and `deploy/compose.yaml`, next to `RMM_RECORDING_MAX_BYTES`. | pending | INVALID: type "out-of-scope file" is not one of architecture, dependency, scope, schema, api, deletion, infrastructure, quality |
+| 1 | warning | out-of-scope file | Add `RMM_BULK_DEVICE_CAP: ${RMM_BULK_DEVICE_CAP:-50}` to the api environment in `deploy/compose.prod.yaml` and `deploy/compose.yaml`, next to `RMM_RECORDING_MAX_BYTES`. | approved | User approved; RMM_BULK_DEVICE_CAP added to the api environment in deploy/compose.yaml and deploy/compose.prod.yaml. |
 
 - #1 context: Without it the setting has no effect in the compose deployments. The files are not in `files_modified` and touch deployment, so I left them alone.
 
