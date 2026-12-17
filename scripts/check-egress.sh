@@ -8,10 +8,24 @@ cd "$(dirname "$0")/.."
 fail() { echo "FAIL: $*" >&2; exit 1; }
 compose=(docker compose -f deploy/compose.yaml)
 
+# Probe a public address over plain http (the healthcheck only speaks http://) and
+# print its output. A connect failure prints "connect 1.1.1.1:80"; any other
+# outcome (2xx, non-2xx reply) means the TCP connect succeeded.
+target=1.1.1.1:80
+probe() { "${compose[@]}" exec -T "$1" /usr/local/bin/rmm-server healthcheck "http://$target/" 2>&1 || true; }
+
+# Positive control: a service with egress must get past the connect, so the
+# probe below can actually tell the two cases apart.
+for svc in notify; do
+  out=$(probe "$svc")
+  [[ $out != *"connect $target"* && $out != *"timed out"* ]] \
+    || fail "control: $svc could not connect to $target: $out"
+  echo "ok: control, $svc connects to $target"
+done
+
 for svc in ingest authd; do
-  if "${compose[@]}" exec -T "$svc" /usr/local/bin/rmm-server healthcheck https://1.1.1.1/ >/dev/null 2>&1; then
-    fail "$svc reached https://1.1.1.1/"
-  fi
+  out=$(probe "$svc")
+  [[ $out == *"connect $target"* ]] || fail "$svc did not fail at connect to $target: $out"
   echo "ok: $svc has no outbound access"
 done
 
