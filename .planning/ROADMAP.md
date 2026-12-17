@@ -171,7 +171,7 @@
 | 8 | 2 | 2 | Complete |
 | 9 | 4 | 4 | Complete |
 | 10 | 2 | 2 | Complete |
-| 11 | 3 | 0 | Pending |
+| 11 | 3 | 0 | Planned |
 | 12 | 2 | 0 | Pending |
 | 13 | 2 | 0 | Pending |
 | 14 | 2 | 0 | Pending |
