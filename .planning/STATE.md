@@ -2,8 +2,8 @@
 
 ## Current Position
 - **Phase**: 9 of 14 (executing)
-- **Status**: Phase 9 executing — Plan 09-03 complete
-- **Last Activity**: Plan 09-03 execution (2026-12-17)
+- **Status**: Phase 9 executing — Plan 09-04 failed
+- **Last Activity**: Plan 09-04 execution (2026-12-17)
 
 ## Progress
 ```
@@ -71,3 +71,4 @@ Run `/triad:build` to execute Phase 9: notify delivery service with egress guard
 - Plan 09-01 (Wave 1): Delivery schema, fan-out and claiming in rmm-db — Complete
 - Plan 09-02 (Wave 1): Egress guard and Standard Webhooks signer — Complete
 - Plan 09-03 (Wave 2): notify role, worker and dead-letter API — Complete
+- Plan 09-04 (Wave 3): Network isolation, key wiring and egress check — PARTIAL: Both compose files now have the isolated networks and a `notify` service, and the webhook key is wired into api and notify. `dev-up.sh` and `check-egress.sh` pass against the live dev stack, and `chec
