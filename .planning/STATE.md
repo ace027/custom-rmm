@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 3 of 14 (planned)
-- **Status**: Phase 3 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 3 planning (2026-12-17)
+- **Phase**: 3 of 14 (executing)
+- **Status**: Phase 3 executing — Plan 03-01 complete
+- **Last Activity**: Plan 03-01 execution (2026-12-17)
 
 ## Progress
 ```
-[##..................] 13% — 4/30 plans complete
+[###.................] 16% — 5/30 plans complete
 ```
 
 ## Recent Decisions
@@ -34,3 +34,7 @@ Run `/triad:build` to execute Phase 3: Client and site upsert with offboarding
 (build started 2026-12-17)
 - Plan 02-01 (Wave 1): Technician role and scoped Caller extractor — Complete
 - Plan 02-02 (Wave 2): Shell role gate and RLS-backed scoping tests — Complete
+
+## Phase 3 Results
+(build started 2026-12-17)
+- Plan 03-01 (Wave 1): PSA id schema and client/site upsert repository — Complete
