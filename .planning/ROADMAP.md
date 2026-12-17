@@ -166,7 +166,7 @@
 | 3 | 2 | 2 | Complete |
 | 4 | 2 | 2 | Complete |
 | 5 | 2 | 2 | Complete |
-| 6 | 2 | 0 | Pending |
+| 6 | 2 | 0 | Planned |
 | 7 | 2 | 0 | Pending |
 | 8 | 2 | 0 | Pending |
 | 9 | 3 | 0 | Pending |
