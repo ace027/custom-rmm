@@ -74,9 +74,22 @@ pub async fn build_router() -> Result<Router> {
         "RMM_RECORDING_MAX_BYTES must be at least 1"
     );
 
+    let webhook_key = match std::env::var("RMM_WEBHOOK_KEY_FILE") {
+        Ok(p) if !p.trim().is_empty() => Some(
+            rmm_api::recording_crypto::load_key(std::path::Path::new(p.trim()))
+                .map_err(anyhow::Error::msg)
+                .context("webhook key")?,
+        ),
+        _ => {
+            tracing::warn!("RMM_WEBHOOK_KEY_FILE is not set; webhook subscriptions are disabled");
+            None
+        }
+    };
+
     let state = AppState::new(pool, authenticator, nats, roots, nats_public_url)
         .with_command_key(command_key)
-        .with_recording(recording_keys, recording_max_bytes);
+        .with_recording(recording_keys, recording_max_bytes)
+        .with_webhook_key(webhook_key);
 
     let retention_days: u32 = crate::env_or(
         "RMM_RECORDING_RETENTION_DAYS",

@@ -11,7 +11,7 @@ use sqlx::PgPool;
 
 use crate::attestation::AttestationConfig;
 use crate::auth::Authenticator;
-use crate::recording_crypto::RecordingKeys;
+use crate::recording_crypto::{Key, RecordingKeys};
 
 /// Compiled-in trust roots used to verify uploaded trust artifacts.
 #[derive(Debug, Clone, Default)]
@@ -125,6 +125,16 @@ impl IpLimiter {
     }
 }
 
+/// The webhook secret encryption key; `Debug` never prints it.
+#[derive(Clone)]
+pub struct WebhookKey(pub Key);
+
+impl std::fmt::Debug for WebhookKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WebhookKey(..)")
+    }
+}
+
 /// State handed to every handler.
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -157,6 +167,9 @@ pub struct AppState {
     /// Directory holding release artifacts, one file per SHA-256
     /// (`RMM_ARTIFACT_DIR`).
     pub artifact_dir: PathBuf,
+    /// Key webhook secrets are encrypted with (`RMM_WEBHOOK_KEY_FILE`); `None`
+    /// makes subscription create and rotate answer 503.
+    pub webhook_key: Option<Arc<WebhookKey>>,
 }
 
 /// Default for `RMM_RECORDING_DIR`.
@@ -196,6 +209,7 @@ impl AppState {
             artifact_dir: std::env::var_os("RMM_ARTIFACT_DIR")
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| PathBuf::from(DEFAULT_ARTIFACT_DIR), PathBuf::from),
+            webhook_key: None,
         }
     }
 
@@ -232,6 +246,13 @@ impl AppState {
     #[must_use]
     pub fn with_command_key(mut self, key: Option<SigningKey>) -> Self {
         self.command_key = key.map(Arc::new);
+        self
+    }
+
+    /// Set (or clear) the webhook secret encryption key.
+    #[must_use]
+    pub fn with_webhook_key(mut self, key: Option<Key>) -> Self {
+        self.webhook_key = key.map(|k| Arc::new(WebhookKey(k)));
         self
     }
 }

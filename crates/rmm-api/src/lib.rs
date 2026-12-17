@@ -21,11 +21,12 @@ pub mod relay;
 pub mod shell;
 pub mod state;
 pub mod technicians;
+pub mod webhooks;
 
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -183,7 +184,11 @@ impl Modify for BearerAuth {
         metrics::get_metrics,
         history::list_action_runs,
         history::list_enrollment_tokens,
-        history::revoke_enrollment_token
+        history::revoke_enrollment_token,
+        webhooks::create_webhook,
+        webhooks::list_webhooks,
+        webhooks::rotate_webhook,
+        webhooks::delete_webhook
     ),
     components(schemas(
         Health,
@@ -225,7 +230,11 @@ impl Modify for BearerAuth {
         history::RunItem,
         history::RunPage,
         history::TokenItem,
-        history::TokenPage
+        history::TokenPage,
+        webhooks::CreateWebhookRequest,
+        webhooks::CreateWebhookResponse,
+        webhooks::RotateWebhookResponse,
+        webhooks::WebhookItem
     )),
     modifiers(&BearerAuth)
 )]
@@ -329,6 +338,15 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/integration/clients/{psa_company_id}/offboard",
             post(integration::offboard_client),
         )
+        .route(
+            "/api/v1/webhooks",
+            post(webhooks::create_webhook).get(webhooks::list_webhooks),
+        )
+        .route(
+            "/api/v1/webhooks/{id}/rotate",
+            post(webhooks::rotate_webhook),
+        )
+        .route("/api/v1/webhooks/{id}", delete(webhooks::delete_webhook))
         .with_state(state)
 }
 
@@ -377,6 +395,9 @@ mod tests {
             "/api/v1/integration/clients/{psa_company_id}",
             "/api/v1/integration/clients/{psa_company_id}/sites/{psa_site_id}",
             "/api/v1/integration/clients/{psa_company_id}/offboard",
+            "/api/v1/webhooks",
+            "/api/v1/webhooks/{id}/rotate",
+            "/api/v1/webhooks/{id}",
         ] {
             assert!(doc.paths.paths.contains_key(p), "missing {p}");
         }

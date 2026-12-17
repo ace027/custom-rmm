@@ -181,7 +181,7 @@
             }
           },
           "403": {
-            "description": "Missing RMM.Admin",
+            "description": "Integration identity or missing RMM.Admin/RMM.Technician",
             "content": {
               "application/json": {
                 "schema": {
@@ -191,7 +191,7 @@
             }
           },
           "404": {
-            "description": "Unknown run",
+            "description": "Unknown run or outside the caller's client scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -2569,6 +2569,266 @@
         ]
       }
     },
+    "/api/v1/webhooks": {
+      "get": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "List active subscriptions, without any secret material.",
+        "operationId": "list_webhooks",
+        "responses": {
+          "200": {
+            "description": "Active subscriptions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookItem"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Create a webhook subscription. The secret is in this response only.",
+        "operationId": "create_webhook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWebhookRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Subscription created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateWebhookResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No webhook key configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/webhooks/{id}": {
+      "delete": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Delete a subscription (soft: deliveries stop, the row is kept).",
+        "operationId": "delete_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or already deleted subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/webhooks/{id}/rotate": {
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Replace the signing secret; the previous one stays valid for 24 hours.",
+        "operationId": "rotate_webhook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RotateWebhookResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or deleted subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No webhook key configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/healthz": {
       "get": {
         "tags": [],
@@ -3081,6 +3341,78 @@
           "token_id": {
             "type": "string",
             "description": "Token id."
+          }
+        }
+      },
+      "CreateWebhookRequest": {
+        "type": "object",
+        "description": "Body of a subscription create.",
+        "required": [
+          "url",
+          "event_types"
+        ],
+        "properties": {
+          "client_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Only deliver events of these clients (at most 1000); omitted means all."
+          },
+          "event_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Event types, or `<prefix>.*` wildcards such as `device.*`."
+          },
+          "url": {
+            "type": "string",
+            "description": "Delivery URL (https, no credentials, at most 2048 characters)."
+          }
+        }
+      },
+      "CreateWebhookResponse": {
+        "type": "object",
+        "description": "A created subscription with its secret, shown once.",
+        "required": [
+          "id",
+          "url",
+          "event_types",
+          "secret"
+        ],
+        "properties": {
+          "client_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Client filter; `null` means all clients."
+          },
+          "event_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Event types or wildcards."
+          },
+          "id": {
+            "type": "string",
+            "description": "Subscription id."
+          },
+          "secret": {
+            "type": "string",
+            "description": "Signing secret (`whsec_...`); never shown again."
+          },
+          "url": {
+            "type": "string",
+            "description": "Delivery URL."
           }
         }
       },
@@ -3793,6 +4125,19 @@
           }
         }
       },
+      "RotateWebhookResponse": {
+        "type": "object",
+        "description": "A new signing secret, shown once.",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "Signing secret (`whsec_...`); the previous one stays valid for 24 hours."
+          }
+        }
+      },
       "RunItem": {
         "type": "object",
         "description": "One action run as listed.",
@@ -4068,6 +4413,74 @@
           "version": {
             "type": "string",
             "description": "Reported version."
+          }
+        }
+      },
+      "WebhookItem": {
+        "type": "object",
+        "description": "A subscription as listed; carries no secret material.",
+        "required": [
+          "id",
+          "url",
+          "event_types",
+          "status",
+          "created_at",
+          "created_by",
+          "updated_at",
+          "has_prev_secret"
+        ],
+        "properties": {
+          "client_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Client filter; `null` means all clients."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Creation time (RFC 3339)."
+          },
+          "created_by": {
+            "type": "string",
+            "description": "Creating actor."
+          },
+          "event_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Event types or wildcards."
+          },
+          "has_prev_secret": {
+            "type": "boolean",
+            "description": "Whether a previous secret is still accepted."
+          },
+          "id": {
+            "type": "string",
+            "description": "Subscription id."
+          },
+          "prev_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the previous secret stops being valid (RFC 3339)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Always `active` in the list."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "Last change (RFC 3339)."
+          },
+          "url": {
+            "type": "string",
+            "description": "Delivery URL."
           }
         }
       }
