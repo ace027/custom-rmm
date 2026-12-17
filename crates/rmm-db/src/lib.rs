@@ -4,6 +4,7 @@ pub mod actions;
 pub mod devices;
 pub mod fleet;
 pub mod history;
+pub mod metrics;
 pub mod psa;
 pub mod releases;
 pub mod repo;
