@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 5 of 14 (planned)
-- **Status**: Phase 5 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 5 planning (2026-12-17)
+- **Phase**: 5 of 14 (executing)
+- **Status**: Phase 5 executing — Plan 05-01 complete
+- **Last Activity**: Plan 05-01 execution (2026-12-17)
 
 ## Progress
 ```
-[#####...............] 26% — 8/30 plans complete
+[######..............] 30% — 9/30 plans complete
 ```
 
 ## Recent Decisions
@@ -45,3 +45,7 @@ Run `/triad:build` to execute Phase 5: Events, action-run and enrollment-token A
 (build started 2026-12-17)
 - Plan 04-01 (Wave 1): Device updated_at and keyset device queries — Complete
 - Plan 04-02 (Wave 2): Device endpoints with signed cursors — Complete
+
+## Phase 5 Results
+(build started 2026-12-17)
+- Plan 05-01 (Wave 1): History and token queries in rmm-db — Complete
