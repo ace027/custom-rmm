@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 3 of 14 (executing)
-- **Status**: Phase 3 executing — Plan 03-02 failed
+- **Phase**: 3 of 14 (partial — 1 plan(s) failed)
+- **Status**: Phase 3 partial — 03-02 failed, stopped after wave 2, review needed
 - **Last Activity**: Plan 03-02 execution (2026-12-17)
 
 ## Progress
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:build` to execute Phase 3: Client and site upsert with offboarding
+Fix the failed plans and run `/triad:build` again (completed plans are kept), or run `/triad:review`
 
 ## Phase 1 Results
 (build started 2026-12-17)
