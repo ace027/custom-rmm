@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 12 of 14 (partial — 1 plan(s) failed)
-- **Status**: Phase 12 partial — 12-01 failed, stopped after wave 1, review needed
+- **Phase**: 12 of 14 (executing)
+- **Status**: Phase 12 executing — Plan 12-01 complete
 - **Last Activity**: Plan 12-01 execution (2026-12-17)
 
 ## Progress
 ```
-[################....] 80% — 25/31 plans complete
+[################....] 83% — 26/31 plans complete
 ```
 
 ## Recent Decisions
@@ -91,3 +91,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 ## Phase 12 Results
 (build started 2026-12-17)
 - Plan 12-01 (Wave 1): Bulk action dry run, confirmation token and staggered dispatch — BLOCKED: `ActorInfo` is built as a full struct literal in `crates/rmm-api/src/scan.rs:190`, which is not in `files_modified`. Adding `pub bulk_id: Option<Uuid>` makes that file fail to compile.
+- Plan 12-01 (Wave 1): Bulk action dry run, confirmation token and staggered dispatch — Complete
