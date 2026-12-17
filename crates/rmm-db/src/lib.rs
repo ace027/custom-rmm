@@ -1,6 +1,7 @@
 //! Database access layer: pool, migrations, scoped transactions and repositories.
 
 pub mod actions;
+pub mod devices;
 pub mod fleet;
 pub mod psa;
 pub mod releases;
