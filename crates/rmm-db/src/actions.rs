@@ -194,3 +194,58 @@ pub async fn agent_credential(tx: &mut Tx<'_>, agent_id: Uuid) -> Result<Option<
     .await?;
     Ok(row)
 }
+
+/// A device and the active agent a bulk action would run on.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct BulkTarget {
+    /// Device id.
+    pub device_id: Uuid,
+    /// The device's newest non-superseded agent (active).
+    pub agent_id: Uuid,
+    /// Device hostname.
+    pub hostname: String,
+}
+
+/// Bulk action targets of a client, ordered by device id: devices (optionally
+/// of one site, or among `device_ids`) whose newest non-superseded agent is
+/// active.
+pub async fn bulk_targets(
+    tx: &mut Tx<'_>,
+    client_id: Uuid,
+    site_id: Option<Uuid>,
+    device_ids: Option<&[Uuid]>,
+) -> Result<Vec<BulkTarget>> {
+    let rows = sqlx::query_as::<_, BulkTarget>(
+        r#"select device_id, agent_id, hostname from (
+             select distinct on (d.id) d.id as device_id, a.id as agent_id,
+                    d.hostname, a.status
+             from tenant.device d join tenant.agent a on a.device_id = d.id
+             where d.client_id = $1
+               and ($2::uuid is null or d.site_id = $2)
+               and ($3::uuid[] is null or d.id = any($3))
+               and a.status <> 'superseded'
+             order by d.id, a.enrolled_at desc
+           ) t where status = 'active' order by device_id"#,
+    )
+    .bind(client_id)
+    .bind(site_id)
+    .bind(device_ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows)
+}
+
+/// The requested `ids` that are not devices of `client_id` visible in the tx.
+pub async fn unknown_devices(tx: &mut Tx<'_>, client_id: Uuid, ids: &[Uuid]) -> Result<Vec<Uuid>> {
+    let rows = sqlx::query_scalar::<_, Uuid>(
+        r#"select u.id from unnest($2::uuid[]) as u(id)
+           where not exists (select 1 from tenant.device d
+                             where d.id = u.id and d.client_id = $1)
+           order by u.id"#,
+    )
+    .bind(client_id)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows)
+}

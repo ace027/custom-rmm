@@ -6,6 +6,7 @@ pub mod artifacts;
 pub mod attestation;
 pub mod audit;
 pub mod auth;
+pub mod bulk;
 pub mod caller;
 pub mod catalog;
 pub mod cursor;
@@ -170,6 +171,8 @@ impl Modify for BearerAuth {
         catalog::list_catalog,
         actions::issue_action,
         actions::get_action_run,
+        bulk::preview,
+        bulk::execute,
         technicians::register_begin,
         technicians::register_finish,
         technicians::techlist_draft,
@@ -212,6 +215,11 @@ impl Modify for BearerAuth {
         actions::IssueRequest,
         actions::IssueResponse,
         actions::ActionRunResponse,
+        bulk::BulkRequest,
+        bulk::ExecuteRequest,
+        bulk::PreviewDevice,
+        bulk::PreviewResponse,
+        bulk::ExecuteResponse,
         technicians::AuthenticatorSelection,
         technicians::RegisterBeginResponse,
         technicians::RegisterFinishRequest,
@@ -316,6 +324,8 @@ pub fn router(state: AppState) -> Router {
             post(actions::issue_action),
         )
         .route("/api/v1/action-runs/{cmd_id}", get(actions::get_action_run))
+        .route("/api/v1/bulk-actions/preview", post(bulk::preview))
+        .route("/api/v1/bulk-actions", post(bulk::execute))
         .route(
             "/api/v1/technicians/me/credentials/register/begin",
             post(technicians::register_begin),
@@ -410,6 +420,8 @@ mod tests {
             "/api/v1/catalog",
             "/api/v1/agents/{agent_id}/actions",
             "/api/v1/action-runs/{cmd_id}",
+            "/api/v1/bulk-actions/preview",
+            "/api/v1/bulk-actions",
             "/api/v1/technicians/me/credentials/register/begin",
             "/api/v1/technicians/me/credentials/register/finish",
             "/api/v1/admin/techlist-draft",

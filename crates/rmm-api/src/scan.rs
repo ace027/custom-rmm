@@ -191,6 +191,7 @@ pub async fn inventory_scan(
         oid: claims.identity(),
         name: &claims.name,
         via: caller.via.as_deref(),
+        bulk_id: None,
     };
     match issue_scan(&state, &caller.scope, &claims.actor(), info, device_id).await? {
         Ok(issued) => Ok((

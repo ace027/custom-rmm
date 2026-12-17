@@ -46,6 +46,28 @@ fn bad() -> ApiError {
     ApiError::BadRequest("invalid cursor".into())
 }
 
+/// HMAC-SHA256 over `parts`, each prefixed with its u32 big-endian length.
+pub fn sign_token(parts: &[&[u8]]) -> [u8; 32] {
+    token_mac(parts).finalize().into_bytes().into()
+}
+
+/// Constant-time check of a [`sign_token`] tag.
+pub fn verify_token(parts: &[&[u8]], tag: &[u8]) -> bool {
+    token_mac(parts).verify_slice(tag).is_ok()
+}
+
+fn token_mac(parts: &[&[u8]]) -> Hmac<Sha256> {
+    // HMAC accepts any key length, so this cannot fail.
+    #[allow(clippy::expect_used)]
+    let mut m = Hmac::<Sha256>::new_from_slice(key()).expect("hmac key");
+    for p in parts {
+        // Parts are small; saturate rather than panic on absurd lengths.
+        m.update(&u32::try_from(p.len()).unwrap_or(u32::MAX).to_be_bytes());
+        m.update(p);
+    }
+    m
+}
+
 /// Encode the position after the row `(updated_at, id)` under `filter_tag`.
 pub fn encode(updated_at: DateTime<Utc>, id: Uuid, filter_tag: &[u8]) -> String {
     encode_seq(updated_at.timestamp_micros(), id, filter_tag)
@@ -125,6 +147,13 @@ mod tests {
     fn other_filter_is_rejected() {
         let (t, id) = sample();
         assert!(decode(&encode(t, id, b"a"), b"b").is_err());
+    }
+
+    #[test]
+    fn token_binds_part_boundaries() {
+        let t = sign_token(&[b"ab", b"c"]);
+        assert!(verify_token(&[b"ab", b"c"], &t));
+        assert!(!verify_token(&[b"a", b"bc"], &t));
     }
 
     #[test]

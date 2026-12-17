@@ -170,7 +170,12 @@ pub struct AppState {
     /// Key webhook secrets are encrypted with (`RMM_WEBHOOK_KEY_FILE`); `None`
     /// makes subscription create and rotate answer 503.
     pub webhook_key: Option<Arc<WebhookKey>>,
+    /// Most devices one bulk action may target.
+    pub bulk_cap: usize,
 }
+
+/// Default most devices one bulk action may target.
+pub const DEFAULT_BULK_CAP: usize = 50;
 
 /// Default for `RMM_RECORDING_DIR`.
 pub const DEFAULT_RECORDING_DIR: &str = "/var/lib/rmm/recordings";
@@ -210,6 +215,7 @@ impl AppState {
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| PathBuf::from(DEFAULT_ARTIFACT_DIR), PathBuf::from),
             webhook_key: None,
+            bulk_cap: DEFAULT_BULK_CAP,
         }
     }
 
@@ -246,6 +252,13 @@ impl AppState {
     #[must_use]
     pub fn with_command_key(mut self, key: Option<SigningKey>) -> Self {
         self.command_key = key.map(Arc::new);
+        self
+    }
+
+    /// Set the bulk action device cap (values below 1 become 1).
+    #[must_use]
+    pub fn with_bulk_cap(mut self, cap: usize) -> Self {
+        self.bulk_cap = cap.max(1);
         self
     }
 

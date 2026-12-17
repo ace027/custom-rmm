@@ -879,6 +879,198 @@
         ]
       }
     },
+    "/api/v1/bulk-actions": {
+      "post": {
+        "tags": [
+          "bulk"
+        ],
+        "summary": "Run a previewed bulk action.",
+        "operationId": "execute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecuteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; commands are dispatched one device at a time",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecuteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Integration identity or missing RMM.Admin/RMM.Technician",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client or outside the caller's client scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Client disabled, or request or device set changed since the dry run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request or malformed or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Command key missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/bulk-actions/preview": {
+      "post": {
+        "tags": [
+          "bulk"
+        ],
+        "summary": "Dry run of a bulk action.",
+        "operationId": "preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Matching devices and a confirmation token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Integration identity or missing RMM.Admin/RMM.Technician",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client or outside the caller's client scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Client is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request, no devices or over the cap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/catalog": {
       "get": {
         "tags": [
@@ -3571,6 +3763,45 @@
           }
         }
       },
+      "BulkRequest": {
+        "type": "object",
+        "description": "A bulk action to preview.",
+        "required": [
+          "client_id",
+          "definition_content_id"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The one client the action runs on."
+          },
+          "definition_content_id": {
+            "type": "string",
+            "description": "Hex content id of an uploaded definition."
+          },
+          "device_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Restrict to these devices of the client (1 to 200)."
+          },
+          "params": {
+            "type": "object",
+            "description": "Parameters, validated against the definition."
+          },
+          "site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Restrict to one site of the client."
+          }
+        }
+      },
       "CatalogEntry": {
         "type": "object",
         "description": "A stored catalog definition.",
@@ -4209,6 +4440,77 @@
           }
         }
       },
+      "ExecuteRequest": {
+        "type": "object",
+        "description": "A bulk action to run: the previewed request plus its confirmation token.",
+        "required": [
+          "client_id",
+          "definition_content_id",
+          "confirmation_token"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The one client the action runs on."
+          },
+          "confirmation_token": {
+            "type": "string",
+            "description": "Token returned by the preview of this exact request."
+          },
+          "definition_content_id": {
+            "type": "string",
+            "description": "Hex content id of an uploaded definition."
+          },
+          "device_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Restrict to these devices of the client (1 to 200)."
+          },
+          "params": {
+            "type": "object",
+            "description": "Parameters, validated against the definition."
+          },
+          "site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Restrict to one site of the client."
+          }
+        }
+      },
+      "ExecuteResponse": {
+        "type": "object",
+        "description": "An accepted bulk action.",
+        "required": [
+          "bulk_id",
+          "count",
+          "agent_ids"
+        ],
+        "properties": {
+          "agent_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Agents the commands are dispatched to."
+          },
+          "bulk_id": {
+            "type": "string",
+            "description": "Id carried by the audit rows of every command of this action."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of devices.",
+            "minimum": 0
+          }
+        }
+      },
       "GrantRequest": {
         "type": "object",
         "description": "Request for a shell grant.",
@@ -4493,6 +4795,67 @@
           "t": {
             "type": "string",
             "description": "Bucket start (RFC 3339)."
+          }
+        }
+      },
+      "PreviewDevice": {
+        "type": "object",
+        "description": "A device a bulk action would run on.",
+        "required": [
+          "device_id",
+          "agent_id",
+          "hostname"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "description": "The agent the command goes to."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Device hostname."
+          }
+        }
+      },
+      "PreviewResponse": {
+        "type": "object",
+        "description": "The dry run result.",
+        "required": [
+          "devices",
+          "count",
+          "cap",
+          "confirmation_token",
+          "expires_at"
+        ],
+        "properties": {
+          "cap": {
+            "type": "integer",
+            "description": "Device cap in force.",
+            "minimum": 0
+          },
+          "confirmation_token": {
+            "type": "string",
+            "description": "Confirmation token for the execute call."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Number of devices.",
+            "minimum": 0
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewDevice"
+            },
+            "description": "Matching devices, ordered by device id."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "Token expiry (RFC 3339)."
           }
         }
       },
