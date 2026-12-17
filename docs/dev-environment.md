@@ -16,6 +16,42 @@ WebSocket), nginx with TLS, and the `rmm-server` processes `api`, `ingest`,
 - `sqlx-cli` for refreshing offline query data:
   `cargo install sqlx-cli --no-default-features --features rustls,postgres --locked`
 
+### Installing them on Ubuntu 24.04
+
+The same steps work on Debian 12, except for Docker (see below).
+
+1. System packages. `build-essential` provides the C compiler and linker
+   Rust needs.
+
+   ```sh
+   sudo apt update
+   sudo apt install -y build-essential pkg-config libpcsclite-dev openssl curl python3 git
+   ```
+
+2. Docker and the Compose plugin, from Ubuntu's packages:
+
+   ```sh
+   sudo apt install -y docker.io docker-compose-v2
+   sudo systemctl enable --now docker
+   sudo usermod -aG docker "$USER"   # then log out and back in (or: newgrp docker)
+   docker run --rm hello-world && docker compose version
+   ```
+
+   For Docker's latest releases, or on Debian 12, install `docker-ce` and
+   `docker-compose-plugin` from Docker's own apt repository instead
+   (docs.docker.com/engine/install).
+
+3. Rust via rustup. The first `cargo` command in the repository installs the
+   version pinned in `rust-toolchain.toml` and its components and targets.
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+   . "$HOME/.cargo/env"
+   cargo --version   # run inside the repository: reports the pinned version
+   ```
+
+Then run `scripts/dev-up.sh`. Its preflight lists anything still missing.
+
 ## Commands
 
 - `scripts/dev-up.sh` creates `deploy/.env` from `deploy/.env.example` if
