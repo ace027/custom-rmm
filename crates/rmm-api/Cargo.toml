@@ -27,6 +27,7 @@ sqlx.workspace = true
 tokio = { workspace = true, features = ["fs", "sync"] }
 tracing.workspace = true
 sha2.workspace = true
+hmac.workspace = true
 ed25519-dalek.workspace = true
 nkeys.workspace = true
 p256.workspace = true
