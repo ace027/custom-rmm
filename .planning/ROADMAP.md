@@ -164,6 +164,14 @@
 - [ ] OpenAPI is regenerated
 **Plans**: 2
 
+## Milestones
+
+### Milestone 1: v1 backend
+- **Phases**: 1-13
+- **Goal**: A security-first RMM backend and Windows agent: signed catalog actions and scripts only, outbound-only agent, tenant-isolated Postgres, installer and production deployment profile
+- **Status**: Complete
+- **Completed**: 2026-12-17
+
 ## Progress
 
 | Phase | Plans | Completed | Status |

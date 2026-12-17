@@ -133,3 +133,6 @@ All phases complete — project review finished!
 - Plan 13-01 (Wave 1): Store the reported agent version and record changes — Complete
 - Plan 13-02 (Wave 2): Agent and rollout API, end-to-end check and runbook — PARTIAL: Both admin endpoints, their tests, the regenerated OpenAPI, the e2e script changes and the runbook rewrite are done. `bash scripts/e2e-update.sh` was not verified. The dev stack fails to start because
 - Plan 13-02 (Wave 2): Agent and rollout API, end-to-end check and runbook — Complete
+
+## Milestones
+- Milestone 1: v1 backend — Complete (2026-12-17)
