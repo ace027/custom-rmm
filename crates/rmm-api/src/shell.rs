@@ -30,13 +30,13 @@ use rmm_trust::store::{Clock, DocKind, SeqStore, TrustStore};
 use rmm_trust::webauthn::{Assertion, Expected, parse_cose_key, shell_challenge, verify_assertion};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::Row;
 use sqlx::types::Uuid;
 use sqlx::types::chrono::Utc;
 use utoipa::ToSchema;
 
 use crate::actions::{COMMAND_TTL_SECS, cmd_subject, ensure_agent_consumer, sign_command};
-use crate::auth::Claims;
+use crate::auth::{Claims, RequireRole, Technician};
+use crate::caller::technician_clients;
 use crate::state::AppState;
 use crate::{ApiError, ErrorBody};
 
@@ -129,16 +129,6 @@ pub fn parse_grant_id(s: &str) -> Result<[u8; 16], ApiError> {
     };
     raw.and_then(|v| <[u8; 16]>::try_from(v.as_slice()).ok())
         .ok_or_else(|| ApiError::BadRequest("grant id must be 16 bytes".into()))
-}
-
-async fn technician_clients(tx: &mut Tx<'_>, tech: &str) -> Result<Vec<Uuid>, ApiError> {
-    let rows = sqlx::query("select client_id from msp.technician_client where tech_id = $1")
-        .bind(tech)
-        .fetch_all(&mut **tx)
-        .await?;
-    rows.iter()
-        .map(|r| r.try_get("client_id").map_err(ApiError::from))
-        .collect()
 }
 
 /// Request for a shell grant.
@@ -294,14 +284,14 @@ pub async fn issue_grant(
         (status = 201, description = "Grant stored; sign the challenge with the hardware key", body = GrantResponse),
         (status = 400, description = "Invalid shell, duration or credential", body = ErrorBody),
         (status = 401, description = "Not authenticated", body = ErrorBody),
-        (status = 403, description = "No registered credential, or the agent is outside the technician's clients", body = ErrorBody),
+        (status = 403, description = "Not a technician or admin, no registered credential, or the agent is outside the technician's clients", body = ErrorBody),
         (status = 409, description = "Agent is not active", body = ErrorBody),
         (status = 503, description = "No trust manifest installed", body = ErrorBody)
     )
 )]
 pub async fn create_grant(
     State(state): State<AppState>,
-    claims: Claims,
+    RequireRole(claims, _): RequireRole<Technician>,
     Path(agent_id): Path<Uuid>,
     Json(req): Json<GrantRequest>,
 ) -> Result<(StatusCode, Json<GrantResponse>), ApiError> {
@@ -525,7 +515,7 @@ pub async fn open_session(
         (status = 200, description = "ShellOpen published; connect the relay", body = OpenResponse),
         (status = 400, description = "Malformed request or assertion rejected", body = ErrorBody),
         (status = 401, description = "Not authenticated", body = ErrorBody),
-        (status = 403, description = "Credential revoked", body = ErrorBody),
+        (status = 403, description = "Not a technician or admin, or credential revoked", body = ErrorBody),
         (status = 404, description = "Unknown grant (or not the caller's)", body = ErrorBody),
         (status = 409, description = "Grant already used", body = ErrorBody),
         (status = 410, description = "Grant expired before it was opened", body = ErrorBody),
@@ -534,7 +524,7 @@ pub async fn open_session(
 )]
 pub async fn open_shell(
     State(state): State<AppState>,
-    claims: Claims,
+    RequireRole(claims, _): RequireRole<Technician>,
     Path(grant_id): Path<String>,
     Json(req): Json<OpenRequest>,
 ) -> Result<Json<OpenResponse>, ApiError> {
