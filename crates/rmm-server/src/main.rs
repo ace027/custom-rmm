@@ -15,6 +15,8 @@ mod authd;
 mod dev_token;
 mod ingest;
 mod natsjwt;
+#[allow(dead_code)] // consumed by the notify worker (plan 09-03)
+mod notify;
 mod profile;
 
 /// RMM server.
