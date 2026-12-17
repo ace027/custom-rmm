@@ -1,4 +1,4 @@
-//! Server binary: api, ingest, authd and migrate run as separate processes.
+//! Server binary: api, ingest, authd, notify and migrate run as separate processes.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -15,7 +15,6 @@ mod authd;
 mod dev_token;
 mod ingest;
 mod natsjwt;
-#[allow(dead_code)] // consumed by the notify worker (plan 09-03)
 mod notify;
 mod profile;
 
@@ -35,6 +34,8 @@ enum Command {
     Ingest,
     /// Run the NATS auth callout service.
     Authd,
+    /// Run the webhook fan-out and delivery worker.
+    Notify,
     /// Apply database migrations.
     Migrate,
     /// Print the OpenAPI document as pretty JSON.
@@ -59,7 +60,7 @@ enum Command {
     },
     /// Check the environment against the production profile and exit 0 or 1.
     CheckConfig {
-        /// Server process to check for: api, ingest, authd or results.
+        /// Server process to check for: api, ingest, authd, notify, results or migrate.
         #[arg(long)]
         role: profile::Role,
     },
@@ -228,6 +229,10 @@ async fn main() -> Result<()> {
             profile::enforce(profile::Role::Authd)?;
             authd::run().await?;
         }
+        Command::Notify => {
+            profile::enforce(profile::Role::Notify)?;
+            notify::worker::run(shutdown_signal()).await?;
+        }
         Command::GenNkey { kind } => {
             profile::require_dev("gen-nkey")?;
             println!("{}", gen_nkey(kind)?);
@@ -261,6 +266,7 @@ mod tests {
             ("api", Command::Api),
             ("ingest", Command::Ingest),
             ("authd", Command::Authd),
+            ("notify", Command::Notify),
             ("migrate", Command::Migrate),
             ("openapi", Command::Openapi),
         ] {

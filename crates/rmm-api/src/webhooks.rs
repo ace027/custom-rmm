@@ -3,12 +3,12 @@
 //! under the key in `RMM_WEBHOOK_KEY_FILE` (AAD = subscription id).
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use chacha20poly1305::aead::{Aead, Error as AeadError, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use rand::TryRng;
-use rmm_db::repo;
+use rmm_db::{delivery, repo};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::webhooks::{self as db, EVENT_TYPES, NewSubscription, SubscriptionRow};
 use serde::{Deserialize, Serialize};
@@ -370,6 +370,127 @@ pub async fn delete_webhook(
         None,
         &format!("webhook:{id}"),
         &serde_json::json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Query of a dead-letter listing.
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct DeadLetterQuery {
+    /// Return deliveries with an id below this one (the previous page's `next_before`).
+    pub before: Option<i64>,
+    /// Page size, 1 to 200 (default 50).
+    pub limit: Option<i64>,
+}
+
+/// A delivery that exhausted its retries.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeadLetterItem {
+    /// Delivery id.
+    pub delivery_id: i64,
+    /// Webhook event id.
+    #[schema(value_type = String)]
+    pub event_id: Uuid,
+    /// Event type.
+    pub event_type: String,
+    /// Resource type.
+    pub resource_type: String,
+    /// Resource id.
+    pub resource_id: String,
+    /// Attempts made.
+    pub attempts: i32,
+    /// Last HTTP status the receiver answered, if any.
+    pub last_status: Option<i32>,
+    /// Last failure message.
+    pub last_error: Option<String>,
+    /// When the delivery was created (RFC 3339).
+    pub created_at: String,
+}
+
+/// One page of dead letters, newest first.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DeadLetterPage {
+    /// Dead deliveries.
+    pub items: Vec<DeadLetterItem>,
+    /// Pass as `before` for the next page; `null` on the last page.
+    pub next_before: Option<i64>,
+}
+
+/// List a subscription's dead deliveries, newest first.
+#[utoipa::path(
+    get,
+    path = "/api/v1/webhooks/{id}/dead-letters",
+    params(("id" = String, Path, description = "Subscription id"), DeadLetterQuery),
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Dead deliveries", body = DeadLetterPage),
+        (status = 400, description = "Invalid limit", body = ErrorBody),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 403, description = "Admin role required", body = ErrorBody)
+    )
+)]
+pub async fn list_dead_letters(
+    State(state): State<AppState>,
+    RequireRole(claims, _): RequireRole<Admin>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<DeadLetterQuery>,
+) -> Result<Json<DeadLetterPage>, ApiError> {
+    let limit = q.limit.unwrap_or(50);
+    if !(1..=200).contains(&limit) {
+        return Err(ApiError::BadRequest("limit must be between 1 and 200".into()));
+    }
+    let mut tx = begin_scoped(&state.pool, &SCOPE, &claims.actor()).await?;
+    let rows = delivery::dead_letters(&mut tx, id, q.before, limit).await?;
+    let next_before = (rows.len() as i64 == limit).then(|| rows.last().map(|r| r.id)).flatten();
+    let items = rows
+        .into_iter()
+        .map(|r| DeadLetterItem {
+            delivery_id: r.id,
+            event_id: r.event_id,
+            event_type: r.event_type,
+            resource_type: r.resource_type,
+            resource_id: r.resource_id,
+            attempts: r.attempts,
+            last_status: r.last_status,
+            last_error: r.last_error,
+            created_at: r.created_at.to_rfc3339(),
+        })
+        .collect();
+    Ok(Json(DeadLetterPage { items, next_before }))
+}
+
+/// Put a dead delivery back in the queue with a fresh 24 hour window.
+#[utoipa::path(
+    post,
+    path = "/api/v1/webhooks/deliveries/{delivery_id}/replay",
+    params(("delivery_id" = i64, Path, description = "Delivery id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Queued for delivery"),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 403, description = "Admin role required", body = ErrorBody),
+        (status = 404, description = "Unknown delivery or not dead", body = ErrorBody)
+    )
+)]
+pub async fn replay_delivery(
+    State(state): State<AppState>,
+    RequireRole(claims, _): RequireRole<Admin>,
+    Path(delivery_id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    let actor = claims.actor();
+    let mut tx = begin_scoped(&state.pool, &SCOPE, &actor).await?;
+    let Some(sub_id) = delivery::replay(&mut tx, delivery_id).await? else {
+        return Err(ApiError::NotFound("unknown or not dead delivery".into()));
+    };
+    repo::insert_audit(
+        &mut tx,
+        &actor,
+        "webhook.replay",
+        None,
+        &format!("webhook:{sub_id}"),
+        &serde_json::json!({ "delivery_id": delivery_id }),
     )
     .await?;
     tx.commit().await?;

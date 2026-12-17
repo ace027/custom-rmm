@@ -2692,6 +2692,67 @@
         ]
       }
     },
+    "/api/v1/webhooks/deliveries/{delivery_id}/replay": {
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Put a dead delivery back in the queue with a fresh 24 hour window.",
+        "operationId": "replay_delivery",
+        "parameters": [
+          {
+            "name": "delivery_id",
+            "in": "path",
+            "description": "Delivery id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Queued for delivery"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown delivery or not dead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/webhooks/{id}": {
       "delete": {
         "tags": [
@@ -2736,6 +2797,99 @@
           },
           "404": {
             "description": "Unknown or already deleted subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/webhooks/{id}/dead-letters": {
+      "get": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "List a subscription's dead deliveries, newest first.",
+        "operationId": "list_dead_letters",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Return deliveries with an id below this one (the previous page's `next_before`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dead deliveries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadLetterPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin role required",
             "content": {
               "application/json": {
                 "schema": {
@@ -3413,6 +3567,90 @@
           "url": {
             "type": "string",
             "description": "Delivery URL."
+          }
+        }
+      },
+      "DeadLetterItem": {
+        "type": "object",
+        "description": "A delivery that exhausted its retries.",
+        "required": [
+          "delivery_id",
+          "event_id",
+          "event_type",
+          "resource_type",
+          "resource_id",
+          "attempts",
+          "created_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Attempts made."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the delivery was created (RFC 3339)."
+          },
+          "delivery_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Delivery id."
+          },
+          "event_id": {
+            "type": "string",
+            "description": "Webhook event id."
+          },
+          "event_type": {
+            "type": "string",
+            "description": "Event type."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last failure message."
+          },
+          "last_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Last HTTP status the receiver answered, if any."
+          },
+          "resource_id": {
+            "type": "string",
+            "description": "Resource id."
+          },
+          "resource_type": {
+            "type": "string",
+            "description": "Resource type."
+          }
+        }
+      },
+      "DeadLetterPage": {
+        "type": "object",
+        "description": "One page of dead letters, newest first.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeadLetterItem"
+            },
+            "description": "Dead deliveries."
+          },
+          "next_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Pass as `before` for the next page; `null` on the last page."
           }
         }
       },

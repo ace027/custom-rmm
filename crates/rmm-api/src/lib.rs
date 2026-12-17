@@ -188,7 +188,9 @@ impl Modify for BearerAuth {
         webhooks::create_webhook,
         webhooks::list_webhooks,
         webhooks::rotate_webhook,
-        webhooks::delete_webhook
+        webhooks::delete_webhook,
+        webhooks::list_dead_letters,
+        webhooks::replay_delivery
     ),
     components(schemas(
         Health,
@@ -234,7 +236,9 @@ impl Modify for BearerAuth {
         webhooks::CreateWebhookRequest,
         webhooks::CreateWebhookResponse,
         webhooks::RotateWebhookResponse,
-        webhooks::WebhookItem
+        webhooks::WebhookItem,
+        webhooks::DeadLetterItem,
+        webhooks::DeadLetterPage
     )),
     modifiers(&BearerAuth)
 )]
@@ -347,6 +351,14 @@ pub fn router(state: AppState) -> Router {
             post(webhooks::rotate_webhook),
         )
         .route("/api/v1/webhooks/{id}", delete(webhooks::delete_webhook))
+        .route(
+            "/api/v1/webhooks/{id}/dead-letters",
+            get(webhooks::list_dead_letters),
+        )
+        .route(
+            "/api/v1/webhooks/deliveries/{delivery_id}/replay",
+            post(webhooks::replay_delivery),
+        )
         .with_state(state)
 }
 
@@ -398,6 +410,8 @@ mod tests {
             "/api/v1/webhooks",
             "/api/v1/webhooks/{id}/rotate",
             "/api/v1/webhooks/{id}",
+            "/api/v1/webhooks/{id}/dead-letters",
+            "/api/v1/webhooks/deliveries/{delivery_id}/replay",
         ] {
             assert!(doc.paths.paths.contains_key(p), "missing {p}");
         }

@@ -32,6 +32,7 @@ pub enum Role {
     Api,
     Ingest,
     Authd,
+    Notify,
     Results,
     Migrate,
 }
@@ -43,9 +44,10 @@ impl FromStr for Role {
             "api" => Ok(Self::Api),
             "ingest" => Ok(Self::Ingest),
             "authd" => Ok(Self::Authd),
+            "notify" => Ok(Self::Notify),
             "results" => Ok(Self::Results),
             "migrate" => Ok(Self::Migrate),
-            _ => Err("role must be api, ingest, authd, results or migrate".to_string()),
+            _ => Err("role must be api, ingest, authd, notify, results or migrate".to_string()),
         }
     }
 }
@@ -139,11 +141,19 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
             "lists the development fake authenticator AAGUID",
         ));
     }
-    if get("RMM_ROOT_PUBKEYS").is_empty() {
+    // The notify worker verifies no signatures, so it has no root keys.
+    if role != Role::Notify && get("RMM_ROOT_PUBKEYS").is_empty() {
         out.push(v(
             "RMM_ROOT_PUBKEYS",
             "must list at least one root public key",
         ));
+    }
+    if role == Role::Notify {
+        for var in ["RMM_WEBHOOK_KEY_FILE", "RMM_WEBHOOK_HOST_ALLOWLIST"] {
+            if get(var).is_empty() {
+                out.push(v(var, "must be set"));
+            }
+        }
     }
     if role == Role::Api {
         for var in ["RMM_ENTRA_TENANT_ID", "RMM_ENTRA_AUDIENCE"] {

@@ -271,6 +271,74 @@ async fn no_key_is_503(pool: PgPool) {
     );
 }
 
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn dead_letters_list_and_replay(pool: PgPool) {
+    let app = setup(&pool, true).await;
+    let (_, created) = send(&app, "POST", "/api/v1/webhooks", admin(), body()).await;
+    let id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+    let mut ids = Vec::new();
+    for n in 1..=3_i64 {
+        let d: i64 = sqlx::query_scalar(
+            "insert into msp.webhook_delivery
+               (subscription_id, outbox_id, event_id, client_id, event_type, resource_type,
+                resource_id, status, attempts, last_status, last_error)
+             values ($1, $2, gen_random_uuid(), gen_random_uuid(), 'device.created', 'device',
+                     'd', 'dead', 12, 500, 'receiver answered 500')
+             returning id",
+        )
+        .bind(id)
+        .bind(n)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        ids.push(d);
+    }
+    let list = format!("/api/v1/webhooks/{id}/dead-letters");
+
+    let (st, page) = send(&app, "GET", &list, admin(), Value::Null).await;
+    assert_eq!(st, StatusCode::OK);
+    let items = page["items"].as_array().unwrap();
+    let got: Vec<i64> = items.iter().map(|i| i["delivery_id"].as_i64().unwrap()).collect();
+    assert_eq!(got, [ids[2], ids[1], ids[0]]);
+    assert_eq!(items[0]["attempts"], 12);
+    assert_eq!(items[0]["last_status"], 500);
+    assert_eq!(items[0]["last_error"], "receiver answered 500");
+    assert_eq!(items[0]["event_type"], "device.created");
+    assert!(page["next_before"].is_null());
+
+    // Cursor paging.
+    let (_, p1) = send(&app, "GET", &format!("{list}?limit=2"), admin(), Value::Null).await;
+    assert_eq!(p1["items"].as_array().unwrap().len(), 2);
+    let before = p1["next_before"].as_i64().unwrap();
+    assert_eq!(before, ids[1]);
+    let (_, p2) = send(&app, "GET", &format!("{list}?limit=2&before={before}"), admin(), Value::Null).await;
+    assert_eq!(p2["items"][0]["delivery_id"], ids[0]);
+    for bad in ["limit=0", "limit=201"] {
+        let (st, _) = send(&app, "GET", &format!("{list}?{bad}"), admin(), Value::Null).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    // Replay.
+    let replay = format!("/api/v1/webhooks/deliveries/{}/replay", ids[2]);
+    let tech = bearer(json!({"name": "T", "roles": ["RMM.Technician"]}));
+    assert_eq!(send(&app, "POST", &replay, tech.clone(), Value::Null).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(&app, "GET", &list, tech, Value::Null).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(&app, "POST", &replay, admin(), Value::Null).await.0, StatusCode::NO_CONTENT);
+    let (status, attempts): (String, i32) =
+        sqlx::query_as("select status, attempts from msp.webhook_delivery where id = $1")
+            .bind(ids[2])
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((status.as_str(), attempts), ("pending", 0));
+    assert_eq!(send(&app, "POST", &replay, admin(), Value::Null).await.0, StatusCode::NOT_FOUND);
+    let unknown = "/api/v1/webhooks/deliveries/999999999/replay";
+    assert_eq!(send(&app, "POST", unknown, admin(), Value::Null).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(audits(&pool, "webhook.replay").await.len(), 1);
+    let (_, after) = send(&app, "GET", &list, admin(), Value::Null).await;
+    assert_eq!(after["items"].as_array().unwrap().len(), 2);
+}
+
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----
 MIIEowIBAAKCAQEAnwjZGao2uARmrdBW/iGXPrOmw0RZoMXO2hiNqo3Moq61Byvo
 OuFnBCcIM5NHrOB9qxvKuhPS2MuzsCpm1PXNC80T/sH28J4XX2+IRFpF8ohQyBN8

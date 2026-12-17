@@ -152,3 +152,19 @@ fn non_api_roles_skip_api_only_variables() {
     }
     assert_eq!(check(Role::Api, &m).len(), 4);
 }
+
+#[test]
+fn notify_needs_key_file_and_allowlist_but_no_root_keys() {
+    let mut m = good();
+    m.remove("RMM_ROOT_PUBKEYS");
+    assert_eq!(
+        vars_of(Role::Notify, &m),
+        ["RMM_WEBHOOK_KEY_FILE", "RMM_WEBHOOK_HOST_ALLOWLIST"]
+    );
+    m.insert("RMM_WEBHOOK_KEY_FILE".into(), "/run/key".into());
+    m.insert("RMM_WEBHOOK_HOST_ALLOWLIST".into(), " ".into());
+    assert_eq!(vars_of(Role::Notify, &m), ["RMM_WEBHOOK_HOST_ALLOWLIST"]);
+    m.insert("RMM_WEBHOOK_HOST_ALLOWLIST".into(), "*.example.com".into());
+    assert!(check(Role::Notify, &m).is_empty());
+    assert_eq!("notify".parse::<Role>(), Ok(Role::Notify));
+}
