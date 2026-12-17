@@ -239,6 +239,7 @@ async fn admin_only_and_validation(pool: PgPool) {
         json!({"url": "https://u:p@example.com", "event_types": ["device.created"]}),
         json!({"url": "https://example.com", "event_types": ["device.bogus"]}),
         json!({"url": "https://example.com", "event_types": []}),
+        json!({"url": "https://example.com", "event_types": ["device.created"], "client_ids": []}),
     ] {
         assert_eq!(
             send(&app, "POST", "/api/v1/webhooks", admin(), bad).await.0,

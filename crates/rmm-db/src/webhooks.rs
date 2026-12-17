@@ -200,7 +200,7 @@ pub fn resource_url(resource_type: &str, resource_id: &str) -> String {
     format!("{base}/{resource_id}")
 }
 
-/// Thin webhook payload: id, type, timestamp and the resource reference only.
+/// Thin webhook payload: id, type and the resource reference only.
 pub fn event_payload(row: &OutboxRow) -> JsonValue {
     let text = |s: String| JsonValue::String(s);
     let mut data = Default::default();
@@ -209,7 +209,6 @@ pub fn event_payload(row: &OutboxRow) -> JsonValue {
     insert(&mut data, "url", text(resource_url(&row.resource_type, &row.resource_id)));
     insert(&mut top, "id", text(row.event_id.to_string()));
     insert(&mut top, "type", text(row.event_type.clone()));
-    insert(&mut top, "timestamp", text(row.created_at.format("%Y-%m-%dT%H:%M:%SZ").to_string()));
     insert(&mut top, "data", JsonValue::Object(data));
     JsonValue::Object(top)
 }
@@ -247,8 +246,7 @@ mod tests {
         let p = event_payload(&row());
         let mut keys: Vec<_> = p.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
         keys.sort();
-        assert_eq!(keys, ["data", "id", "timestamp", "type"]);
-        assert_eq!(p["timestamp"], "1970-01-01T00:00:00Z");
+        assert_eq!(keys, ["data", "id", "type"]);
         assert_eq!(p["data"]["url"], "/api/v1/integration/clients/C1");
         assert_eq!(p["data"].as_object().map(|o| o.len()), Some(2));
     }

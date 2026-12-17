@@ -221,6 +221,11 @@ pub async fn create_webhook(
             "event_types must be non-empty known event types or <prefix>.* wildcards".into(),
         ));
     }
+    if req.client_ids.as_ref().is_some_and(|c| c.is_empty()) {
+        return Err(ApiError::BadRequest(
+            "client_ids must be omitted or non-empty".into(),
+        ));
+    }
     if req.client_ids.as_ref().is_some_and(|c| c.len() > 1000) {
         return Err(ApiError::BadRequest(
             "client_ids has at most 1000 entries".into(),
