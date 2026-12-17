@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 10 of 14 (executing)
-- **Status**: Phase 10 executing — Plan 10-02 complete
+- **Phase**: 10 of 14 (executed, pending review)
+- **Status**: Phase 10 complete — all plans executed successfully
 - **Last Activity**: Plan 10-02 execution (2026-12-17)
 
 ## Progress
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:build` to execute Phase 10: Audit read API and ticket-request events
+Run `/triad:review` to verify Phase 10: Audit read API and ticket-request events
 
 ## Phase 1 Results
 (build started 2026-12-17)
