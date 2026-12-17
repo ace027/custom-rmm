@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 3 of 14 (partial — 1 plan(s) failed)
-- **Status**: Phase 3 partial — 03-02 failed, stopped after wave 2, review needed
+- **Phase**: 3 of 14 (executing)
+- **Status**: Phase 3 executing — Plan 03-02 complete
 - **Last Activity**: Plan 03-02 execution (2026-12-17)
 
 ## Progress
 ```
-[###.................] 16% — 5/30 plans complete
+[####................] 20% — 6/30 plans complete
 ```
 
 ## Recent Decisions
@@ -39,3 +39,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 (build started 2026-12-17)
 - Plan 03-01 (Wave 1): PSA id schema and client/site upsert repository — Complete
 - Plan 03-02 (Wave 2): Integration client/site routes, offboard and disabled-client blocks — PARTIAL: tests/shell.rs is not in files_modified.
+- Plan 03-02 (Wave 2): Integration client/site routes, offboard and disabled-client blocks — Complete

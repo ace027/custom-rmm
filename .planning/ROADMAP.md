@@ -163,7 +163,7 @@
 |-------|-------|-----------|--------|
 | 1 | 2 | 2 | Complete |
 | 2 | 2 | 2 | Complete |
-| 3 | 2 | 1 | Partial |
+| 3 | 2 | 2 | Executed |
 | 4 | 2 | 0 | Pending |
 | 5 | 2 | 0 | Pending |
 | 6 | 2 | 0 | Pending |
