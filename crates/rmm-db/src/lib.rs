@@ -11,6 +11,7 @@ pub mod repo;
 pub mod scope;
 pub mod shell;
 pub mod telemetry;
+pub mod webhooks;
 
 use std::time::{Duration, Instant};
 
