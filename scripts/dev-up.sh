@@ -2,6 +2,29 @@
 # Bring up the dev stack and wait until every service is healthy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# Preflight: report every missing host prerequisite before the long build.
+missing=()
+need() { command -v "$1" >/dev/null 2>&1 || missing+=("$1: $2"); }
+need docker "install docker.io (or docker-ce)"
+need cargo "install Rust via https://rustup.rs"
+need openssl "sudo apt install openssl"
+need curl "sudo apt install curl"
+if command -v docker >/dev/null 2>&1; then
+  docker compose version >/dev/null 2>&1 || missing+=("docker compose plugin: sudo apt install docker-compose-v2 (or docker-compose-plugin)")
+  docker info >/dev/null 2>&1 || missing+=("docker daemon not reachable: start it (sudo systemctl start docker) and check your user may use it")
+fi
+if command -v pkg-config >/dev/null 2>&1; then
+  pkg-config --exists libpcsclite || missing+=("libpcsclite (pkg-config): sudo apt install libpcsclite-dev")
+else
+  missing+=("pkg-config: sudo apt install pkg-config libpcsclite-dev")
+fi
+if ((${#missing[@]})); then
+  echo "error: missing prerequisites:" >&2
+  printf '  - %s\n' "${missing[@]}" >&2
+  exit 1
+fi
+
 if [[ ! -f deploy/.env ]]; then
   cp deploy/.env.example deploy/.env
   echo "notice: created deploy/.env from .env.example with default dev passwords; do not reuse outside throwaway dev" >&2
@@ -101,3 +124,14 @@ upload() { # <path> <file>
 upload /api/v1/trust/manifest deploy/dev/trust/manifest.env
 upload /api/v1/trust/revocations deploy/dev/trust/revocations.env
 upload /api/v1/catalog deploy/dev/trust/printing.spooler-restart.env
+
+cat <<EOF
+
+dev stack ready
+  API base URL : https://localhost:$port
+  CA to trust  : deploy/dev/certs/ca.pem
+  Mint a token : TOKEN=\$(docker compose -f deploy/compose.yaml exec -T api rmm-server dev-token --role RMM.Admin --sub me)
+  Try the API  : curl --cacert deploy/dev/certs/ca.pem -H "Authorization: Bearer \$TOKEN" https://localhost:$port/api/v1/admin/agents
+  Stop         : scripts/dev-down.sh
+  Reset        : scripts/dev-down.sh --wipe   (also deletes volumes, deploy/.env and deploy/dev)
+EOF

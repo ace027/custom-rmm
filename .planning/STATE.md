@@ -11,6 +11,7 @@
 ```
 
 ## Recent Decisions
+- Quick task (2026-12-17): simpler test-server setup — `scripts/dev-up.sh` checks host prerequisites before building and prints a ready summary (URL, CA, token command, sample curl); new `scripts/dev-down.sh [--wipe]` stops or fully resets the dev stack
 - Approach B (balanced) from the design exploration
 - Remote shell requires a technician WebAuthn co-signature verified by the agent
 - Hardware-only authenticators for shell co-sign (AAGUID allowlist)
