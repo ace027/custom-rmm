@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 11 of 14 (executing)
-- **Status**: Phase 11 executing — Plan 11-03 complete
+- **Phase**: 11 of 14 (executed, pending review)
+- **Status**: Phase 11 complete — all plans executed successfully
 - **Last Activity**: Plan 11-03 execution (2026-12-17)
 
 ## Progress
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Fix the failed plans and run `/triad:build` again (completed plans are kept), or run `/triad:review`
+Run `/triad:review` to verify Phase 11: On-demand inventory scan
 
 ## Phase 1 Results
 (build started 2026-12-17)
