@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 6 of 14 (planned)
-- **Status**: Phase 6 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 6 planning (2026-12-17)
+- **Phase**: 6 of 14 (executing)
+- **Status**: Phase 6 executing — Plan 06-01 complete
+- **Last Activity**: Plan 06-01 execution (2026-12-17)
 
 ## Progress
 ```
-[######..............] 33% — 10/30 plans complete
+[#######.............] 36% — 11/30 plans complete
 ```
 
 ## Recent Decisions
@@ -50,3 +50,7 @@ Run `/triad:build` to execute Phase 6: Metrics query API
 (build started 2026-12-17)
 - Plan 05-01 (Wave 1): History and token queries in rmm-db — Complete
 - Plan 05-02 (Wave 2): Event, action-run and enrollment-token endpoints — Complete
+
+## Phase 6 Results
+(build started 2026-12-17)
+- Plan 06-01 (Wave 1): Bucketed metrics query in rmm-db — Complete
