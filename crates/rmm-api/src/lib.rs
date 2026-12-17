@@ -6,6 +6,7 @@ pub mod artifacts;
 pub mod attestation;
 pub mod auth;
 pub mod caller;
+pub mod catalog;
 pub mod cursor;
 pub mod devices;
 pub mod distribution;
@@ -163,6 +164,7 @@ impl Modify for BearerAuth {
         artifacts::upload_artifact,
         artifacts::download_artifact,
         actions::put_catalog,
+        catalog::list_catalog,
         actions::issue_action,
         actions::get_action_run,
         technicians::register_begin,
@@ -195,6 +197,7 @@ impl Modify for BearerAuth {
         fleet::Rollout,
         artifacts::UploadResponse,
         actions::CatalogEntry,
+        catalog::CatalogItem,
         actions::IssueRequest,
         actions::IssueResponse,
         actions::ActionRunResponse,
@@ -280,7 +283,10 @@ pub fn router(state: AppState) -> Router {
             "/v1/artifacts/{sha256_hex}",
             get(artifacts::download_artifact),
         )
-        .route("/api/v1/catalog", put(actions::put_catalog))
+        .route(
+            "/api/v1/catalog",
+            put(actions::put_catalog).get(catalog::list_catalog),
+        )
         .route(
             "/api/v1/agents/{agent_id}/actions",
             post(actions::issue_action),

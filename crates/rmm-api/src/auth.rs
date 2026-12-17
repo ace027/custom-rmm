@@ -34,6 +34,17 @@ pub enum CallerKind {
     App,
 }
 
+/// A verified token: its public claims, caller kind and authorized party.
+#[derive(Debug, Clone)]
+pub struct Verified {
+    /// Public claims.
+    pub claims: Claims,
+    /// User or application token.
+    pub kind: CallerKind,
+    /// The token's `azp` (empty when absent).
+    pub azp: String,
+}
+
 /// Every claim the verifier looks at; [`Claims`] is the public subset.
 #[derive(Deserialize)]
 struct TokenClaims {
@@ -397,6 +408,11 @@ impl Authenticator {
         Ok(kind)
     }
 
+    /// Whether `azp` is an allowlisted integration (PSA) application id.
+    pub fn is_integration_app(&self, azp: &str) -> bool {
+        self.inner.integration_app_ids.contains(azp)
+    }
+
     /// Validate a bearer token and return its claims.
     pub async fn verify(&self, token: &str) -> Result<Claims, ApiError> {
         self.verify_with_kind(token).await.map(|(c, _)| c)
@@ -404,6 +420,11 @@ impl Authenticator {
 
     /// Validate a bearer token and return its claims with the caller kind.
     pub async fn verify_with_kind(&self, token: &str) -> Result<(Claims, CallerKind), ApiError> {
+        self.verify_full(token).await.map(|v| (v.claims, v.kind))
+    }
+
+    /// Validate a bearer token and return claims, caller kind and the token's `azp`.
+    pub async fn verify_full(&self, token: &str) -> Result<Verified, ApiError> {
         let header = decode_header(token).map_err(|_| ApiError::Unauthorized)?;
         if header.alg != Algorithm::RS256 {
             return Err(ApiError::Unauthorized);
@@ -433,7 +454,11 @@ impl Authenticator {
             name: t.name,
             roles: t.roles,
         };
-        Ok((claims, kind))
+        Ok(Verified {
+            claims,
+            kind,
+            azp: t.azp,
+        })
     }
 
     async fn entra_key(&self, kid: &str) -> Result<(DecodingKey, String), ApiError> {
@@ -671,6 +696,19 @@ mod tests {
         let mut t = user();
         t.scp = String::new();
         assert!(a.classify(&t, false).is_err());
+    }
+
+    #[test]
+    fn integration_app_allowlist() {
+        let a = auth();
+        assert!(a.is_integration_app(APP));
+        assert!(!a.is_integration_app("other-app"));
+        assert!(!a.is_integration_app(""));
+        // a user token minted by the PSA app classifies as User and keeps its azp
+        let mut u = user();
+        u.azp = APP.into();
+        assert_eq!(a.classify(&u, false).unwrap(), CallerKind::User);
+        assert!(a.is_integration_app(&u.azp));
     }
 
     #[test]

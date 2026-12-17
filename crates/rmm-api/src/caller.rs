@@ -24,6 +24,9 @@ pub struct Caller {
     pub kind: CallerKind,
     /// Row level security scope for this caller's queries.
     pub scope: Scope,
+    /// Allowlisted PSA application id when a user token was minted on behalf
+    /// of a technician by that application (OBO), else `None`.
+    pub via: Option<String>,
 }
 
 /// Clients assigned to technician `tech` (same table as the signed techlist).
@@ -84,12 +87,15 @@ impl FromRequestParts<AppState> for Caller {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let token = bearer(parts).ok_or(ApiError::Unauthorized)?;
-        let (claims, kind) = state.authenticator.verify_with_kind(token).await?;
-        let scope = scope_for(state, &claims, kind).await?;
+        let v = state.authenticator.verify_full(token).await?;
+        let scope = scope_for(state, &v.claims, v.kind).await?;
+        let via = (v.kind == CallerKind::User && state.authenticator.is_integration_app(&v.azp))
+            .then_some(v.azp);
         Ok(Self {
-            claims,
-            kind,
+            claims: v.claims,
+            kind: v.kind,
             scope,
+            via,
         })
     }
 }
