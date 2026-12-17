@@ -59,7 +59,7 @@ pub struct Violation {
     pub message: String,
 }
 
-fn v(var: &'static str, message: &str) -> Violation {
+fn unsafe_setting(var: &'static str, message: &str) -> Violation {
     Violation {
         var,
         message: message.to_string(),
@@ -103,10 +103,10 @@ pub fn check(role: Role, vars: &BTreeMap<String, String>) -> Vec<Violation> {
     }
     if let Some(url) = vars.get("RMM_DATABASE_URL") {
         match db_password(url) {
-            None => out.push(v("RMM_DATABASE_URL", "has no password")),
-            Some("") => out.push(v("RMM_DATABASE_URL", "has an empty password")),
+            None => out.push(unsafe_setting("RMM_DATABASE_URL", "has no password")),
+            Some("") => out.push(unsafe_setting("RMM_DATABASE_URL", "has an empty password")),
             Some(p) if p == EXAMPLE_DB_PASSWORD => {
-                out.push(v(
+                out.push(unsafe_setting(
                     "RMM_DATABASE_URL",
                     "uses the example password from deploy/.env.example",
                 ));
@@ -121,13 +121,13 @@ pub fn check(role: Role, vars: &BTreeMap<String, String>) -> Vec<Violation> {
 fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Violation>) {
     let get = |k: &str| vars.get(k).map_or("", |s| s.trim());
     if get("RMM_AUTH_ALLOW_DEV") == "1" {
-        out.push(v(
+        out.push(unsafe_setting(
             "RMM_AUTH_ALLOW_DEV",
             "development tokens must not be enabled",
         ));
     }
     if !get("RMM_AUTH_DEV_PUBKEY_FILE").is_empty() {
-        out.push(v(
+        out.push(unsafe_setting(
             "RMM_AUTH_DEV_PUBKEY_FILE",
             "development token key must not be set",
         ));
@@ -136,14 +136,14 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
         .split(',')
         .any(|a| a.trim().replace('-', "").eq_ignore_ascii_case(DEV_AAGUID))
     {
-        out.push(v(
+        out.push(unsafe_setting(
             "RMM_WEBAUTHN_AAGUIDS",
             "lists the development fake authenticator AAGUID",
         ));
     }
     // The notify worker verifies no signatures, so it has no root keys.
     if role != Role::Notify && get("RMM_ROOT_PUBKEYS").is_empty() {
-        out.push(v(
+        out.push(unsafe_setting(
             "RMM_ROOT_PUBKEYS",
             "must list at least one root public key",
         ));
@@ -151,23 +151,23 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
     if role == Role::Notify {
         for var in ["RMM_WEBHOOK_KEY_FILE", "RMM_WEBHOOK_HOST_ALLOWLIST"] {
             if get(var).is_empty() {
-                out.push(v(var, "must be set"));
+                out.push(unsafe_setting(var, "must be set"));
             }
         }
     }
     if role == Role::Api {
         for var in ["RMM_ENTRA_TENANT_ID", "RMM_ENTRA_AUDIENCE"] {
             if get(var).is_empty() {
-                out.push(v(var, "must be set"));
+                out.push(unsafe_setting(var, "must be set"));
             }
         }
         match get("RMM_NATS_PUBLIC_URL").strip_prefix("wss://") {
-            None => out.push(v(
+            None => out.push(unsafe_setting(
                 "RMM_NATS_PUBLIC_URL",
                 "must be set and start with wss://",
             )),
             Some(rest) if matches!(host_of(rest), "" | "localhost" | "127.0.0.1" | "::1") => {
-                out.push(v(
+                out.push(unsafe_setting(
                     "RMM_NATS_PUBLIC_URL",
                     "must name the public host, not localhost",
                 ));
@@ -175,7 +175,7 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
             Some(_) => {}
         }
         if get("RMM_RECORDING_KEY_FILE").is_empty() {
-            out.push(v("RMM_RECORDING_KEY_FILE", "must be set"));
+            out.push(unsafe_setting("RMM_RECORDING_KEY_FILE", "must be set"));
         }
     }
 }
@@ -184,8 +184,8 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
 pub fn enforce(role: Role) -> anyhow::Result<()> {
     let vars: BTreeMap<String, String> = std::env::vars().collect();
     let violations = check(role, &vars);
-    for x in &violations {
-        eprintln!("config: {}: {}", x.var, x.message);
+    for violation in &violations {
+        eprintln!("config: {}: {}", violation.var, violation.message);
     }
     if violations.is_empty() {
         Ok(())
