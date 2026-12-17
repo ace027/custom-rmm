@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 9 of 14 (partial — 1 plan(s) failed)
-- **Status**: Phase 9 partial — 09-04 failed, stopped after wave 3, review needed
+- **Phase**: 9 of 14 (executing)
+- **Status**: Phase 9 executing — Plan 09-04 complete
 - **Last Activity**: Plan 09-04 execution (2026-12-17)
 
 ## Progress
 ```
-[############........] 61% — 19/31 plans complete
+[############........] 64% — 20/31 plans complete
 ```
 
 ## Recent Decisions
@@ -72,3 +72,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 - Plan 09-02 (Wave 1): Egress guard and Standard Webhooks signer — Complete
 - Plan 09-03 (Wave 2): notify role, worker and dead-letter API — Complete
 - Plan 09-04 (Wave 3): Network isolation, key wiring and egress check — PARTIAL: Both compose files now have the isolated networks and a `notify` service, and the webhook key is wired into api and notify. `dev-up.sh` and `check-egress.sh` pass against the live dev stack, and `chec
+- Plan 09-04 (Wave 3): Network isolation, key wiring and egress check — Complete
