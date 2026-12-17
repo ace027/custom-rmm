@@ -150,3 +150,4 @@ verification: 8/8 passed
 | O-106 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 2 | 02-02 | engineering-security-engineer | implementation | success | 2 | role-enforcement-and-technician-client-scoping, engineering | Shell role gate and RLS-backed scoping tests: Complete |
 | O-107 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 2 | 02-00 | testing-qa-verification-specialist | quality-review | success | 2 | review, testing | Phase 2 review PASSED in 1 cycle(s), 1 finding(s) |
 | O-108 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 2 | 02-00 | design-ui-designer | quality-review | success | 3 | review, design | Phase 2 review PASSED in 1 cycle(s), 1 finding(s) |
+| O-109 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 3 | 03-01 | engineering-backend-architect | implementation | success | 2 | client-and-site-upsert-with-offboarding, engineering | PSA id schema and client/site upsert repository: Complete |

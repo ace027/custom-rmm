@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod fleet;
+pub mod psa;
 pub mod releases;
 pub mod repo;
 pub mod scope;
