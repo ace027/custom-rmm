@@ -54,8 +54,8 @@
 ## Escalations
 | # | Severity | Type | Decision | Status | Resolution |
 |---|----------|------|----------|--------|------------|
-| 1 | blocker | architecture/behavior | Should a forced inventory scan bump inventory_at when the inventory hash is unchanged? | pending | INVALID: type "architecture/behavior" is not one of architecture, dependency, scope, schema, api, deletion, infrastructure, quality |
-| 2 | blocker | quality | Resolve: $ bash scripts/e2e-scan.sh (exit 1) | pending |  |
+| 1 | blocker | architecture/behavior | Should a forced inventory scan bump inventory_at when the inventory hash is unchanged? | approved | Same question as #2: a forced scan now bumps inventory_at (commit 6378759). |
+| 2 | blocker | quality | Resolve: $ bash scripts/e2e-scan.sh (exit 1) | approved | User approved the fix: apply_inventory now sets inventory_at when the hash is unchanged (commit 6378759); e2e-scan.sh passes all 3 checks. |
 
 - #1 context: apply_inventory in crates/rmm-db/src/telemetry.rs (lines 210-212) returns early on an equal hash, so inventory_at stays put and the PSA cannot see a scan complete. Options: (a) in the unchanged-hash branch, run `update tenant.device set inventory_at = $at` and still write no event; (b) let the PSA treat the audit row or the command result as completion and drop the inventory_at criterion; (c) make the e2e script change the inventory before scanning, which proves the path but not the unchanged-device case. I recommend (a). It touches crates/ (an rmm-db change plus an ingest test), so it needs a plan amendment or a 11-01/11-02 follow-up.
 - #2 context: Verification failed (bash scripts/e2e-scan.sh); a BLOCKER is not auto-fixed.
