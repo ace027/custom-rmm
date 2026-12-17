@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 11 of 14 (executed, pending review)
-- **Status**: Phase 11 under review — cycle 1/3, 0 blocker(s) remaining
-- **Last Activity**: Phase 11 review cycle 1 (2026-12-17)
+- **Phase**: 11 of 14 (complete)
+- **Status**: Phase 11 complete — review passed (2 cycle(s))
+- **Last Activity**: Phase 11 review (2026-12-17)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:review` to verify Phase 11: On-demand inventory scan
+Run `/triad:plan 12` to plan Phase 12: Bulk actions with dry run and confirmation
 
 ## Phase 1 Results
 (build started 2026-12-17)

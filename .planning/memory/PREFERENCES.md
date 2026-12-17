@@ -106,6 +106,8 @@ Managed by the memory manager. Learnings recorded with /triad:learn are kept bel
 | D-098 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 9 review | PASS | accepted | positive | system | review |
 | D-099 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | manual-edit | Phase 9, post-build manual edit to crates/rmm-server/src/profile.rs | Agent output for crates/rmm-server/src/profile.rs (see plan 09-03 SUMMARY.md) | User edited crates/rmm-server/src/profile.rs — +15/-15 lines: -fn v(var: &'static str, message: &str) -> Violation { / +fn unsafe_setting(var: &'static str, message: &str) -> Viol / -            None => out.push(v("RMM_DATABASE_URL", "has no / ... | corrective | engineering-backend-architect | manual-edit, rs, engineering |
 | D-100 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 10 review | PASS | accepted | positive | system | review |
+| D-101 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | manual-edit | Phase 13, post-build manual edit to crates/rmm-db/src/telemetry.rs | Agent output for crates/rmm-db/src/telemetry.rs (see plan 13-01 SUMMARY.md) | User edited crates/rmm-db/src/telemetry.rs — +11/-3 lines: -/// Apply an inventory. Returns `None` when the hash is unc / -/// is not visible), else the names of the changed typed fi / -/// `inventory.changed` event is written. / ... | corrective | engineering-backend-architect | manual-edit, rs, engineering |
+| D-102 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 11 review | PASS | accepted | positive | system | review |
 
 ## PRF-001: Open a PR via GitHub MCP for each working branch so CI runs
 - **Date**: 2026-10-31
