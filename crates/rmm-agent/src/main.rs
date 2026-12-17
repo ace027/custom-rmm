@@ -229,6 +229,10 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
     // fetched on every connect and every 15 minutes. Verified newer releases
     // are staged for the watchdog; without a watchdog root they are only logged.
     let refresh_wake = Arc::new(Notify::new());
+    let inventory = agent
+        .as_ref()
+        .map(|a| a.inventory.clone())
+        .unwrap_or_default();
     let on_release = store
         .clone()
         .zip(agent.clone())
@@ -261,6 +265,7 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
                 reconnect,
                 token,
                 Some(health_dir),
+                inventory,
             )
             .await
             {

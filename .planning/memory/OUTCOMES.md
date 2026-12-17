@@ -189,3 +189,4 @@ verification: 8/8 passed
 | O-145 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-02 | engineering-security-engineer | implementation | success | 2 | audit-read-api-and-ticket-request-events, engineering | Audit read API, offline sweep loop and device offline field: Complete |
 | O-146 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-00 | testing-qa-verification-specialist | quality-review | success | 2 | review, testing | Phase 10 review PASSED in 1 cycle(s), 1 finding(s) |
 | O-147 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 10 | 10-00 | engineering-senior-developer | quality-review | success | 3 | review, engineering | Phase 10 review PASSED in 1 cycle(s), 1 finding(s) |
+| O-148 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 11 | 11-01 | engineering-senior-developer | implementation | success | 2 | on-demand-inventory-scan, engineering | Agent accepts Collect inventory with coalescing: Complete |

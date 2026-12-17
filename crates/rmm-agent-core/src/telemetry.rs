@@ -8,8 +8,8 @@
 //! by `msg_id`, so a re-publish after a lost ack is harmless.
 
 use std::future::Future;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rand::TryRng;
@@ -53,6 +53,41 @@ pub const BACKOFF_MIN: Duration = Duration::from_secs(1);
 pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
 /// Jitter fraction applied to every interval.
 const JITTER: f64 = 0.10;
+/// Smallest gap between two forced inventory collections.
+pub const FORCED_MIN_INTERVAL: Duration = Duration::from_secs(60);
+
+/// On-demand inventory requests. Requests coalesce (a [`Notify`] keeps one
+/// permit) and the scheduled check and forced scans share one last-collected
+/// time, so no more than one collection runs per [`FORCED_MIN_INTERVAL`] on
+/// request.
+#[derive(Debug, Clone, Default)]
+pub struct InventoryTrigger {
+    notify: Arc<Notify>,
+    last: Arc<Mutex<Option<Instant>>>,
+}
+
+impl InventoryTrigger {
+    /// Ask the telemetry task for a full inventory.
+    pub fn request(&self) {
+        self.notify.notify_one();
+    }
+
+    /// Resolves once a request is pending.
+    pub async fn notified(&self) {
+        self.notify.notified().await;
+    }
+
+    /// False when an inventory was collected less than 60 s before `now`.
+    pub fn should_collect(&self, now: Instant) -> bool {
+        let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        last.is_none_or(|t| now.saturating_duration_since(t) >= FORCED_MIN_INTERVAL)
+    }
+
+    /// Record a collection at `now`.
+    pub fn mark_collected(&self, now: Instant) {
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
+    }
+}
 
 /// Publishing cadence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -426,14 +461,23 @@ pub async fn run_telemetry(
     shutdown: CancellationToken,
 ) -> Result<(), TelemetryError> {
     run_telemetry_with_health(
-        client, identity, platform, intervals, store, reconnect, shutdown, None,
+        client,
+        identity,
+        platform,
+        intervals,
+        store,
+        reconnect,
+        shutdown,
+        None,
+        InventoryTrigger::default(),
     )
     .await
 }
 
 /// [`run_telemetry`] that also rewrites `health.json` in `health_dir` (the
 /// watchdog's health signal, see [`crate::health`]) after each heartbeat that
-/// went out on a live connection.
+/// went out on a live connection. `trigger` carries on-demand inventory
+/// requests (see [`InventoryTrigger`]).
 #[allow(clippy::too_many_arguments)]
 pub async fn run_telemetry_with_health(
     client: async_nats::Client,
@@ -444,6 +488,7 @@ pub async fn run_telemetry_with_health(
     reconnect: Arc<Notify>,
     shutdown: CancellationToken,
     health_dir: Option<std::path::PathBuf>,
+    trigger: InventoryTrigger,
 ) -> Result<(), TelemetryError> {
     let wake = Arc::new(Notify::new());
     let drain = tokio::spawn(drain_loop(
@@ -509,36 +554,86 @@ pub async fn run_telemetry_with_health(
                 }
                 next_metric = Instant::now() + jitter(intervals.metric);
             }
-            () = tokio::time::sleep_until(next_inv) => {
-                if let Ok(mut facts) = tokio::task::spawn_blocking(collect::inventory).await {
-                    let (family, version) = platform.os_info();
-                    facts.os_family = family;
-                    facts.os_version = version;
-                    if let Ok(name) = platform.hostname() {
-                        facts.hostname = name;
-                    }
-                    let inv = build_inventory(facts);
-                    let hash = inv.hash();
-                    let due = match &last_inv {
-                        None => true,
-                        Some((h, at)) => *h != hash || at.elapsed() >= intervals.inv,
-                    };
-                    if due {
-                        match telemetry::encode(&inv) {
-                            Ok(bytes) => {
-                                if publisher
-                                    .enqueue(inv_subject.clone(), PRIORITY_INVENTORY, inv.msg_id, bytes)
-                                    .await
-                                {
-                                    last_inv = Some((hash, Instant::now()));
-                                }
-                            }
-                            Err(e) => tracing::warn!("inventory encode failed: {e}"),
-                        }
-                    }
+            () = trigger.notified() => {
+                if trigger.should_collect(Instant::now()) {
+                    send_inventory(&platform, &publisher, &inv_subject, &trigger, &mut last_inv, None).await;
+                } else {
+                    tracing::debug!("inventory scan coalesced");
                 }
+            }
+            () = tokio::time::sleep_until(next_inv) => {
+                send_inventory(&platform, &publisher, &inv_subject, &trigger, &mut last_inv, Some(intervals.inv)).await;
                 next_inv = Instant::now() + jitter(intervals.inv_check());
             }
         }
+    }
+}
+
+/// Collect the inventory and queue it. `resend_after` is `Some` for the
+/// scheduled check (send on change or after that long) and `None` for a forced
+/// scan (always send a full inventory).
+async fn send_inventory(
+    platform: &impl Platform,
+    publisher: &Publisher,
+    subject: &str,
+    trigger: &InventoryTrigger,
+    last_inv: &mut Option<([u8; 32], Instant)>,
+    resend_after: Option<Duration>,
+) {
+    let Ok(mut facts) = tokio::task::spawn_blocking(collect::inventory).await else {
+        return;
+    };
+    trigger.mark_collected(Instant::now());
+    let (family, version) = platform.os_info();
+    facts.os_family = family;
+    facts.os_version = version;
+    if let Ok(name) = platform.hostname() {
+        facts.hostname = name;
+    }
+    let inv = build_inventory(facts);
+    let hash = inv.hash();
+    let due = match (resend_after, &*last_inv) {
+        (Some(every), Some((h, at))) => *h != hash || at.elapsed() >= every,
+        _ => true,
+    };
+    if !due {
+        return;
+    }
+    match telemetry::encode(&inv) {
+        Ok(bytes) => {
+            if publisher
+                .enqueue(subject.to_owned(), PRIORITY_INVENTORY, inv.msg_id, bytes)
+                .await
+            {
+                *last_inv = Some((hash, Instant::now()));
+            }
+        }
+        Err(e) => tracing::warn!("inventory encode failed: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forced_collection_is_rate_limited() {
+        let t = InventoryTrigger::default();
+        let t0 = Instant::now();
+        assert!(t.should_collect(t0));
+        t.mark_collected(t0);
+        assert!(!t.should_collect(t0 + Duration::from_secs(59)));
+        assert!(t.should_collect(t0 + Duration::from_secs(60)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn repeated_requests_coalesce() {
+        let t = InventoryTrigger::default();
+        t.request();
+        t.request();
+        t.request();
+        t.notified().await;
+        let second = tokio::time::timeout(Duration::from_secs(1), t.notified()).await;
+        assert!(second.is_err(), "three requests must yield one wake-up");
     }
 }
