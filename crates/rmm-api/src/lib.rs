@@ -19,6 +19,7 @@ pub mod metrics;
 pub mod recording;
 pub mod recording_crypto;
 pub mod relay;
+pub mod scan;
 pub mod shell;
 pub mod state;
 pub mod technicians;
@@ -184,6 +185,7 @@ impl Modify for BearerAuth {
         devices::get_device,
         history::list_device_events,
         metrics::get_metrics,
+        scan::inventory_scan,
         history::list_action_runs,
         history::list_enrollment_tokens,
         history::revoke_enrollment_token,
@@ -273,6 +275,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/v1/devices/{device_id}/metrics",
             get(metrics::get_metrics),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/inventory-scan",
+            post(scan::inventory_scan),
         )
         .route("/api/v1/action-runs", get(history::list_action_runs))
         .route(
@@ -391,6 +397,7 @@ mod tests {
             "/api/v1/devices/{device_id}",
             "/api/v1/devices/{device_id}/events",
             "/api/v1/devices/{device_id}/metrics",
+            "/api/v1/devices/{device_id}/inventory-scan",
             "/api/v1/action-runs",
             "/api/v1/enrollment-tokens/{token_id}/revoke",
             "/api/v1/devices/{device_id}/approve",

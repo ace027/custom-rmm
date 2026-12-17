@@ -307,7 +307,55 @@ pub fn sign_command(key: &SigningKey, cmd: &Command) -> Result<Vec<u8>, ApiError
     env.to_bytes().map_err(ApiError::internal)
 }
 
-fn command_key(state: &AppState) -> Result<&SigningKey, ApiError> {
+/// Build a command for `agent` with a fresh random id, valid for
+/// [`COMMAND_TTL_SECS`].
+pub(crate) fn new_command(
+    agent_id: Uuid,
+    client_id: Uuid,
+    policy_hash: [u8; 32],
+    body: CommandBody,
+) -> Result<(Uuid, Command), ApiError> {
+    let mut raw = [0u8; 16];
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut raw)
+        .map_err(ApiError::internal)?;
+    let now = unix_now();
+    let cmd = Command {
+        cmd_id: KeyBytes(raw.to_vec()),
+        agent_id: agent_id.to_string(),
+        client_id: client_id.to_string(),
+        issued_at: now,
+        expires_at: now + COMMAND_TTL_SECS,
+        policy_hash: KeyBytes(policy_hash.to_vec()),
+        body,
+    };
+    Ok((Uuid::from_bytes(raw), cmd))
+}
+
+/// Publish a signed command to the agent's subject, deduplicated by `cmd_id`.
+pub(crate) async fn publish_command(
+    js: &jetstream::Context,
+    agent_id: Uuid,
+    cmd_id: Uuid,
+    command: &[u8],
+) -> Result<(), ApiError> {
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert(async_nats::header::NATS_MESSAGE_ID, cmd_id.to_string());
+    let published = async {
+        js.publish_with_headers(cmd_subject(agent_id), headers, command.to_vec().into())
+            .await?
+            .await
+    }
+    .await;
+    published.map(|_| ()).map_err(|err| {
+        // Callers drop their transaction on error: nothing is recorded for a
+        // command that was never published.
+        tracing::error!(%err, %cmd_id, %agent_id, "command not published");
+        ApiError::Unavailable("command could not be published".into())
+    })
+}
+
+pub(crate) fn command_key(state: &AppState) -> Result<&SigningKey, ApiError> {
     match &state.command_key {
         Some(k) => Ok(k),
         None => {
@@ -402,27 +450,18 @@ pub async fn issue_command_as(
         .map_err(|e| unprocessable(format!("params: {e}")))?;
     validate_params(&def, &params).map_err(unprocessable)?;
 
-    let mut raw = [0u8; 16];
-    rand::rngs::SysRng
-        .try_fill_bytes(&mut raw)
-        .map_err(ApiError::internal)?;
-    let cmd_id = Uuid::from_bytes(raw);
     let policy_hash: [u8; 32] =
         Sha256::digest(to_canonical_vec(&manifest.capability_ceiling).map_err(ApiError::internal)?)
             .into();
-    let now = unix_now();
-    let cmd = Command {
-        cmd_id: KeyBytes(raw.to_vec()),
-        agent_id: agent.agent_id.to_string(),
-        client_id: agent.client_id.to_string(),
-        issued_at: now,
-        expires_at: now + COMMAND_TTL_SECS,
-        policy_hash: KeyBytes(policy_hash.to_vec()),
-        body: CommandBody::Invoke {
+    let (cmd_id, cmd) = new_command(
+        agent_id,
+        agent.client_id,
+        policy_hash,
+        CommandBody::Invoke {
             definition: KeyBytes(row.envelope.clone()),
             params,
         },
-    };
+    )?;
     let command = sign_command(key, &cmd)?;
 
     let js = state.nats.as_ref().map(|c| jetstream::new(c.clone()));
@@ -467,22 +506,7 @@ pub async fn issue_command_as(
     .await?;
     // Publish before committing so a failed publish leaves no orphan `queued` run.
     if let Some(js) = &js {
-        let mut headers = async_nats::HeaderMap::new();
-        headers.insert(async_nats::header::NATS_MESSAGE_ID, cmd_id.to_string());
-        let published = async {
-            js.publish_with_headers(cmd_subject(agent_id), headers, command.clone().into())
-                .await?
-                .await
-        }
-        .await;
-        if let Err(err) = published {
-            // Dropping `tx` rolls the run back: no row is left `queued` for a
-            // command that was never published.
-            tracing::error!(%err, %cmd_id, %agent_id, "command not published; run rolled back");
-            return Err(ApiError::Unavailable(
-                "command could not be published".into(),
-            ));
-        }
+        publish_command(js, agent_id, cmd_id, &command).await?;
     }
     tx.commit().await?;
     Ok(Issued { cmd_id, command })
