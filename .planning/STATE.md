@@ -2,12 +2,12 @@
 
 ## Current Position
 - **Phase**: 8 of 14 (executing)
-- **Status**: Phase 8 executing — Plan 08-01 complete
-- **Last Activity**: Plan 08-01 execution (2026-12-17)
+- **Status**: Phase 8 executing — Plan 08-02 complete
+- **Last Activity**: Plan 08-02 execution (2026-12-17)
 
 ## Progress
 ```
-[##########..........] 50% — 15/30 plans complete
+[##########..........] 53% — 16/30 plans complete
 ```
 
 ## Recent Decisions
@@ -64,3 +64,4 @@ Run `/triad:build` to execute Phase 8: Webhook subscriptions and outbox
 ## Phase 8 Results
 (build started 2026-12-17)
 - Plan 08-01 (Wave 1): Webhook schema, outbox triggers and repository — Complete
+- Plan 08-02 (Wave 2): Admin subscription API with encrypted secrets — Complete
