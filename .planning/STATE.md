@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 9 of 14 (executed, pending review)
-- **Status**: Phase 9 under review — cycle 2/3, 0 blocker(s) remaining
-- **Last Activity**: Phase 9 review cycle 2 (2026-12-17)
+- **Phase**: 9 of 14 (complete)
+- **Status**: Phase 9 complete — review passed (3 cycle(s))
+- **Last Activity**: Phase 9 review (2026-12-17)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:review` to verify Phase 9: notify delivery service with egress guards
+Run `/triad:plan 10` to plan Phase 10: Audit read API and ticket-request events
 
 ## Phase 1 Results
 (build started 2026-12-17)
