@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 3 of 14 (complete)
-- **Status**: Phase 3 complete — review passed (2 cycle(s))
-- **Last Activity**: Phase 3 review (2026-12-17)
+- **Phase**: 4 of 14 (planned)
+- **Status**: Phase 4 planned -- 2 plans across 2 waves
+- **Last Activity**: Phase 4 planning (2026-12-17)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:plan 4` to plan Phase 4: Device and inventory API
+Run `/triad:build` to execute Phase 4: Device and inventory API
 
 ## Phase 1 Results
 (build started 2026-12-17)
