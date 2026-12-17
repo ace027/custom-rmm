@@ -2,7 +2,7 @@
 
 ## Phases
 
-- [ ] Phase 1: Token classification and PSA app allowlist (2 plans)
+- [x] Phase 1: Token classification and PSA app allowlist (2 plans)
 - [ ] Phase 2: Role enforcement and technician client scoping (2 plans)
 - [ ] Phase 3: Client and site upsert with offboarding (2 plans)
 - [ ] Phase 4: Device and inventory API (2 plans)
@@ -161,7 +161,7 @@
 
 | Phase | Plans | Completed | Status |
 |-------|-------|-----------|--------|
-| 1 | 2 | 2 | Executed |
+| 1 | 2 | 2 | Complete |
 | 2 | 2 | 0 | Pending |
 | 3 | 2 | 0 | Pending |
 | 4 | 2 | 0 | Pending |
