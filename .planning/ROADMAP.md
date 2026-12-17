@@ -6,7 +6,7 @@
 - [x] Phase 2: Role enforcement and technician client scoping (2 plans)
 - [x] Phase 3: Client and site upsert with offboarding (2 plans)
 - [x] Phase 4: Device and inventory API (2 plans)
-- [ ] Phase 5: Events, action-run and enrollment-token APIs (2 plans)
+- [x] Phase 5: Events, action-run and enrollment-token APIs (2 plans)
 - [ ] Phase 6: Metrics query API (2 plans)
 - [ ] Phase 7: Catalog read and on-behalf-of actions (2 plans)
 - [ ] Phase 8: Webhook subscriptions and outbox (2 plans)
@@ -165,7 +165,7 @@
 | 2 | 2 | 2 | Complete |
 | 3 | 2 | 2 | Complete |
 | 4 | 2 | 2 | Complete |
-| 5 | 2 | 2 | Executed |
+| 5 | 2 | 2 | Complete |
 | 6 | 2 | 0 | Pending |
 | 7 | 2 | 0 | Pending |
 | 8 | 2 | 0 | Pending |

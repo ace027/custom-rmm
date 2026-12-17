@@ -161,3 +161,5 @@ verification: 8/8 passed
 | O-117 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 4 | 04-00 | design-ui-designer | quality-review | success | 3 | review, design | Phase 4 review PASSED in 1 cycle(s), 0 finding(s) |
 | O-118 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 5 | 05-01 | engineering-backend-architect | implementation | success | 2 | events-action-run-and-enrollment-token-apis, engineering | History and token queries in rmm-db: Complete |
 | O-119 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 5 | 05-02 | engineering-backend-architect | implementation | success | 2 | events-action-run-and-enrollment-token-apis, engineering | Event, action-run and enrollment-token endpoints: Complete |
+| O-120 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 5 | 05-00 | testing-qa-verification-specialist | quality-review | success | 2 | review, testing | Phase 5 review PASSED in 1 cycle(s), 1 finding(s) |
+| O-121 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 5 | 05-00 | design-ui-designer | quality-review | success | 3 | review, design | Phase 5 review PASSED in 1 cycle(s), 1 finding(s) |
