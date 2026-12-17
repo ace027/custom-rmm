@@ -57,9 +57,9 @@ const JITTER: f64 = 0.10;
 pub const FORCED_MIN_INTERVAL: Duration = Duration::from_secs(60);
 
 /// On-demand inventory requests. Requests coalesce (a [`Notify`] keeps one
-/// permit) and the scheduled check and forced scans share one last-collected
-/// time, so no more than one collection runs per [`FORCED_MIN_INTERVAL`] on
-/// request.
+/// permit) and only forced scans count toward the last-collected time, so no
+/// more than one forced collection runs per [`FORCED_MIN_INTERVAL`]. The
+/// scheduled check never blocks a forced scan.
 #[derive(Debug, Clone, Default)]
 pub struct InventoryTrigger {
     notify: Arc<Notify>,
@@ -77,10 +77,16 @@ impl InventoryTrigger {
         self.notify.notified().await;
     }
 
-    /// False when an inventory was collected less than 60 s before `now`.
+    /// False when a forced inventory was collected less than 60 s before `now`.
     pub fn should_collect(&self, now: Instant) -> bool {
         let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
         last.is_none_or(|t| now.saturating_duration_since(t) >= FORCED_MIN_INTERVAL)
+    }
+
+    /// Earliest instant a forced collection is allowed again (`now` if none yet).
+    pub fn next_allowed(&self, now: Instant) -> Instant {
+        let last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        last.map_or(now, |t| t + FORCED_MIN_INTERVAL)
     }
 
     /// Record a collection at `now`.
@@ -517,6 +523,7 @@ pub async fn run_telemetry_with_health(
     let mut next_inv = start;
     let mut next_metric = start + jitter(intervals.metric);
     let mut last_inv: Option<([u8; 32], Instant)> = None;
+    let mut deferred: Option<Instant> = None;
 
     loop {
         tokio::select! {
@@ -555,14 +562,29 @@ pub async fn run_telemetry_with_health(
                 next_metric = Instant::now() + jitter(intervals.metric);
             }
             () = trigger.notified() => {
-                if trigger.should_collect(Instant::now()) {
-                    send_inventory(&platform, &publisher, &inv_subject, &trigger, &mut last_inv, None).await;
+                let now = Instant::now();
+                if trigger.should_collect(now) {
+                    deferred = None;
+                    trigger.mark_collected(now);
+                    send_inventory(&platform, &publisher, &inv_subject, &mut last_inv, None).await;
                 } else {
-                    tracing::debug!("inventory scan coalesced");
+                    // Too soon after a collection: run it once the window ends.
+                    tracing::debug!("inventory scan deferred");
+                    deferred = Some(trigger.next_allowed(now));
+                }
+            }
+            () = async { tokio::time::sleep_until(deferred.unwrap_or(start)).await }, if deferred.is_some() => {
+                let now = Instant::now();
+                if trigger.should_collect(now) {
+                    deferred = None;
+                    trigger.mark_collected(now);
+                    send_inventory(&platform, &publisher, &inv_subject, &mut last_inv, None).await;
+                } else {
+                    deferred = Some(trigger.next_allowed(now));
                 }
             }
             () = tokio::time::sleep_until(next_inv) => {
-                send_inventory(&platform, &publisher, &inv_subject, &trigger, &mut last_inv, Some(intervals.inv)).await;
+                send_inventory(&platform, &publisher, &inv_subject, &mut last_inv, Some(intervals.inv)).await;
                 next_inv = Instant::now() + jitter(intervals.inv_check());
             }
         }
@@ -576,14 +598,12 @@ async fn send_inventory(
     platform: &impl Platform,
     publisher: &Publisher,
     subject: &str,
-    trigger: &InventoryTrigger,
     last_inv: &mut Option<([u8; 32], Instant)>,
     resend_after: Option<Duration>,
 ) {
     let Ok(mut facts) = tokio::task::spawn_blocking(collect::inventory).await else {
         return;
     };
-    trigger.mark_collected(Instant::now());
     let (family, version) = platform.os_info();
     facts.os_family = family;
     facts.os_version = version;
@@ -617,6 +637,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scheduled_collect_does_not_block_forced() {
+        // Scheduled checks never call mark_collected, so a forced request
+        // 30 s after one still collects.
+        let t = InventoryTrigger::default();
+        assert!(t.should_collect(Instant::now() + Duration::from_secs(30)));
+    }
+
+    #[test]
     fn forced_collection_is_rate_limited() {
         let t = InventoryTrigger::default();
         let t0 = Instant::now();
@@ -624,6 +652,16 @@ mod tests {
         t.mark_collected(t0);
         assert!(!t.should_collect(t0 + Duration::from_secs(59)));
         assert!(t.should_collect(t0 + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn early_request_is_deferred_to_window_end() {
+        let t = InventoryTrigger::default();
+        let t0 = Instant::now();
+        t.mark_collected(t0);
+        let at = t0 + Duration::from_secs(10);
+        assert!(!t.should_collect(at));
+        assert_eq!(t.next_allowed(at), t0 + FORCED_MIN_INTERVAL);
     }
 
     #[tokio::test(start_paused = true)]
