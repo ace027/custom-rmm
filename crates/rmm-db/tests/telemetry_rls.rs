@@ -235,10 +235,22 @@ async fn identical_inventory_hash_is_a_noop(pool: PgPool) {
         fields,
         vec!["os_version", "cpu_model", "cpu_cores", "ram_bytes"]
     );
-    let second = telemetry::apply_inventory(&mut tx, a.client, a.device, &inv(8, 7), now)
+    let later = now + std::time::Duration::from_secs(90);
+    let second = telemetry::apply_inventory(&mut tx, a.client, a.device, &inv(8, 7), later)
         .await
         .unwrap();
     assert!(second.is_none());
+    // An unchanged inventory still confirms inventory_at (on-demand scans).
+    let at: Option<DateTime<Utc>> =
+        sqlx::query_scalar("select inventory_at from tenant.device where id = $1")
+            .bind(a.device)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        at.map(|t| t.timestamp_micros()),
+        Some(later.timestamp_micros())
+    );
     tx.commit().await.unwrap();
     let mut tx = tx_as(&pool, "rmm_api", Scope::Clients(vec![a.client])).await;
     let events = telemetry::device_events(&mut tx, a.device, 10)

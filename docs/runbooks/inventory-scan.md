@@ -33,7 +33,7 @@ curl -sS --cacert deploy/dev/certs/ca.pem -X POST -H "Authorization: Bearer $TOK
 
 ## Observing completion
 
-Poll `GET /api/v1/devices/$DEVICE` and compare `inventory_at`, or subscribe to the `device.updated` webhook. Note that the server stores an inventory only when its hash differs from the stored one; a scan of a device whose inventory has not changed leaves `inventory_at` as it was.
+Poll `GET /api/v1/devices/$DEVICE` and compare `inventory_at`, or subscribe to the `device.updated` webhook. `inventory_at` is the time the inventory was last confirmed, so it moves on every scan; the stored inventory, the `inventory.changed` event and the `device.updated` webhook change only when the inventory's hash differs.
 
 Proof: `scripts/e2e-scan.sh` (202, `inventory_at` newer within 30 s, 429 on the second call, agent memory within 2x).
 
