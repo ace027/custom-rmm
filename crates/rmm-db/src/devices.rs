@@ -63,6 +63,8 @@ pub struct DeviceRow {
     pub updated_at: DateTime<Utc>,
     /// Commit-safe change stamp (id of the last writing transaction).
     pub change_seq: i64,
+    /// Since when the device is considered offline.
+    pub offline_since: Option<DateTime<Utc>>,
     /// Newest non-superseded agent, if any.
     pub agent: Option<AgentSummary>,
 }
@@ -93,7 +95,7 @@ pub struct DeviceDetail {
 }
 
 const SELECT: &str = "select d.id, d.client_id, d.site_id, d.hostname, d.os_family, d.os_version,
-        d.status, d.updated_at, d.change_xid::text::bigint as change_seq, d.cpu_model, d.cpu_cores, d.ram_bytes, d.disk_total_bytes,
+        d.status, d.updated_at, d.offline_since, d.change_xid::text::bigint as change_seq, d.cpu_model, d.cpu_cores, d.ram_bytes, d.disk_total_bytes,
         d.disk_free_bytes, d.last_boot, d.inventory, d.inventory_at, d.created_at,
         a.id as agent_id, a.version as agent_version, a.status as agent_status,
         a.last_seen as agent_last_seen
@@ -124,6 +126,7 @@ fn device_row(r: &PgRow) -> Result<DeviceRow> {
         status: r.try_get("status")?,
         updated_at: r.try_get("updated_at")?,
         change_seq: r.try_get("change_seq")?,
+        offline_since: r.try_get("offline_since")?,
         agent,
     })
 }

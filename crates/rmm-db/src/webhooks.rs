@@ -11,10 +11,12 @@ use crate::repo::{Result, Tx};
 pub const EVENT_TYPES: &[&str] = &[
     "device.created",
     "device.updated",
+    "device.offline",
     "action_run.queued",
     "action_run.finished",
     "enrollment_token.used",
     "client.offboarded",
+    "ticket.requested",
 ];
 
 /// A subscription to insert; the secret is already encrypted.
