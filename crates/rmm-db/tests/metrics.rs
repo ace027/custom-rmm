@@ -174,21 +174,22 @@ async fn sets_statement_timeout(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn exceeding_the_timeout_is_sqlstate_57014(pool: PgPool) {
-    let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SET LOCAL statement_timeout = '50ms'")
-        .execute(&mut *tx)
+async fn blocked_metric_series_hits_its_timeout_as_sqlstate_57014(pool: PgPool) {
+    let a = seed(&pool, "A", 1).await;
+    // A second connection holds the table lock, so the view query waits on it.
+    let mut locker = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE ts_private.metrics IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *locker)
         .await
         .unwrap();
-    let e = rmm_db::DbError::from(
-        sqlx::query("select pg_sleep(1)")
-            .execute(&mut *tx)
-            .await
-            .unwrap_err(),
-    );
+    let mut tx = tx_as(&pool, "rmm_api", Scope::Clients(vec![a.client])).await;
+    let e = metric_series(&mut tx, a.device, "cpu", at(0), at(60), 60)
+        .await
+        .unwrap_err();
     // The shape the API's `is_timeout` matches.
     assert!(
         matches!(&e, rmm_db::DbError::Sqlx(sqlx::Error::Database(d)) if d.code().as_deref() == Some("57014")),
         "{e:?}"
     );
+    locker.rollback().await.unwrap();
 }

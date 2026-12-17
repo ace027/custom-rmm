@@ -115,11 +115,11 @@ async fn seed(pool: &PgPool) {
         }
         // (minutes created, expires offset hours from now, max_uses, uses, revoked)
         for (n, (mins, exp_h, max, uses, revoked)) in [
-            (0, 24, 5, 0, false),  // active
-            (10, 24, 5, 0, true),  // revoked
+            (0, 24, 5, 0, false),   // active
+            (10, 24, 5, 0, true),   // revoked
             (10, -24, 5, 0, false), // expired
-            (20, 24, 2, 2, false), // used up
-            (30, -24, 5, 0, true), // revoked and expired
+            (20, 24, 2, 2, false),  // used up
+            (30, -24, 5, 0, true),  // revoked and expired
         ]
         .into_iter()
         .enumerate()
@@ -148,7 +148,13 @@ async fn seed(pool: &PgPool) {
     // Events are written by the ingest path.
     let mut tx = tx_as(pool, "rmm_ingest", Scope::Service("test-seed")).await;
     for (c, dev) in [(CA, DA), (CB, DB)] {
-        for (mins, ty) in [(0, "boot"), (10, "net"), (10, "boot"), (20, "net"), (30, "boot")] {
+        for (mins, ty) in [
+            (0, "boot"),
+            (10, "net"),
+            (10, "boot"),
+            (20, "net"),
+            (30, "boot"),
+        ] {
             sqlx::query(
                 "insert into tenant.device_event (client_id, device_id, at, type, after)
                  values ($1, $2, $3, $4, '{}'::jsonb)",
@@ -212,9 +218,15 @@ async fn events_page_newest_first_and_filter(pool: PgPool) {
         seen.extend(page);
     }
     assert_eq!(seen.len(), 5);
-    assert!(seen.iter().all(|e| e.client_id == uid(CA) && e.device_id == uid(DA)));
+    assert!(
+        seen.iter()
+            .all(|e| e.client_id == uid(CA) && e.device_id == uid(DA))
+    );
     // (at, id) strictly descending: ties on `at` are broken by id.
-    assert!(seen.windows(2).all(|w| (w[0].at, w[0].id) > (w[1].at, w[1].id)));
+    assert!(
+        seen.windows(2)
+            .all(|w| (w[0].at, w[0].id) > (w[1].at, w[1].id))
+    );
     assert_eq!(seen[0].at, at(30));
 
     let mut f = ef(DA);
@@ -301,7 +313,12 @@ async fn tokens_page_state_and_filters(pool: PgPool) {
     f.site_id = Some(uid(0xA0));
     assert_eq!(list_enrollment_tokens(&mut tx, &f).await.unwrap().len(), 5);
     f.site_id = Some(uid(0xA1));
-    assert!(list_enrollment_tokens(&mut tx, &f).await.unwrap().is_empty());
+    assert!(
+        list_enrollment_tokens(&mut tx, &f)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -310,31 +327,46 @@ async fn revoke_is_idempotent_and_scoped(pool: PgPool) {
     let mut tx = tx_as(&pool, "rmm_api", Scope::Clients(vec![uid(CA)])).await;
     let active = uid(0x300);
     assert_eq!(
-        history::revoke_enrollment_token(&mut tx, active).await.unwrap(),
+        history::revoke_enrollment_token(&mut tx, active)
+            .await
+            .unwrap(),
         Some((uid(CA), true))
     );
     assert_eq!(
-        history::revoke_enrollment_token(&mut tx, active).await.unwrap(),
+        history::revoke_enrollment_token(&mut tx, active)
+            .await
+            .unwrap(),
         Some((uid(CA), false))
     );
     // Already revoked in the seed.
     assert_eq!(
-        history::revoke_enrollment_token(&mut tx, uid(0x301)).await.unwrap(),
+        history::revoke_enrollment_token(&mut tx, uid(0x301))
+            .await
+            .unwrap(),
         Some((uid(CA), false))
     );
     // Client B's token and an unknown id are invisible.
     assert_eq!(
-        history::revoke_enrollment_token(&mut tx, uid(0x310)).await.unwrap(),
+        history::revoke_enrollment_token(&mut tx, uid(0x310))
+            .await
+            .unwrap(),
         None
     );
     assert_eq!(
-        history::revoke_enrollment_token(&mut tx, uid(0x999)).await.unwrap(),
+        history::revoke_enrollment_token(&mut tx, uid(0x999))
+            .await
+            .unwrap(),
         None
     );
     let mut f = tf(CA);
     f.limit = 100;
     f.state = Some(TokenState::Active);
-    assert!(list_enrollment_tokens(&mut tx, &f).await.unwrap().is_empty());
+    assert!(
+        list_enrollment_tokens(&mut tx, &f)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -349,5 +381,10 @@ async fn scope_never_returns_other_client_rows(pool: PgPool) {
     assert!(list_action_runs(&mut tx, &r).await.unwrap().is_empty());
     let mut t = tf(CB);
     t.limit = 100;
-    assert!(list_enrollment_tokens(&mut tx, &t).await.unwrap().is_empty());
+    assert!(
+        list_enrollment_tokens(&mut tx, &t)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

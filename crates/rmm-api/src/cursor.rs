@@ -48,8 +48,13 @@ fn bad() -> ApiError {
 
 /// Encode the position after the row `(updated_at, id)` under `filter_tag`.
 pub fn encode(updated_at: DateTime<Utc>, id: Uuid, filter_tag: &[u8]) -> String {
+    encode_seq(updated_at.timestamp_micros(), id, filter_tag)
+}
+
+/// Encode the position after the row `(seq, id)` under `filter_tag`.
+pub fn encode_seq(seq: i64, id: Uuid, filter_tag: &[u8]) -> String {
     let mut buf = Vec::with_capacity(PAYLOAD + TAG);
-    buf.extend_from_slice(&updated_at.timestamp_micros().to_be_bytes());
+    buf.extend_from_slice(&seq.to_be_bytes());
     buf.extend_from_slice(id.as_bytes());
     let tag = mac(&buf, filter_tag).finalize().into_bytes();
     buf.extend_from_slice(&tag);
@@ -58,6 +63,13 @@ pub fn encode(updated_at: DateTime<Utc>, id: Uuid, filter_tag: &[u8]) -> String 
 
 /// Verify and decode a cursor issued for the same `filter_tag`.
 pub fn decode(s: &str, filter_tag: &[u8]) -> Result<(DateTime<Utc>, Uuid), ApiError> {
+    let (micros, id) = decode_seq(s, filter_tag)?;
+    let ts = DateTime::from_timestamp_micros(micros).ok_or_else(bad)?;
+    Ok((ts, id))
+}
+
+/// Verify and decode a cursor issued by [`encode_seq`] for the same `filter_tag`.
+pub fn decode_seq(s: &str, filter_tag: &[u8]) -> Result<(i64, Uuid), ApiError> {
     let raw = BASE64URL_NOPAD.decode(s.as_bytes()).map_err(|_| bad())?;
     if raw.len() != PAYLOAD + TAG {
         return Err(bad());
@@ -68,8 +80,7 @@ pub fn decode(s: &str, filter_tag: &[u8]) -> Result<(DateTime<Utc>, Uuid), ApiEr
         .map_err(|_| bad())?;
     let micros = i64::from_be_bytes(payload[..8].try_into().map_err(|_| bad())?);
     let id = Uuid::from_slice(&payload[8..]).map_err(|_| bad())?;
-    let ts = DateTime::from_timestamp_micros(micros).ok_or_else(bad)?;
-    Ok((ts, id))
+    Ok((micros, id))
 }
 
 #[cfg(test)]
@@ -89,6 +100,15 @@ mod tests {
         let (t, id) = sample();
         let c = encode(t, id, b"f");
         assert_eq!(decode(&c, b"f").unwrap(), (t, id));
+    }
+
+    #[test]
+    fn seq_round_trip() {
+        let (_, id) = sample();
+        assert_eq!(
+            decode_seq(&encode_seq(812, id, b"f"), b"f").unwrap(),
+            (812, id)
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "update tenant.enrollment_token\n             set uses = uses + 1\n           where token_hash = $1 and uses < max_uses and not revoked and expires_at > now()\n           returning id, client_id, site_id, uses, max_uses, allow_reattach",
+  "query": "update tenant.enrollment_token t\n             set uses = t.uses + 1\n           from tenant.client c\n           where c.id = t.client_id and c.status = 'active'\n             and t.token_hash = $1 and t.uses < t.max_uses and not t.revoked and t.expires_at > now()\n           returning t.id, t.client_id, t.site_id, t.uses, t.max_uses, t.allow_reattach",
   "describe": {
     "columns": [
       {
@@ -84,5 +84,5 @@
       false
     ]
   },
-  "hash": "963ec38da1c2348a21af9d7a18709fc7557745ceeb75a589d660a334537f9e02"
+  "hash": "afe6c44b1c443fb29526278046758fc2428b8d81035409ad29ea75c177e84f5e"
 }

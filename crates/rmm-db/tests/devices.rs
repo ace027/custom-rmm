@@ -33,6 +33,7 @@ fn filter() -> DeviceFilter {
         site_id: None,
         status: None,
         updated_since: None,
+        since_seq: None,
         after: None,
         limit: 100,
     }
@@ -117,6 +118,27 @@ async fn seed(pool: &PgPool) {
         .unwrap();
     }
     tx.commit().await.unwrap();
+    settle(pool).await;
+}
+
+/// Wait until every device is below the visibility horizon. The horizon is
+/// cluster-wide, so an open transaction in a concurrent test database can
+/// briefly hide freshly committed rows.
+async fn settle(pool: &PgPool) {
+    for _ in 0..200 {
+        let (all, visible): (i64, i64) = sqlx::query_as(
+            "select count(*), count(*) filter (where change_xid < pg_snapshot_xmin(pg_current_snapshot()))
+             from tenant.device",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if all == visible {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("devices never became visible");
 }
 
 fn ids(rows: &[devices::DeviceRow]) -> Vec<Uuid> {
@@ -136,10 +158,10 @@ async fn keyset_paging_visits_each_once_in_order(pool: PgPool) {
         let page = devices::list_devices(&mut tx, &f).await.unwrap();
         assert!(page.len() <= 2);
         let Some(last) = page.last() else { break };
-        f.after = Some((last.updated_at, last.id));
+        f.after = Some((last.change_seq, last.id));
         seen.extend(ids(&page));
     }
-    // Devices 2 and 3 tie on updated_at and are ordered by id.
+    // Seeded in one transaction, so all share change_seq and are ordered by id.
     let want: Vec<Uuid> = [1, 2, 3, 4, 5].iter().map(|n| uid(0x100 + n)).collect();
     assert_eq!(seen, want);
 }
@@ -255,4 +277,56 @@ async fn client_scope_isolates(pool: PgPool) {
             .unwrap()
             .is_some()
     );
+}
+
+async fn rename(pool: &PgPool, id: u128) -> Tx {
+    let mut tx = api_tx(pool, Scope::Service("test")).await;
+    sqlx::query("update tenant.device set hostname = 'renamed' where id = $1")
+        .bind(uid(id))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn late_commit_never_lands_behind_the_cursor(pool: PgPool) {
+    seed(&pool).await;
+    let mut tx = api_tx(&pool, Scope::Service("test")).await;
+    let all = devices::list_devices(&mut tx, &filter()).await.unwrap();
+    assert_eq!(all.len(), 5);
+    let last = all.last().unwrap();
+    let cursor = (last.change_seq, last.id);
+    drop(tx);
+
+    // T1 (device X) stays open; T2 (device Y) starts later and commits first.
+    let t1 = rename(&pool, 0x101).await;
+    rename(&pool, 0x105).await.commit().await.unwrap();
+
+    let after = DeviceFilter {
+        after: Some(cursor),
+        ..filter()
+    };
+    let mut tx = api_tx(&pool, Scope::Service("test")).await;
+    // Y's xid is not below the oldest open transaction, so it is withheld.
+    assert!(
+        devices::list_devices(&mut tx, &after)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    drop(tx);
+
+    t1.commit().await.unwrap();
+    settle(&pool).await;
+    let mut tx = api_tx(&pool, Scope::Service("test")).await;
+    let rows = devices::list_devices(&mut tx, &after).await.unwrap();
+    assert_eq!(ids(&rows), vec![uid(0x101), uid(0x105)]);
+    // since_seq is the same bound without an id tiebreak.
+    let f = DeviceFilter {
+        since_seq: Some(cursor.0),
+        ..filter()
+    };
+    let rows = devices::list_devices(&mut tx, &f).await.unwrap();
+    assert_eq!(ids(&rows), vec![uid(0x101), uid(0x105)]);
 }

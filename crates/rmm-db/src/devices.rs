@@ -21,8 +21,10 @@ pub struct DeviceFilter {
     pub status: Option<String>,
     /// Only devices with `updated_at >=` this.
     pub updated_since: Option<DateTime<Utc>>,
-    /// Only devices strictly after this `(updated_at, id)`.
-    pub after: Option<(DateTime<Utc>, Uuid)>,
+    /// Only devices with `change_seq >` this.
+    pub since_seq: Option<i64>,
+    /// Only devices strictly after this `(change_seq, id)`.
+    pub after: Option<(i64, Uuid)>,
     /// Maximum rows returned.
     pub limit: i64,
 }
@@ -59,6 +61,8 @@ pub struct DeviceRow {
     pub status: String,
     /// Last change.
     pub updated_at: DateTime<Utc>,
+    /// Commit-safe change stamp (id of the last writing transaction).
+    pub change_seq: i64,
     /// Newest non-superseded agent, if any.
     pub agent: Option<AgentSummary>,
 }
@@ -89,7 +93,7 @@ pub struct DeviceDetail {
 }
 
 const SELECT: &str = "select d.id, d.client_id, d.site_id, d.hostname, d.os_family, d.os_version,
-        d.status, d.updated_at, d.cpu_model, d.cpu_cores, d.ram_bytes, d.disk_total_bytes,
+        d.status, d.updated_at, d.change_xid::text::bigint as change_seq, d.cpu_model, d.cpu_cores, d.ram_bytes, d.disk_total_bytes,
         d.disk_free_bytes, d.last_boot, d.inventory, d.inventory_at, d.created_at,
         a.id as agent_id, a.version as agent_version, a.status as agent_status,
         a.last_seen as agent_last_seen
@@ -119,15 +123,19 @@ fn device_row(r: &PgRow) -> Result<DeviceRow> {
         os_version: r.try_get("os_version")?,
         status: r.try_get("status")?,
         updated_at: r.try_get("updated_at")?,
+        change_seq: r.try_get("change_seq")?,
         agent,
     })
 }
 
-/// Up to `f.limit` devices ordered by `(updated_at, id)`, strictly after
-/// `f.after`.
+/// Up to `f.limit` devices ordered by `(change_seq, id)`, strictly after
+/// `f.after`. Only rows whose writing transaction precedes every transaction
+/// still in flight are returned, so a later commit can never land behind a
+/// cursor. Production tradeoff: the horizon is cluster-wide, so any long-running
+/// transaction (in any database) delays newer rows until it finishes.
 pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<DeviceRow>> {
-    let (after_ts, after_id) = match f.after {
-        Some((t, i)) => (Some(t), Some(i)),
+    let (after_seq, after_id) = match f.after {
+        Some((s, i)) => (Some(s), Some(i)),
         None => (None, None),
     };
     let sql = format!(
@@ -136,9 +144,11 @@ pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<Devic
            and ($2::uuid is null or d.site_id = $2)
            and ($3::text is null or d.status = $3)
            and ($4::timestamptz is null or d.updated_at >= $4)
-           and ($5::timestamptz is null or (d.updated_at, d.id) > ($5, $6::uuid))
-         order by d.updated_at, d.id
-         limit $7"
+           and ($5::bigint is null or d.change_xid > $5::bigint::text::xid8)
+           and ($6::bigint is null or (d.change_xid, d.id) > ($6::bigint::text::xid8, $7::uuid))
+           and d.change_xid < pg_snapshot_xmin(pg_current_snapshot())
+         order by d.change_xid, d.id
+         limit $8"
     );
     // Audited: `sql` is built from the constant SELECT only; all values are bound.
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -146,7 +156,8 @@ pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<Devic
         .bind(f.site_id)
         .bind(&f.status)
         .bind(f.updated_since)
-        .bind(after_ts)
+        .bind(f.since_seq)
+        .bind(after_seq)
         .bind(after_id)
         .bind(f.limit)
         .fetch_all(&mut **tx)

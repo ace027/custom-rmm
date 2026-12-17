@@ -104,6 +104,26 @@ async fn seed_device(pool: &PgPool, client: Uuid, site: Uuid, n: u8) -> Uuid {
     device
 }
 
+/// Wait until every device is below the visibility horizon. The horizon is
+/// cluster-wide, so an open transaction in a concurrent test database can
+/// briefly hide freshly committed rows.
+async fn settle(pool: &PgPool) {
+    for _ in 0..200 {
+        let (all, visible): (i64, i64) = sqlx::query_as(
+            "select count(*), count(*) filter (where change_xid < pg_snapshot_xmin(pg_current_snapshot()))
+             from tenant.device",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if all == visible {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("devices never became visible");
+}
+
 async fn setup(pool: PgPool) -> Ctx {
     let mut tx = begin_scoped(&pool, &Scope::Service("test"), "test")
         .await
@@ -141,6 +161,7 @@ async fn setup(pool: PgPool) -> Ctx {
     }
     let dev_c = seed_device(&pool, clients[2].0, clients[2].1, 6).await;
 
+    settle(&pool).await;
     let api_pool = PgPoolOptions::new()
         .max_connections(4)
         .after_connect(|conn, _| {
@@ -346,6 +367,26 @@ async fn paging_visits_every_row_once(pool: PgPool) {
     let (_, v) = get(&ctx, "/api/v1/devices?limit=6", Some(admin())).await;
     assert!(v["next_cursor"].is_null());
     assert_eq!(ids(&v).len(), 6);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn since_seq_resumes_after_a_change(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (_, v) = get(&ctx, "/api/v1/devices", Some(admin())).await;
+    let seq = v["items"][5]["change_seq"].as_i64().unwrap();
+    assert!(
+        list(&ctx, &format!("?since_seq={seq}"), admin())
+            .await
+            .is_empty()
+    );
+    sqlx::query("update tenant.device set hostname = 'renamed' where id = $1")
+        .bind(ctx.dev_a[0])
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    settle(&ctx.pool).await;
+    let got = list(&ctx, &format!("?since_seq={seq}"), admin()).await;
+    assert_eq!(got, vec![ctx.dev_a[0]]);
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]

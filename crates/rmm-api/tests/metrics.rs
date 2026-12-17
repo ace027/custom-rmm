@@ -307,6 +307,20 @@ async fn eleventh_rapid_request_is_429_for_that_caller_only(pool: PgPool) {
     assert_eq!(s, StatusCode::OK);
 }
 
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_blocked_metrics_query_is_503(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let mut locker = ctx.pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE ts_private.metrics IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *locker)
+        .await
+        .unwrap();
+    let (s, _, v) = get(&ctx, &url(ctx.dev_a, "metric=cpu"), &admin("timeout-admin")).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{v}");
+    assert!(v.to_string().contains("metrics query timed out"), "{v}");
+    locker.rollback().await.unwrap();
+}
+
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----
 MIIEowIBAAKCAQEAnwjZGao2uARmrdBW/iGXPrOmw0RZoMXO2hiNqo3Moq61Byvo
 OuFnBCcIM5NHrOB9qxvKuhPS2MuzsCpm1PXNC80T/sH28J4XX2+IRFpF8ohQyBN8

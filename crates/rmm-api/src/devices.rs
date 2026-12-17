@@ -33,6 +33,10 @@ pub struct DeviceQuery {
     pub status: Option<String>,
     /// Only devices changed at or after this instant (RFC 3339).
     pub updated_since: Option<String>,
+    /// Only devices with `change_seq` greater than this. Persist the last
+    /// `change_seq` you processed and pass it here: unlike `updated_since` it
+    /// is a reliable sync high-water mark that never skips late commits.
+    pub since_seq: Option<i64>,
     /// Opaque cursor from a previous page; valid only with the same filters.
     pub cursor: Option<String>,
     /// Page size, 1..=200 (default 50).
@@ -75,6 +79,8 @@ pub struct DeviceItem {
     pub status: String,
     /// Last change (RFC 3339).
     pub updated_at: String,
+    /// Commit-safe change sequence; increases with every change to the device.
+    pub change_seq: i64,
     /// Newest non-superseded agent, if any.
     pub agent: Option<AgentBody>,
 }
@@ -82,7 +88,8 @@ pub struct DeviceItem {
 /// A page of devices.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DevicePage {
-    /// Devices ordered by `(updated_at, id)`.
+    /// Devices ordered by `(change_seq, id)`. Rows written by a transaction
+    /// that is still open (or older than one) appear only after it finishes.
     pub items: Vec<DeviceItem>,
     /// Cursor of the next page; null on the last page.
     pub next_cursor: Option<String>,
@@ -137,6 +144,7 @@ fn item(r: DeviceRow) -> DeviceItem {
         os_version: r.os_version,
         status: r.status,
         updated_at: r.updated_at.to_rfc3339(),
+        change_seq: r.change_seq,
         agent: r.agent.map(agent_body),
     }
 }
@@ -149,6 +157,7 @@ fn filter_tag(f: &DeviceFilter) -> [u8; 32] {
         f.site_id.map(|v| v.to_string()),
         f.status.clone(),
         f.updated_since.map(|t| t.timestamp_micros().to_string()),
+        f.since_seq.map(|v| v.to_string()),
     ] {
         match part {
             Some(p) => {
@@ -162,7 +171,7 @@ fn filter_tag(f: &DeviceFilter) -> [u8; 32] {
     h.finalize().into()
 }
 
-/// List devices visible to the caller, oldest change first.
+/// List devices visible to the caller, oldest change first (by `change_seq`).
 #[utoipa::path(
     get,
     path = "/api/v1/devices",
@@ -206,12 +215,13 @@ pub async fn list_devices(
         site_id: q.site_id,
         status: q.status,
         updated_since,
+        since_seq: q.since_seq,
         after: None,
         limit: limit + 1,
     };
     let tag = filter_tag(&f);
     if let Some(c) = q.cursor.as_deref() {
-        f.after = Some(cursor::decode(c, &tag)?);
+        f.after = Some(cursor::decode_seq(c, &tag)?);
     }
 
     let mut tx = begin_scoped(&state.pool, &caller.scope, &caller.claims.actor()).await?;
@@ -221,7 +231,7 @@ pub async fn list_devices(
     let more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
     let next_cursor = match rows.last() {
-        Some(last) if more => Some(cursor::encode(last.updated_at, last.id, &tag)),
+        Some(last) if more => Some(cursor::encode_seq(last.change_seq, last.id, &tag)),
         _ => None,
     };
     Ok(Json(DevicePage {
