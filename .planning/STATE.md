@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 12 of 14 (executing)
-- **Status**: Phase 12 executing — Plan 12-02 failed
+- **Phase**: 12 of 14 (partial — 1 plan(s) failed)
+- **Status**: Phase 12 partial — 12-02 failed, stopped after wave 2, review needed
 - **Last Activity**: Plan 12-02 execution (2026-12-17)
 
 ## Progress
