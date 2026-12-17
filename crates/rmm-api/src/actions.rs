@@ -36,7 +36,8 @@ use sqlx::types::chrono::{DateTime, Utc};
 use sqlx::types::{JsonValue, Uuid};
 use utoipa::ToSchema;
 
-use crate::auth::{Admin, RequireRole};
+use crate::auth::{Admin, CallerKind, ROLE_ADMIN, ROLE_TECHNICIAN, RequireRole};
+use crate::caller::Caller;
 use crate::state::AppState;
 use crate::{ApiError, ErrorBody};
 
@@ -320,12 +321,39 @@ fn command_key(state: &AppState) -> Result<&SigningKey, ApiError> {
     }
 }
 
+/// Who asked for a command, recorded in the audit detail.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ActorInfo<'a> {
+    /// Technician object id.
+    pub oid: &'a str,
+    /// Technician display name.
+    pub name: &'a str,
+    /// PSA application id when the token was minted on behalf of the user.
+    pub via: Option<&'a str>,
+}
+
 /// Validate, sign, record and publish a command that invokes a definition on
 /// an agent. Without a NATS client the publish step is skipped.
 pub async fn issue_command(
     state: &AppState,
     scope: &Scope,
     actor: &str,
+    agent_id: Uuid,
+    req: &IssueRequest,
+) -> Result<Issued, ApiError> {
+    let info = ActorInfo {
+        oid: actor,
+        ..Default::default()
+    };
+    issue_command_as(state, scope, actor, info, agent_id, req).await
+}
+
+/// [`issue_command`] with the technician identity written to the audit row.
+pub async fn issue_command_as(
+    state: &AppState,
+    scope: &Scope,
+    actor: &str,
+    info: ActorInfo<'_>,
     agent_id: Uuid,
     req: &IssueRequest,
 ) -> Result<Issued, ApiError> {
@@ -431,6 +459,9 @@ pub async fn issue_command(
             "definition": def.id,
             "version": def.version,
             "definition_content_id": hex(&content_id),
+            "tech_oid": info.oid,
+            "tech_name": info.name,
+            "via": info.via,
         }),
     )
     .await?;
@@ -467,8 +498,8 @@ pub async fn issue_command(
     responses(
         (status = 202, description = "Command signed, recorded and published", body = IssueResponse),
         (status = 401, description = "Not authenticated", body = ErrorBody),
-        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
-        (status = 404, description = "Unknown agent", body = ErrorBody),
+        (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
+        (status = 404, description = "Unknown agent or outside the caller's client scope", body = ErrorBody),
         (status = 409, description = "Agent is not active", body = ErrorBody),
         (status = 422, description = "Unknown definition or invalid parameters", body = ErrorBody),
         (status = 503, description = "Command key missing or command not published", body = ErrorBody)
@@ -476,18 +507,23 @@ pub async fn issue_command(
 )]
 pub async fn issue_action(
     State(state): State<AppState>,
-    RequireRole(claims, _): RequireRole<Admin>,
+    caller: Caller,
     Path(agent_id): Path<Uuid>,
     Json(req): Json<IssueRequest>,
 ) -> Result<(StatusCode, Json<IssueResponse>), ApiError> {
-    let issued = issue_command(
-        &state,
-        &Scope::Service("admin-actions"),
-        &claims.actor(),
-        agent_id,
-        &req,
-    )
-    .await?;
+    let claims = &caller.claims;
+    if caller.kind != CallerKind::User
+        || !(claims.has_role(ROLE_ADMIN) || claims.has_role(ROLE_TECHNICIAN))
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let info = ActorInfo {
+        oid: claims.identity(),
+        name: &claims.name,
+        via: caller.via.as_deref(),
+    };
+    let issued =
+        issue_command_as(&state, &caller.scope, &claims.actor(), info, agent_id, &req).await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(IssueResponse {

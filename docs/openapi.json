@@ -536,7 +536,7 @@
             }
           },
           "403": {
-            "description": "Missing RMM.Admin",
+            "description": "Integration identity or missing RMM.Admin/RMM.Technician",
             "content": {
               "application/json": {
                 "schema": {
@@ -546,7 +546,7 @@
             }
           },
           "404": {
-            "description": "Unknown agent",
+            "description": "Unknown agent or outside the caller's client scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -761,6 +761,77 @@
       }
     },
     "/api/v1/catalog": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "List catalog definitions, ordered by id then newest version first.",
+        "operationId": "list_catalog",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "description": "Only definitions with exactly this action id (1..=128 of `[a-z0-9._-]`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog definitions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogItem"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid id filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting catalog access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
       "put": {
         "tags": [
           "actions"
@@ -2827,6 +2898,64 @@
           "new": {
             "type": "boolean",
             "description": "False when the same definition was already stored."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Definition version.",
+            "minimum": 0
+          }
+        }
+      },
+      "CatalogItem": {
+        "type": "object",
+        "description": "One catalog definition as listed.",
+        "required": [
+          "content_id",
+          "id",
+          "version",
+          "title",
+          "capability",
+          "reversible",
+          "min_agent_version",
+          "params",
+          "uploaded_at"
+        ],
+        "properties": {
+          "capability": {
+            "type": "string",
+            "description": "Capability group."
+          },
+          "content_id": {
+            "type": "string",
+            "description": "Hex SHA-256 of the definition payload."
+          },
+          "id": {
+            "type": "string",
+            "description": "Dotted action name."
+          },
+          "min_agent_version": {
+            "type": "string",
+            "description": "Oldest agent version able to run it."
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Declared parameters."
+          },
+          "reversible": {
+            "type": "boolean",
+            "description": "Whether rollback fully undoes the action."
+          },
+          "title": {
+            "type": "string",
+            "description": "Human-readable title."
+          },
+          "uploaded_at": {
+            "type": "string",
+            "description": "Upload time (RFC 3339)."
           },
           "version": {
             "type": "integer",
