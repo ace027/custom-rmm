@@ -12,12 +12,13 @@ pub const BUCKETS_SECS: [i64; 6] = [60, 300, 900, 3600, 21600, 86400];
 /// Hard cap on points returned by one query.
 pub const MAX_POINTS: i64 = 2000;
 
-/// The smallest bucket with `ceil(window / bucket) <= MAX_POINTS`, or `None`
-/// if even the largest bucket is too small.
+/// The smallest bucket where `ceil(window / bucket) + 1 <= MAX_POINTS`, or `None`
+/// if even the largest bucket is too small. The `+ 1` covers a window that does
+/// not start on a bucket boundary and so touches one extra aligned bucket.
 pub fn pick_bucket(window_secs: i64) -> Option<i64> {
     BUCKETS_SECS
         .into_iter()
-        .find(|b| (window_secs.max(0) + b - 1) / b <= MAX_POINTS)
+        .find(|b| (window_secs.max(0) + b - 1) / b < MAX_POINTS)
 }
 
 /// One aggregated bucket.
@@ -85,11 +86,11 @@ mod tests {
     fn picks_smallest_fitting_bucket() {
         assert_eq!(pick_bucket(0), Some(60));
         assert_eq!(pick_bucket(3600), Some(60));
-        assert_eq!(pick_bucket(2000 * 60), Some(60));
-        assert_eq!(pick_bucket(2000 * 60 + 1), Some(300));
+        assert_eq!(pick_bucket(1999 * 60), Some(60));
+        assert_eq!(pick_bucket(1999 * 60 + 1), Some(300));
         assert_eq!(pick_bucket(2 * 86_400), Some(300));
         assert_eq!(pick_bucket(30 * 86_400), Some(3600));
-        assert_eq!(pick_bucket(2000 * 86_400), Some(86_400));
-        assert_eq!(pick_bucket(2000 * 86_400 + 1), None);
+        assert_eq!(pick_bucket(1999 * 86_400), Some(86_400));
+        assert_eq!(pick_bucket(1999 * 86_400 + 1), None);
     }
 }

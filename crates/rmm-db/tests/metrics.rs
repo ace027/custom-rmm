@@ -172,3 +172,23 @@ async fn sets_statement_timeout(pool: PgPool) {
         .unwrap();
     assert_eq!(t, "2s");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn exceeding_the_timeout_is_sqlstate_57014(pool: PgPool) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL statement_timeout = '50ms'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let e = rmm_db::DbError::from(
+        sqlx::query("select pg_sleep(1)")
+            .execute(&mut *tx)
+            .await
+            .unwrap_err(),
+    );
+    // The shape the API's `is_timeout` matches.
+    assert!(
+        matches!(&e, rmm_db::DbError::Sqlx(sqlx::Error::Database(d)) if d.code().as_deref() == Some("57014")),
+        "{e:?}"
+    );
+}
