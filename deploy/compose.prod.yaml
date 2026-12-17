@@ -98,6 +98,7 @@ services:
       RMM_RECORDING_KEY_FILE: /run/rmm-recording.key
       RMM_RECORDING_OLD_KEY_FILES: ${RMM_RECORDING_OLD_KEY_FILES:-}
       RMM_RECORDING_MAX_BYTES: ${RMM_RECORDING_MAX_BYTES:-67108864}
+      RMM_BULK_DEVICE_CAP: ${RMM_BULK_DEVICE_CAP:-50}
       RMM_ARTIFACT_DIR: /var/lib/rmm/artifacts
       RMM_WEBHOOK_KEY_FILE: /run/rmm-webhook.key
     volumes:
