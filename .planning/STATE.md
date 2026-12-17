@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 7 of 14 (executing)
-- **Status**: Phase 7 executing — Plan 07-02 complete
+- **Phase**: 7 of 14 (executed, pending review)
+- **Status**: Phase 7 complete — all plans executed successfully
 - **Last Activity**: Plan 07-02 execution (2026-12-17)
 
 ## Progress
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:build` to execute Phase 7: Catalog read and on-behalf-of actions
+Run `/triad:review` to verify Phase 7: Catalog read and on-behalf-of actions
 
 ## Phase 1 Results
 (build started 2026-12-17)
