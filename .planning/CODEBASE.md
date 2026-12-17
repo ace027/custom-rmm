@@ -1,38 +1,39 @@
 # Codebase Map
 
-**Analyzed:** 2026-11-09
-**Generated At:** 2026-11-09T23:04:27Z
+**Analyzed:** 2026-12-17
+**Generated At:** 2026-12-17T07:14:32Z
 **Map Schema Version:** 2.0
-**Analyzed Commit:** 7ba7318
-**Source File Count:** 130
-**Source Fingerprint:** 6c6645cb41dd062f
+**Analyzed Commit:** 27df7ac
+**Source File Count:** 138
+**Source Fingerprint:** 23d3fcbd962b6caf
 **Scope:** project-root
 **Root:** /home/user/custom-rmm
-**Confidence:** HIGH. Layering, CI jobs, compose services and the crate list come straight from `README.md`, `docs/ci.md`, `scripts/check-layering.sh`, `deploy/compose.yaml` and `.planning/PROJECT.md`; file paths were checked against the tree; behavior summaries come from the reviewed phase plans; untested files and line counts are computed by the map build.
+**Confidence:** MEDIUM. Refreshed after milestone 1 (phases 10-13 and the Windows dev-test fixes) with targeted reads and greps; some doc contents and check-config wiring were not re-read line by line.
 
 ```yaml
 map_schema_version: "2.0"
-generated_at: "2026-11-09T23:04:27Z"
-analyzed_commit: "7ba7318"
-source_file_count: 130
-source_fingerprint: "6c6645cb41dd062f"
+generated_at: "2026-12-17T07:14:32Z"
+analyzed_commit: "27df7ac"
+source_file_count: 138
+source_fingerprint: "23d3fcbd962b6caf"
 source_fingerprint_kind: content
 scope: project-root
 ```
 
 ## Architecture Overview
-- Workspace of 12 crates under `crates/` (see `README.md`). Shared layer `rmm-proto` → `rmm-trust` → `rmm-recipe` is used by both agent and server.
-- Endpoint side: `rmm-platform` (Platform trait, the only crate allowing unsafe) → `rmm-agent-core` → `rmm-agent`. `rmm-watchdog` is sync std with no network, and `rmm-session` is the tray helper.
-- Server side: `rmm-db`, `rmm-api`, `rmm-server` (subcommands api, ingest, authd, migrate, results). `rmm-server` must not depend on platform or agent-core.
-- Agent flow: outbound-only NATS over WSS 443. The agent authenticates through the authd auth callout (nonce signed by the device key, DB status check, 1-hour scoped JWT), then telemetry goes to ingest and results go to the DB.
-- Command flow: API invokes a pre-signed definition, which is queued on JetStream per-agent durable consumers. The agent verifies the signature chain and then runs the executor. The server never creates signed definitions and holds no signing key.
-- Trust chain: offline root key (rmm-sign, age or YubiKey OpenPGP) signs TrustManifest and catalog docs. The agent verifies via rmm-trust and fails closed on stale trust. Shell is co-signed by a technician WebAuthn assertion.
-- Source: `.planning/PROJECT.md`, `docs/dev-environment.md`.
+- Workspace of 12 crates under `crates/` plus `xtask/`. Shared layer `rmm-proto` → `rmm-trust` → `rmm-recipe` is used by both agent and server.
+- Endpoint side: `rmm-platform` (Platform trait, the only crate allowing unsafe) → `rmm-agent-core` → `rmm-agent`. `rmm-watchdog` is sync std with no network (A/B apply, manifest and revocation floors). `rmm-session` is the tray helper.
+- Server side: `rmm-db`, `rmm-api`, and `rmm-server` with subcommands `api`, `ingest`, `authd`, `results`, `migrate` (`crates/rmm-server/src/profile.rs`). `rmm-server` must not depend on platform or agent-core.
+- Production profile: `RMM_PROFILE` defaults to `production` and refuses dev shortcuts; `profile.rs` lists unsafe settings per role and `check-config` reports them. Prod stack: `deploy/compose.prod.yaml` + `deploy/.env.production.example`, gated by `scripts/check-prod-profile.sh`.
+- Agent flow: outbound-only NATS over WSS 443; authd auth callout (device-key-signed nonce, DB status check, 1-hour scoped JWT); telemetry → ingest; results → DB via the `results` role.
+- Command flow: API invokes a pre-signed definition, queued on per-agent JetStream durable consumers; the agent verifies the signature chain before the executor runs. The server never creates signed definitions and holds no signing key.
+- Trust chain: offline root key (`rmm-sign`, age file or YubiKey OpenPGP) signs TrustManifest and catalog docs; agents verify via `rmm-trust` and fail closed on stale trust; shell is co-signed by a technician WebAuthn assertion.
+- Windows binaries link the C runtime statically (`.cargo/config.toml`), enforced in CI by `scripts/check-windows-crt.sh`.
 
 ## Language Distribution
 | Extension | File Count | % of Codebase |
 |-----------|------------|---------------|
-| .rs | 129 | 99% |
+| .rs | 137 | 99% |
 
 ## Detected Stack
 | Layer | Technology | Evidence |
@@ -45,7 +46,7 @@ scope: project-root
 - **File naming**: lowercase
 - **Module structure**: Monorepo
 - **Config location**: none detected
-- **Test approach**: separate test directories (75 test files)
+- **Test approach**: separate test directories (86 test files)
 - **Import style**: package / absolute
 - **Linting/formatting**: none detected
 
@@ -56,45 +57,52 @@ _None detected_
 | Feature | Entry | Key files |
 | --- | --- | --- |
 | Signed envelopes, trust verify | rmm-trust lib | `crates/rmm-trust/src/envelope.rs`, `verify.rs`, `store.rs` |
-| Enrollment (scoped token, PoP) | rmm-api `/v1/enroll` | `crates/rmm-api/src/enroll.rs`, `crates/rmm-agent-core/src/enroll.rs` |
+| Enrollment (scoped token, PoP) | `/v1/enroll` | `crates/rmm-api/src/enroll.rs`, `crates/rmm-agent-core/src/enroll.rs` |
 | NATS auth callout | `rmm-server authd` | `crates/rmm-server/src/authd.rs`, `natsjwt.rs` |
 | Telemetry ingest | `rmm-server ingest` | `crates/rmm-server/src/ingest.rs` |
 | Results consumer | `rmm-server results` | `crates/rmm-server/src/results.rs` |
+| Production profile gate, config check | `RMM_PROFILE`, `check-config` | `crates/rmm-server/src/profile.rs`, `deploy/compose.prod.yaml`, `scripts/check-prod-profile.sh` |
 | Signed command intake and executor | agent-core | `crates/rmm-agent-core/src/commands.rs`, `executor.rs`, `blocks.rs` |
 | Catalog actions (print spooler) | catalog/actions API | `crates/rmm-api/src/actions.rs`, `crates/rmm-recipe`, `catalog/printing.spooler-restart.json` |
-| Remote shell (co-signed) | shell grant API and agent | `crates/rmm-api/src/shell.rs`, `crates/rmm-agent-core/src/shell_verify.rs`, `crates/rmm-agent-core/src/shell.rs`, `crates/rmm-platform/src/pty.rs` |
-| WebAuthn registration and attestation | technicians API | `crates/rmm-api/src/technicians.rs`, `attestation.rs`, `crates/rmm-trust/src/webauthn.rs` |
+| Remote shell (co-signed) | shell grant API, agent | `crates/rmm-api/src/shell.rs`, `crates/rmm-agent-core/src/shell_verify.rs`, `shell.rs`, `crates/rmm-platform/src/pty.rs` |
+| Shell recordings (encrypted, input-free, size-limited) | API | `crates/rmm-api/src/recording.rs` |
+| Agent version + device events, admin agent/rollout API | API, DB | `crates/rmm-api/src/fleet.rs`, `crates/rmm-db/src/fleet.rs` |
+| WebAuthn registration, attestation | technicians API | `crates/rmm-api/src/technicians.rs`, `attestation.rs`, `crates/rmm-trust/src/webauthn.rs` |
 | Admin trust upload | admin API | `crates/rmm-api/src/admin.rs` |
-| Artifacts and distribution | API and NATS responders | `crates/rmm-api/src/artifacts.rs`, `distribution.rs` |
-| Recordings | API | `crates/rmm-api/src/recording.rs` |
+| Artifacts and distribution | API, NATS responders | `crates/rmm-api/src/artifacts.rs`, `distribution.rs` |
 | WebSocket relay | API | `crates/rmm-api/src/relay.rs` |
-| A/B watchdog and updater | watchdog bin; agent update client | `crates/rmm-watchdog/src/apply.rs`, `supervisor.rs`, `state.rs`; `crates/rmm-agent-core/src/update.rs`, `refresh.rs` |
+| A/B watchdog, floors, updater | watchdog bin, agent update client | `crates/rmm-watchdog/src/apply.rs`, `supervisor.rs`, `state.rs`; `crates/rmm-agent-core/src/update.rs`, `refresh.rs` |
 | Platform (DPAPI, SCM, PTY, quarantine, indicator) | rmm-platform | `crates/rmm-platform/src/windows.rs`, `keystore.rs`, `services.rs`, `pty.rs`, `quarantine.rs`, `indicator.rs` |
-| Offline signing CLI | rmm-sign bin | `crates/rmm-sign/src/cli.rs`, `drafts.rs`, `file_backend.rs`, `card_backend.rs` |
+| Offline signing CLI | rmm-sign | `crates/rmm-sign/src/cli.rs`, `drafts.rs`, `file_backend.rs`, `card_backend.rs` |
 | MSI packaging | `cargo run -p xtask -- msi` | `installer/wix/Package.wxs`, `xtask/src/msi.rs`, `scripts/msi-check.ps1` |
-| DB schema and migrations | rmm-db | `crates/rmm-db/src/lib.rs`, `crates/rmm-db/migrations/` 0001-0007 |
+| DB schema and migrations | rmm-db | `crates/rmm-db/src/lib.rs`, `crates/rmm-db/migrations/` 0001-0008 |
 
 ## Module Ownership
 | Module | Responsibility | Suggested agent |
 | --- | --- | --- |
 | rmm-trust, rmm-sign | Signature verify, trust manifests, signing ceremony | engineering-security-engineer |
-| rmm-server authd.rs/natsjwt.rs, rmm-api shell.rs/attestation.rs/technicians.rs, agent-core shell_verify.rs | Auth callout, shell grants, hardware attestation, co-sign checks | engineering-security-engineer |
+| rmm-server authd.rs/natsjwt.rs; rmm-api auth.rs, shell.rs, attestation.rs, technicians.rs; agent-core shell_verify.rs | Auth callout, token/role checks, shell grants, hardware attestation, co-sign | engineering-security-engineer |
+| rmm-api recording.rs | Encrypted recordings, size limit, key handling | engineering-security-engineer |
+| rmm-watchdog apply.rs, state.rs | Manifest and revocation floors, release verification | engineering-security-engineer |
 | rmm-server ingest.rs, results.rs | Telemetry and result persistence | engineering-backend-architect |
-| rmm-db, migrations | Schema, RLS, Scoped transactions | engineering-backend-architect |
-| rmm-api (routes), OpenAPI | HTTP handlers, utoipa docs | engineering-senior-developer |
+| rmm-db (migrations, repo.rs, shell.rs, scope.rs, fleet.rs) | Schema, RLS, scoped transactions, audited dynamic SQL | engineering-backend-architect |
+| rmm-api routes, OpenAPI | HTTP handlers, utoipa docs | engineering-backend-architect |
 | rmm-agent-core, rmm-recipe | Command executor, store, transport, shell sessions, updates | engineering-senior-developer |
-| rmm-platform, rmm-watchdog, rmm-session | OS-specific code, updater, services, indicator | engineering-senior-developer |
-| scripts/, deploy/, .github/workflows, installer/, xtask | Compose, CI, e2e, MSI | engineering-infrastructure-devops |
-| Tests (tests/ dirs), e2e scripts | Verification | testing-qa-verification-specialist |
-| docs/, README | Operator and dev docs | product-technical-writer |
+| rmm-platform, rmm-watchdog (non-security), rmm-session | OS-specific code, services, indicator | engineering-senior-developer |
+| scripts/, deploy/, .github/workflows, installer/, xtask, .cargo | Compose (dev, prod), CI, e2e, MSI, Windows CRT check | engineering-infrastructure-devops |
+| crate tests/, e2e scripts | Verification | testing-qa-verification-specialist |
+| API contract and simulators | OpenAPI checks, PSA simulator | testing-api-tester |
+| docs/, README | Operator and dev docs, runbooks | product-technical-writer |
 
 ## Risk Areas
-- Untested (MEDIUM): `xtask/src/action_fixtures.rs`, `xtask/src/fake_authn.rs`, `crates/rmm-watchdog/src/service_windows.rs`, `crates/rmm-sign/src/drafts.rs`, `crates/rmm-sign/src/file_backend.rs`.
-- Largest files: `crates/rmm-server/src/authd.rs` (1113 lines), `crates/rmm-server/src/ingest.rs` (936), `crates/rmm-agent-core/src/commands.rs` (925), `crates/rmm-platform/src/quarantine.rs` (862), `crates/rmm-agent-core/src/shell.rs` (793).
-- Security-critical: trust verification in `crates/rmm-trust/src/verify.rs` and `store.rs`, the auth callout in `crates/rmm-server/src/authd.rs` and `natsjwt.rs`, shell co-sign checks in `crates/rmm-agent-core/src/shell_verify.rs`, hardware attestation in `crates/rmm-api/src/attestation.rs`, and release verification in `crates/rmm-watchdog/src/apply.rs`.
-- Windows-only paths (`crates/rmm-platform/src/windows.rs`, `crates/rmm-watchdog/src/service_windows.rs`, `installer/wix/Package.wxs`) are exercised only by the `test-windows` and `msi` CI jobs, not locally on Linux.
-- The secret-exposure warning on `crates/rmm-api/tests/enroll.rs` is a test-only enrollment token seeded into a throwaway sqlx test database, not a real credential.
-- Known gaps: agent version not stored server-side; recordings are plain 0600 files with no quota; manual MSI matrix and real YubiKey registration pending.
+- Untested (MEDIUM): `xtask/src/action_fixtures.rs`, `xtask/src/fake_authn.rs`, `crates/rmm-watchdog/src/service_windows.rs`.
+- Largest files: `crates/rmm-server/src/authd.rs` (~1100 lines), `crates/rmm-server/src/ingest.rs`, `crates/rmm-agent-core/src/commands.rs`, `crates/rmm-platform/src/quarantine.rs`, `crates/rmm-agent-core/src/shell.rs`.
+- Security-critical: `crates/rmm-trust/src/verify.rs`, `store.rs`; `crates/rmm-server/src/authd.rs`, `natsjwt.rs`; `crates/rmm-agent-core/src/shell_verify.rs`; `crates/rmm-api/src/attestation.rs`; `crates/rmm-watchdog/src/apply.rs`; `crates/rmm-api/src/recording.rs`.
+- Auth gap (milestone 2 phases 1-2): `crates/rmm-api/src/auth.rs` enforces only `RMM.Admin`; `RMM.Technician` is never checked and shell grant/open accept any valid token; claims carry no `idtyp`/`scp`/`tid`/`azp`, so app and user tokens are indistinguishable. Tenant isolation relies on RLS via `begin_scoped` in `crates/rmm-db/src/scope.rs`.
+- Dynamic SQL: sqlx 0.9 requires `sqlx::AssertSqlSafe(...)` with an audit comment (sites in `crates/rmm-db/src/repo.rs`, `shell.rs`, `scope.rs`).
+- Windows-only paths (`crates/rmm-platform/src/windows.rs`, `crates/rmm-watchdog/src/service_windows.rs`, `installer/wix/Package.wxs`) run only in the `test-windows` and `msi` CI jobs.
+- The secret-exposure warning on `crates/rmm-api/tests/enroll.rs` is a test-only enrollment token in a throwaway sqlx test database, not a real credential.
+- Known gaps: manual MSI matrix and real YubiKey registration pending.
 
 ## Technical Debt Signals
 **TODO/FIXME/HACK/XXX density**: 0 per source file — LOW
@@ -105,7 +113,7 @@ _None detected_
 | File | Lines | Level |
 |------|-------|-------|
 | `crates/rmm-server/src/authd.rs` | 1113 | HIGH |
-| `crates/rmm-server/src/ingest.rs` | 936 | HIGH |
+| `crates/rmm-server/src/ingest.rs` | 954 | HIGH |
 | `crates/rmm-agent-core/src/commands.rs` | 925 | HIGH |
 | `crates/rmm-platform/src/quarantine.rs` | 862 | HIGH |
 | `crates/rmm-agent-core/src/shell.rs` | 793 | HIGH |
@@ -120,17 +128,19 @@ _None detected_
 Direct dependencies: see manifest. Package manager not available or no lockfile found. Dependency currency check skipped. (Network checks are off: run `npm outdated` or the ecosystem equivalent to check currency.)
 
 ## Agent Guidance
-- Layering: run `scripts/check-layering.sh` and `scripts/test-layering.sh`. Agent crates must not enable the rmm-trust `sign` feature. Use `scripts/check-agent-no-sign.sh` to confirm at binary level. Watchdog must not depend on tokio, reqwest, async-nats or hyper.
+- Layering: `scripts/check-layering.sh` (self-test `scripts/test-layering.sh`). Agent crates must not enable the rmm-trust `sign` feature (`scripts/check-agent-no-sign.sh` checks the binary). The watchdog must not depend on tokio, reqwest, async-nats or hyper.
+- Keep the static CRT for Windows (`.cargo/config.toml`); run `scripts/check-windows-crt.sh` after build-config changes.
 - Conventions: `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo deny check`.
-- After route changes: `cargo run -q -p xtask -- openapi` to regenerate `docs/openapi.json`; CI regenerates it and fails on any diff.
-- After query changes: `cargo sqlx prepare --workspace` with the stack up, then commit `.sqlx/`.
-- Fixtures: regenerate via `cargo run -p xtask -- action-fixtures` (signed fixtures are never hand-edited; `.gitattributes` keeps them byte-exact on Windows).
-- Tests live in each crate's `tests/` directory. DB tests use `#[sqlx::test]` and need `DATABASE_URL`.
-- e2e scripts run the agent as root via sudo: anything the test user touches (sockets, kills) must account for that.
-- Do not edit applied migrations 0001-0007; add new ones. Do not add AI to endpoints, do not let the server create signed definitions, do not add obfuscation or -EncodedCommand, and do not add n8n. Keep the web UI out of this repo.
+- Dynamic SQL: wrap in `sqlx::AssertSqlSafe(...)` with an audit comment; never interpolate values, bind them.
+- After route changes: `cargo run -q -p xtask -- openapi` to regenerate `docs/openapi.json` (CI fails on drift).
+- After query changes: `cargo sqlx prepare --workspace` with the stack up; commit `.sqlx/`.
+- Signed fixtures: regenerate with `cargo run -p xtask -- action-fixtures`; never hand-edit.
+- Tests live in each crate's `tests/`; DB tests use `#[sqlx::test]` and need `DATABASE_URL`. e2e scripts run the agent as root via sudo.
+- Milestone 2 (PSA-ready API): before touching auth, read `crates/rmm-api/src/auth.rs` and `crates/rmm-db/src/scope.rs`; scope every new read through `begin_scoped`, never the service bypass for request handlers.
+- Never edit applied migrations 0001-0008; add new ones. No AI on endpoints, no server-created signed definitions, no obfuscation or -EncodedCommand, no n8n, no web UI in this repo.
 
 ## Dependency Graph
-**Files analyzed**: 130 | **Internal edges**: 0 | **External deps**: 368
+**Files analyzed**: 138 | **Internal edges**: 0 | **External deps**: 379
 
 ### Fan-out (most imports)
 _None detected_
@@ -149,7 +159,7 @@ _None detected_
 ### Critical Untested Files
 | File | Lines | Fan-in | Risk Score | Risk Level |
 |------|-------|--------|------------|------------|
-| `xtask/src/action_fixtures.rs` | 738 | 0 | 7.4 | MEDIUM |
+| `xtask/src/action_fixtures.rs` | 792 | 0 | 7.9 | MEDIUM |
 | `xtask/src/fake_authn.rs` | 492 | 0 | 4.9 | MEDIUM |
 | `crates/rmm-watchdog/src/service_windows.rs` | 234 | 0 | 2.3 | MEDIUM |
 | `crates/rmm-sign/src/drafts.rs` | 167 | 0 | 1.7 | MEDIUM |
@@ -159,13 +169,14 @@ _None detected_
 No web framework detected or no HTTP route definitions found.
 
 ## Config & Environment
-**Config files**: 2 detected | **Env variables**: 0 referenced | **Sensitive vars**: 0
+**Config files**: 3 detected | **Env variables**: 0 referenced | **Sensitive vars**: 0
 
 ### Config Files
 | File |
 |------|
 | `.github/workflows/ci.yml` |
 | `deploy/.env.example` |
+| `deploy/.env.production.example` |
 
 ### Environment Variables
 _None detected_
@@ -174,22 +185,27 @@ _None detected_
 - MEDIUM: crates/rmm-api/tests/enroll.rs has a long literal assigned to a key/secret/token name (value not shown)
 
 ## Setup / Runbook
-- Dev stack: `scripts/dev-up.sh` (creates `deploy/.env` from the example, generates certs, builds `rmm-server:dev`). Or `docker compose -f deploy/compose.yaml up -d`. Reset with `docker compose -f deploy/compose.yaml down -v`.
-- Smoke: `scripts/smoke-dev.sh` (port via `RMM_HTTPS_PORT`, default 8443 in CI).
-- Dev trust: `scripts/dev-trust.sh` bootstraps a throwaway trust chain with `rmm-sign` (file backend) under the gitignored `deploy/dev/trust`.
-- Tests: `DATABASE_URL=postgres://rmm:<RMM_PG_PASSWORD from deploy/.env.example>@127.0.0.1:5432/rmm cargo test --workspace --locked` with the stack up (the same command is `adapter.test_command` in `settings.json`). Read the password at runtime; do not print it.
-- E2E: `scripts/e2e-{enroll,telemetry,offline,actions,shell,update}.sh` against the running stack.
-- Windows cross: `cargo xwin build --target x86_64-pc-windows-msvc -p rmm-agent --locked`.
-- MSI: `cargo run -p xtask -- msi` (Windows, WiX 5). On Windows: `scripts/msi-check.ps1 -Msi <path>`.
-- Local CI: `scripts/ci-local.sh [lint|windows-cross|test-linux]`. Needs cargo-deny, cargo-xwin, sqlx-cli and Docker. Linux needs `libpcsclite-dev`.
+- Prerequisites: `docs/dev-environment.md` (Ubuntu 24.04 install steps, including docker-buildx).
+- Dev stack: `scripts/dev-up.sh` runs a preflight (docker, compose, buildx, cargo, openssl, curl, pkg-config/libpcsclite), creates `deploy/.env` from the example, generates certs and dev trust, builds `rmm-server:dev`, starts the stack and prints a ready summary (URL, CA, token command, sample curl).
+- Teardown: `scripts/dev-down.sh`; `scripts/dev-down.sh --wipe` also removes volumes, `deploy/.env` and `deploy/dev`.
+- Smoke: `scripts/smoke-dev.sh`.
+- Dev trust: `scripts/dev-trust.sh` (throwaway chain under gitignored `deploy/dev/trust`).
+- Windows agent against the dev stack: `docs/runbooks/dev-windows-agent.md`.
+- Production: `deploy/compose.prod.yaml` with `deploy/.env.production.example`; run `scripts/check-prod-profile.sh` and `rmm-server check-config` first (`docs/runbooks/deployment.md`).
+- Tests: `DATABASE_URL=postgres://rmm:<RMM_PG_PASSWORD from deploy/.env>@127.0.0.1:5432/rmm cargo test --workspace --locked` with the stack up (same as `adapter.test_command` in `settings.json`); read the password at runtime, never print it.
+- E2E: `scripts/e2e-{enroll,telemetry,offline,actions,shell,update}.sh`.
+- Windows cross-build: `cargo xwin build --target x86_64-pc-windows-msvc -p rmm-agent --locked`. MSI: `cargo run -p xtask -- msi` on Windows with WiX 5, then `scripts/msi-check.ps1`.
+- Local CI: `scripts/ci-local.sh [lint|windows-cross|test-linux]`.
 
 ## Pattern Library
-- Signed envelope verify-then-decode: `crates/rmm-trust/src/envelope.rs` and `verify.rs`.
-- Scoped RLS transaction: `crates/rmm-db/src/lib.rs` (`Scope::Service("authd")` in authd).
-- Platform trait plus fake for tests: `crates/rmm-platform/src/lib.rs` and `fake.rs` (debug-only `RMM_AGENT_TEST_PLATFORM` in e2e).
-- Strict canonical CBOR decode (re-encode and byte-compare): `crates/rmm-proto/src/canonical.rs`.
-- Feature-gated signing: `crates/rmm-trust/src/lib.rs` (`#[cfg(feature = "sign")]`).
-- Verification-command e2e scripts with PASS/FAIL lines: `scripts/check-layering.sh`, `scripts/e2e-*.sh`.
+- Verify-then-decode signed envelopes: `crates/rmm-trust/src/envelope.rs`, `verify.rs`.
+- Scoped RLS transaction: `crates/rmm-db/src/scope.rs` (`begin_scoped`, `rmm.client_ids`; `Scope::Service(...)` only for background roles).
+- Audited dynamic SQL with `sqlx::AssertSqlSafe`: `crates/rmm-db/src/repo.rs`.
+- Role-gated handlers via `RequireRole<Admin>` extractor: `crates/rmm-api/src/auth.rs`.
+- Production profile gate with per-role unsafe-setting list: `crates/rmm-server/src/profile.rs`.
+- Platform trait plus fake for tests: `crates/rmm-platform/src/lib.rs`, `fake.rs`.
+- Strict canonical CBOR decode (re-encode and compare): `crates/rmm-proto/src/canonical.rs`.
+- e2e scripts with PASS/FAIL lines against the dev stack: `scripts/e2e-*.sh`.
 
 ## Monorepo Structure
 | Package | Path |
