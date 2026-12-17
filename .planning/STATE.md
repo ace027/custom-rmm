@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 6 of 14 (executed, pending review)
-- **Status**: Phase 6 review escalated — 1 unresolved finding(s) (0 blocker/critical) after 2 cycles
+- **Phase**: 6 of 14 (complete)
+- **Status**: Phase 6 complete — review passed (1 cycle(s))
 - **Last Activity**: Phase 6 review (2026-12-17)
 
 ## Progress
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Fix the unresolved findings in 06-REVIEW.md, accept the phase as is, or re-plan; then run `/triad:review --phase 6`
+Run `/triad:plan 7` to plan Phase 7: Catalog read and on-behalf-of actions
 
 ## Phase 1 Results
 (build started 2026-12-17)

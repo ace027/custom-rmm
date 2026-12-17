@@ -86,6 +86,7 @@ Managed by the memory manager. Learnings recorded with /triad:learn are kept bel
 | D-078 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | manual-edit | Phase 3, post-build manual edit to crates/rmm-db/tests/psa.rs | Agent output for crates/rmm-db/tests/psa.rs (see plan 03-01 SUMMARY.md) | User edited crates/rmm-db/tests/psa.rs — +33/-1 lines: +    assert_eq!( / +        psa::upsert_client(&mut tx, uid(108), "NEW", "X", N / +            .await / ... | corrective | engineering-backend-architect | manual-edit, rs, engineering |
 | D-079 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 4 review | PASS | accepted | positive | system | review |
 | D-080 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 5 review | PASS | accepted | positive | system | review |
+| D-081 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 6 review | PASS | accepted | positive | system | review |
 
 ## PRF-001: Open a PR via GitHub MCP for each working branch so CI runs
 - **Date**: 2026-10-31
