@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 12 of 14 (planned)
-- **Status**: Phase 12 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 12 planning (2026-12-17)
+- **Phase**: 12 of 14 (executing)
+- **Status**: Phase 12 executing — Plan 12-01 failed
+- **Last Activity**: Plan 12-01 execution (2026-12-17)
 
 ## Progress
 ```
@@ -87,3 +87,7 @@ Run `/triad:build` to execute Phase 12: Bulk actions with dry run and confirmati
 - Plan 11-03 (Wave 2): End-to-end scan, release path and runbook — PARTIAL: The fix is in crates/rmm-db (forbidden) and is a server semantics decision.
 - Plan 11-03 (Wave 2): End-to-end scan, release path and runbook — PARTIAL: The scan script, CI step and both runbook edits were already on disk and committed (commits 20d68dd and 6378759), and I made no changes. I could not get a passing run of `e2e-scan.sh` or `e2e-update.s
 - Plan 11-03 (Wave 2): End-to-end scan, release path and runbook — Complete
+
+## Phase 12 Results
+(build started 2026-12-17)
+- Plan 12-01 (Wave 1): Bulk action dry run, confirmation token and staggered dispatch — BLOCKED: `ActorInfo` is built as a full struct literal in `crates/rmm-api/src/scan.rs:190`, which is not in `files_modified`. Adding `pub bulk_id: Option<Uuid>` makes that file fail to compile.
