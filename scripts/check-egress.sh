@@ -9,22 +9,27 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 compose=(docker compose -f deploy/compose.yaml)
 
 # Probe a public address over plain http (the healthcheck only speaks http://) and
-# print its output. A connect failure prints "connect 1.1.1.1:80"; any other
-# outcome (2xx, non-2xx reply) means the TCP connect succeeded.
+# set rc and out. A connect failure prints "connect 1.1.1.1:80"; a successful
+# connect exits 0 (2xx) or prints "unhealthy: ..." (non-2xx reply).
 target=1.1.1.1:80
-probe() { "${compose[@]}" exec -T "$1" /usr/local/bin/rmm-server healthcheck "http://$target/" 2>&1 || true; }
+probe() {
+  rc=0
+  out=$("${compose[@]}" exec -T "$1" /usr/local/bin/rmm-server healthcheck "http://$target/" 2>&1) || rc=$?
+}
 
 # Positive control: a service with egress must get past the connect, so the
-# probe below can actually tell the two cases apart.
+# probe below can actually tell the two cases apart. Accept only a positive signal.
 for svc in notify; do
-  out=$(probe "$svc")
-  [[ $out != *"connect $target"* && $out != *"timed out"* ]] \
-    || fail "control: $svc could not connect to $target: $out"
-  echo "ok: control, $svc connects to $target"
+  probe "$svc"
+  if [[ $rc -eq 0 && -z $out ]] || [[ $rc -ne 0 && $out == unhealthy:* ]]; then
+    echo "ok: control, $svc connects to $target"
+  else
+    fail "control: $svc did not connect to $target (exit $rc): $out"
+  fi
 done
 
 for svc in ingest authd; do
-  out=$(probe "$svc")
+  probe "$svc"
   [[ $out == *"connect $target"* ]] || fail "$svc did not fail at connect to $target: $out"
   echo "ok: $svc has no outbound access"
 done
