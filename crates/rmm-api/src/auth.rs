@@ -20,6 +20,8 @@ use crate::state::AppState;
 pub const DEV_ISSUER: &str = "rmm-dev";
 /// App role that grants administrative access.
 pub const ROLE_ADMIN: &str = "RMM.Admin";
+/// App role that grants technician access (shell, assigned clients).
+pub const ROLE_TECHNICIAN: &str = "RMM.Technician";
 /// App role that PSA application tokens must carry.
 pub const ROLE_INTEGRATION: &str = "RMM.Integration";
 
@@ -498,7 +500,7 @@ impl Authenticator {
     }
 }
 
-fn bearer(parts: &Parts) -> Option<&str> {
+pub(crate) fn bearer(parts: &Parts) -> Option<&str> {
     let value = parts.headers.get(AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = value.split_once(' ')?;
     scheme
@@ -524,8 +526,8 @@ impl FromRequestParts<AppState> for Claims {
 
 /// Names the app role a [`RequireRole`] extractor demands.
 pub trait RoleName {
-    /// The required role.
-    const ROLE: &'static str;
+    /// Roles accepted; the caller must hold any one of them.
+    const ROLES: &'static [&'static str];
     /// The caller kind allowed to use the role.
     const KIND: CallerKind;
 }
@@ -535,7 +537,16 @@ pub trait RoleName {
 pub struct Admin;
 
 impl RoleName for Admin {
-    const ROLE: &'static str = ROLE_ADMIN;
+    const ROLES: &'static [&'static str] = &[ROLE_ADMIN];
+    const KIND: CallerKind = CallerKind::User;
+}
+
+/// Marker for `RMM.Technician`; `RMM.Admin` implies it.
+#[derive(Debug, Clone, Copy)]
+pub struct Technician;
+
+impl RoleName for Technician {
+    const ROLES: &'static [&'static str] = &[ROLE_TECHNICIAN, ROLE_ADMIN];
     const KIND: CallerKind = CallerKind::User;
 }
 
@@ -544,7 +555,7 @@ impl RoleName for Admin {
 pub struct Integration;
 
 impl RoleName for Integration {
-    const ROLE: &'static str = ROLE_INTEGRATION;
+    const ROLES: &'static [&'static str] = &[ROLE_INTEGRATION];
     const KIND: CallerKind = CallerKind::App;
 }
 
@@ -564,7 +575,9 @@ impl<R: RoleName + Send + Sync> FromRequestParts<AppState> for RequireRole<R> {
         if kind != R::KIND {
             return Err(ApiError::Forbidden);
         }
-        require_role(&claims, R::ROLE)?;
+        if !R::ROLES.iter().any(|r| claims.has_role(r)) {
+            return Err(ApiError::Forbidden);
+        }
         Ok(Self(claims, PhantomData))
     }
 }
@@ -667,6 +680,19 @@ mod tests {
         t.tid = String::new();
         assert!(a.classify(&t, false).is_err());
         assert!(a.classify(&user(), false).is_err());
+    }
+
+    #[test]
+    fn technician_accepts_admin_but_not_vice_versa() {
+        let held = |r: &str| Claims {
+            roles: vec![r.into()],
+            ..Claims::default()
+        };
+        let ok = |c: &Claims, roles: &[&str]| roles.iter().any(|r| c.has_role(r));
+        assert!(ok(&held(ROLE_ADMIN), Technician::ROLES));
+        assert!(ok(&held(ROLE_TECHNICIAN), Technician::ROLES));
+        assert!(!ok(&held(ROLE_TECHNICIAN), Admin::ROLES));
+        assert!(!ok(&held(ROLE_INTEGRATION), Technician::ROLES));
     }
 
     #[test]
