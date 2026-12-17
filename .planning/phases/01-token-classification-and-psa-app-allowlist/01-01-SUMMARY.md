@@ -11,7 +11,7 @@
 
 | Candidate | Semantic | Heuristic | Memory | Total | Source |
 |-----------|----------|-----------|--------|-------|--------|
-| engineering-security-engineer | — | 5 | 1.56 | 6.5600000000000005 | mandatory |
+| engineering-security-engineer | — | 5 | 1.62 | 6.62 | mandatory |
 | engineering-senior-developer | — | 16 | 1.88 | 17.88 | heuristic |
 | testing-qa-verification-specialist | — | 14 | 1.95 | 15.95 | heuristic |
 
@@ -44,19 +44,27 @@
 (none)
 
 ## Issues Encountered
-- `AuthConfig` is built with a full struct literal, no `..Default::default()`, in `crates/rmm-api/tests/{actions,artifacts,distribution,enroll,fleet,shell,technicians}.rs` and `crates/rmm-server/src/dev_token.rs:104`. Adding `integration_app_ids` breaks all of these.
-- `crates/rmm-api/tests/shell.rs:232` builds `Claims { sub, oid, name, roles }` with no `..Default`. Adding `tid`, `ver`, `scp`, `idtyp`, `azp`, `appid` and `kind` breaks it.
-- Of those files, shell.rs, enroll.rs, artifacts.rs and technicians.rs are explicitly forbidden. dev_token.rs, actions.rs, distribution.rs and fleet.rs are outside `files_modified`. The `cargo build -p rmm-server` verification would fail on dev_token.rs.
-- Blocked: The plan's required `pub` fields cannot compile without edits to files outside `files_modified` (and several in `files_forbidden`). There is no way around this inside auth.rs. `#[non_exhaustive]` would not help the existing in-crate literals, and `Default` does not help literals that omit `..`.
+- Each of these builds `AuthConfig { tenant_id, audience, allow_dev, dev_pubkey_pem }` with no `..Default::default()`. All of them fail to compile once the field is added.
+- `/home/user/custom-rmm/crates/rmm-api/tests/enroll.rs:42` (forbidden)
+- `/home/user/custom-rmm/crates/rmm-api/tests/shell.rs:213` (forbidden)
+- `/home/user/custom-rmm/crates/rmm-api/tests/technicians.rs:874` (forbidden)
+- `/home/user/custom-rmm/crates/rmm-api/tests/actions.rs:146` (not in the plan's list)
+- `/home/user/custom-rmm/crates/rmm-api/tests/artifacts.rs:36` (forbidden)
+- `/home/user/custom-rmm/crates/rmm-api/tests/distribution.rs:45` (not in the plan's list)
+- `/home/user/custom-rmm/crates/rmm-api/tests/fleet.rs:44` (not in the plan's list)
+- `/home/user/custom-rmm/crates/rmm-server/src/dev_token.rs:104` (outside rmm-api)
+- The plan's verification includes `cargo clippy -p rmm-api --all-targets` and `cargo build -p rmm-server`, so both would fail.
+- The CONTEXT file says the other rmm-api tests "must keep passing unchanged", which the required public field contradicts.
+- Blocked: The plan requires `pub integration_app_ids: Vec<String>` on `AuthConfig`, which breaks 8 struct literals in files outside the write list. No planned change keeps them compiling.
 - BLOCKER: $ grep -q '^RMM_INTEGRATION_APP_IDS=' deploy/.env.production.example (exit 1)
 
 ## Escalations
 | # | Severity | Type | Decision | Status | Resolution |
 |---|----------|------|----------|--------|------------|
-| 1 | blocker | plan-scope / API contract | Pick one of these. (a) Widen `files_modified` so the literals get `..Default::default()`: `dev_token.rs`, `actions.rs`, `distribution.rs`, `fleet.rs`, and the forbidden `enroll.rs`, `artifacts.rs`, `shell.rs` and `technicians.rs`. (b) Keep the new `AuthConfig` and `Claims` data out of the public struct literals. For example, `AuthConfig` could get a builder method such as `with_integration_app_ids(Vec<String>)` that stores the list outside the struct fields, and `kind` could move out of `Claims`. That means changing the plan's required interface. (c) Accept (a) as a mechanical one-line change per file. | pending | INVALID: type "plan-scope / API contract" is not one of architecture, dependency, scope, schema, api, deletion, infrastructure, quality |
+| 1 | blocker | api-contract | Pick one of the following. Option 1 is the smallest change and keeps the forbidden-files constraint. 1. Keep `AuthConfig` field-compatible: make `integration_app_ids` not a public struct field. Instead add a builder, `AuthConfig::with_integration_app_ids(self, ids) -> Self`, and have `from_env` use it. No other file changes. 2. Widen the plan's write list to add `..Default::default()` to the 8 literals above, including the forbidden test files. | pending | INVALID: type "api-contract" is not one of architecture, dependency, scope, schema, api, deletion, infrastructure, quality |
 | 2 | blocker | quality | Resolve: $ grep -q '^RMM_INTEGRATION_APP_IDS=' deploy/.env.production.example (exit 1) | pending |  |
 
-- #1 context: Option (a)/(c) is the smallest change. Each edit adds `..Default::default()` or `..AuthConfig::default()` to an existing literal and changes no test behaviour. `AuthConfig` and `Claims` already derive `Default`. Once approved, I can finish all three tasks.
+- #1 context: `AuthConfig` already derives `Default`, so option 2 is a one-line edit per literal. It still needs approval because five of those files are forbidden for this plan and two more are outside its list. Option 1 contradicts the plan's "Required interfaces" line `AuthConfig: add pub integration_app_ids: Vec<String>`. Tests in `tests/auth.rs` could then set the allowlist through the builder.
 - #2 context: Verification failed (grep -q '^RMM_INTEGRATION_APP_IDS=' deploy/.env.production.example); a BLOCKER is not auto-fixed.
 
 ## Handoff Context
@@ -75,4 +83,4 @@
 ```
 
 ## Token Usage
-5 requests, 219704 input tokens (165952 cached), 2168 output tokens, $0.1892
+4 requests, 166849 input tokens (151389 cached), 2115 output tokens, $0.0901
