@@ -2,12 +2,12 @@
 
 ## Current Position
 - **Phase**: 9 of 14 (executing)
-- **Status**: Phase 9 executing — Plan 09-02 complete
-- **Last Activity**: Plan 09-02 execution (2026-12-17)
+- **Status**: Phase 9 executing — Plan 09-03 complete
+- **Last Activity**: Plan 09-03 execution (2026-12-17)
 
 ## Progress
 ```
-[###########.........] 58% — 18/31 plans complete
+[############........] 61% — 19/31 plans complete
 ```
 
 ## Recent Decisions
@@ -70,3 +70,4 @@ Run `/triad:build` to execute Phase 9: notify delivery service with egress guard
 (build started 2026-12-17)
 - Plan 09-01 (Wave 1): Delivery schema, fan-out and claiming in rmm-db — Complete
 - Plan 09-02 (Wave 1): Egress guard and Standard Webhooks signer — Complete
+- Plan 09-03 (Wave 2): notify role, worker and dead-letter API — Complete
