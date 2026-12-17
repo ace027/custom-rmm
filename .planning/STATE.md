@@ -11,6 +11,7 @@
 ```
 
 ## Recent Decisions
+- Windows test findings (2026-12-17, PR #5): Windows binaries now link the C runtime statically (`.cargo/config.toml`, guarded in CI by `scripts/check-windows-crt.sh`) because the agent silently failed to start without the VC++ Redistributable; dev prerequisites include `docker-buildx`; `docs/runbooks/dev-windows-agent.md` covers a Windows agent against the dev stack on a Hyper-V VM. Verified end to end: enroll, telemetry and a signed `printing.spooler-restart` run succeeded on a real Windows host (debug agent idle ~5.7 MB RAM, inventory under 0.5% CPU). Next-milestone candidates: client/site, inventory and metrics API endpoints, on-demand inventory, PSA integration, an agent resource-budget check
 - Quick task (2026-12-17): simpler test-server setup — `scripts/dev-up.sh` checks host prerequisites before building and prints a ready summary (URL, CA, token command, sample curl); new `scripts/dev-down.sh [--wipe]` stops or fully resets the dev stack
 - Approach B (balanced) from the design exploration
 - Remote shell requires a technician WebAuthn co-signature verified by the agent
