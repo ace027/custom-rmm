@@ -169,7 +169,7 @@
 | 6 | 2 | 2 | Complete |
 | 7 | 2 | 2 | Complete |
 | 8 | 2 | 2 | Complete |
-| 9 | 3 | 0 | Pending |
+| 9 | 4 | 0 | Planned |
 | 10 | 2 | 0 | Pending |
 | 11 | 3 | 0 | Pending |
 | 12 | 2 | 0 | Pending |

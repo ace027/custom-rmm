@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 8 of 14 (complete)
-- **Status**: Phase 8 complete — review passed (1 cycle(s))
-- **Last Activity**: Phase 8 review (2026-12-17)
+- **Phase**: 9 of 14 (planned)
+- **Status**: Phase 9 planned -- 4 plans across 3 waves
+- **Last Activity**: Phase 9 planning (2026-12-17)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:plan 9` to plan Phase 9: notify delivery service with egress guards
+Run `/triad:build` to execute Phase 9: notify delivery service with egress guards
 
 ## Phase 1 Results
 (build started 2026-12-17)
