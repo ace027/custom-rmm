@@ -70,6 +70,7 @@ struct Seed {
     a: Uuid,
     b: Uuid,
     c: Uuid,
+    unlinked: Uuid,
     agent_a: Uuid,
     agent_b: Uuid,
 }
@@ -78,6 +79,15 @@ async fn setup(pool: PgPool) -> Seed {
     let (a, agent_a) = seed_agent(&pool, "A", 1).await;
     let (b, agent_b) = seed_agent(&pool, "B", 2).await;
     let (c, _) = seed_agent(&pool, "C", 3).await;
+    let (unlinked, _) = seed_agent(&pool, "D", 4).await;
+    for (id, psa) in [(a, "psa-a"), (b, "psa-b"), (c, "psa-c")] {
+        sqlx::query("update tenant.client set psa_company_id = $2 where id = $1")
+            .bind(id)
+            .bind(psa)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     sqlx::query("update tenant.client set status = 'disabled' where id = $1")
         .bind(c)
         .execute(&pool)
@@ -127,6 +137,7 @@ async fn setup(pool: PgPool) -> Seed {
         a,
         b,
         c,
+        unlinked,
         agent_a,
         agent_b,
     }
@@ -196,7 +207,7 @@ async fn admin_gets_the_service_scope(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
-async fn integration_gets_active_clients_never_service(pool: PgPool) {
+async fn integration_gets_active_linked_clients_never_service(pool: PgPool) {
     let s = setup(pool).await;
     let scope = scope_for(
         &s.state,
@@ -209,6 +220,10 @@ async fn integration_gets_active_clients_never_service(pool: PgPool) {
         Scope::Clients(v) => {
             assert!(v.contains(&s.a) && v.contains(&s.b), "{v:?}");
             assert!(!v.contains(&s.c), "disabled client must be excluded");
+            assert!(
+                !v.contains(&s.unlinked),
+                "active client without psa_company_id must be excluded"
+            );
         }
         other => panic!("integration must not get {other:?}"),
     }

@@ -1,7 +1,8 @@
 //! The scoped caller: one server-side rule that maps a verified token to the
 //! row level security scope its queries run under. Admin sees everything,
 //! a Technician sees assigned clients, an Integration app sees an explicit
-//! list of active clients (never the service bypass).
+//! list of active clients linked to the PSA (`psa_company_id` set; never the
+//! service bypass).
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
@@ -64,7 +65,8 @@ pub async fn scope_for(
             )
             .await?;
             let ids = sqlx::query_scalar::<_, Uuid>(
-                "select id from tenant.client where status = 'active' order by id",
+                "select id from tenant.client
+                 where status = 'active' and psa_company_id is not null order by id",
             )
             .fetch_all(&mut *tx)
             .await?;

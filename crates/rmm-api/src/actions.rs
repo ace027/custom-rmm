@@ -340,6 +340,14 @@ pub async fn issue_command(
     let agent = agent_for_telemetry(&mut tx, agent_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("unknown agent".into()))?;
+    let client_status: Option<String> =
+        sqlx::query_scalar("select status from tenant.client where id = $1")
+            .bind(agent.client_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if client_status.as_deref() == Some("disabled") {
+        return Err(ApiError::Conflict("client is disabled".into()));
+    }
     if agent.status != "active" {
         return Err(ApiError::Conflict("agent is not active".into()));
     }

@@ -10,6 +10,137 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/action-runs": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "List the action runs of a device, newest first.",
+        "operationId": "list_action_runs",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Client whose runs are listed (required).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "device_id",
+            "in": "query",
+            "description": "Device the runs target (required).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "query",
+            "description": "Only runs on this agent.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`queued`, `succeeded`, `failed`, `rolled_back`, `rejected` or `expired`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same filters.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid filter, limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/action-runs/{cmd_id}": {
       "get": {
         "tags": [
@@ -592,7 +723,7 @@
             }
           },
           "403": {
-            "description": "No registered credential, or the agent is outside the technician's clients",
+            "description": "Not a technician or admin, no registered credential, or the agent is outside the technician's clients",
             "content": {
               "application/json": {
                 "schema": {
@@ -710,6 +841,204 @@
         ]
       }
     },
+    "/api/v1/devices": {
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "List devices visible to the caller, oldest change first.",
+        "operationId": "list_devices",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Only devices of this client.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "description": "Only devices at this site.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`active`, `pending_review` or `flagged`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "updated_since",
+            "in": "query",
+            "description": "Only devices changed at or after this instant (RFC 3339).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same filters.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}": {
+      "get": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "One device with its inventory.",
+        "operationId": "get_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceDetailBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device or outside the caller's clients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/devices/{device_id}/approve": {
       "post": {
         "tags": [
@@ -764,6 +1093,250 @@
           },
           "503": {
             "description": "Approved but the kick of superseded agents was not published; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}/events": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Event timeline of a device, newest first.",
+        "operationId": "list_device_events",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Only events of this type.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same filters.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device or outside the caller's clients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}/metrics": {
+      "get": {
+        "tags": [
+          "metrics"
+        ],
+        "summary": "Bucketed series of one metric of one device.",
+        "operationId": "get_metrics",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "description": "Metric name, `^[a-z0-9_.]{1,64}$`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Start of the window, inclusive (RFC 3339); default `to` minus 24 hours.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "End of the window, exclusive (RFC 3339); default now.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The series",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid metric or window",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device or outside the caller's clients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded; see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Query timed out",
             "content": {
               "application/json": {
                 "schema": {
@@ -851,6 +1424,123 @@
       }
     },
     "/api/v1/enrollment-tokens": {
+      "get": {
+        "tags": [
+          "history"
+        ],
+        "summary": "List the enrollment tokens of a client, newest first.",
+        "operationId": "list_enrollment_tokens",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Client whose tokens are listed (required).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "description": "Only tokens for this site.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "`active`, `revoked`, `expired` or `used_up`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same filters.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid filter, limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
       "post": {
         "tags": [
           "admin"
@@ -900,6 +1590,400 @@
           },
           "403": {
             "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/enrollment-tokens/{token_id}/revoke": {
+      "post": {
+        "tags": [
+          "history"
+        ],
+        "summary": "Revoke an enrollment token (idempotent).",
+        "operationId": "revoke_enrollment_token",
+        "parameters": [
+          {
+            "name": "token_id",
+            "in": "path",
+            "description": "Token id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Token is revoked"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is neither Admin nor Integration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown token or outside the caller's clients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/integration/clients/{psa_company_id}": {
+      "put": {
+        "tags": [
+          "integration"
+        ],
+        "summary": "Create or update a client by its PSA company id.",
+        "operationId": "put_client",
+        "parameters": [
+          {
+            "name": "psa_company_id",
+            "in": "path",
+            "description": "PSA company id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Expected version, quoted",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Client updated or unchanged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Client created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Integration app token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match does not match the stored version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/integration/clients/{psa_company_id}/offboard": {
+      "post": {
+        "tags": [
+          "integration"
+        ],
+        "summary": "Disable a client and revoke its agents. Nothing is deleted; repeating is allowed.",
+        "operationId": "offboard_client",
+        "parameters": [
+          {
+            "name": "psa_company_id",
+            "in": "path",
+            "description": "PSA company id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Client disabled and agents revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Integration app token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Offboarded but the kick was not published; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/integration/clients/{psa_company_id}/sites/{psa_site_id}": {
+      "put": {
+        "tags": [
+          "integration"
+        ],
+        "summary": "Create or update a site of a client, by the PSA site id.",
+        "operationId": "put_site",
+        "parameters": [
+          {
+            "name": "psa_company_id",
+            "in": "path",
+            "description": "PSA company id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "psa_site_id",
+            "in": "path",
+            "description": "PSA site id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Expected version, quoted",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Site updated or unchanged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Site created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Integration app token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Site id belongs to another client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match does not match the stored version",
             "content": {
               "application/json": {
                 "schema": {
@@ -976,7 +2060,7 @@
             }
           },
           "403": {
-            "description": "Credential revoked",
+            "description": "Not a technician or admin, or credential revoked",
             "content": {
               "application/json": {
                 "schema": {
@@ -1580,6 +2664,36 @@
           }
         }
       },
+      "AgentBody": {
+        "type": "object",
+        "description": "The newest non-superseded agent of a device.",
+        "required": [
+          "id",
+          "version",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Agent id."
+          },
+          "last_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last time the agent was seen (RFC 3339)."
+          },
+          "status": {
+            "type": "string",
+            "description": "Agent status."
+          },
+          "version": {
+            "type": "string",
+            "description": "Reported agent version."
+          }
+        }
+      },
       "AgentList": {
         "type": "object",
         "description": "A page of agents.",
@@ -1709,6 +2823,67 @@
           }
         }
       },
+      "ClientBody": {
+        "type": "object",
+        "description": "Body of a client upsert.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Display name (1..=200 characters)."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`active` (default for a new client) or `disabled`; omitted keeps the stored value."
+          }
+        }
+      },
+      "ClientResponse": {
+        "type": "object",
+        "description": "A client as stored.",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "version",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Client id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "psa_company_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "PSA company id."
+          },
+          "status": {
+            "type": "string",
+            "description": "`active` or `disabled`."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "Last change (RFC 3339)."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Version, also the ETag."
+          }
+        }
+      },
       "CreateTokenRequest": {
         "type": "object",
         "description": "Request to mint an enrollment token.",
@@ -1767,6 +2942,179 @@
           }
         }
       },
+      "DeviceDetailBody": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DeviceItem",
+            "description": "The listed fields."
+          },
+          {
+            "type": "object",
+            "required": [
+              "volumes",
+              "created_at"
+            ],
+            "properties": {
+              "cpu_cores": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "CPU core count."
+              },
+              "cpu_model": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "CPU model."
+              },
+              "created_at": {
+                "type": "string",
+                "description": "Creation time (RFC 3339)."
+              },
+              "disk_free_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Free disk in bytes."
+              },
+              "disk_total_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Total disk in bytes."
+              },
+              "inventory": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "Raw inventory document."
+              },
+              "inventory_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "When the inventory was last stored (RFC 3339)."
+              },
+              "last_boot": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Last boot (RFC 3339)."
+              },
+              "ram_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "RAM in bytes."
+              },
+              "volumes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "description": "Volumes from the inventory document; empty when none were reported."
+              }
+            }
+          }
+        ],
+        "description": "A device with its inventory."
+      },
+      "DeviceItem": {
+        "type": "object",
+        "description": "One device as listed.",
+        "required": [
+          "id",
+          "client_id",
+          "site_id",
+          "hostname",
+          "os_family",
+          "status",
+          "updated_at"
+        ],
+        "properties": {
+          "agent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgentBody",
+                "description": "Newest non-superseded agent, if any."
+              }
+            ]
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Hostname."
+          },
+          "id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "os_family": {
+            "type": "string",
+            "description": "OS family."
+          },
+          "os_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OS version, once inventoried."
+          },
+          "site_id": {
+            "type": "string",
+            "description": "Site."
+          },
+          "status": {
+            "type": "string",
+            "description": "`active`, `pending_review` or `flagged`."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "Last change (RFC 3339)."
+          }
+        }
+      },
+      "DevicePage": {
+        "type": "object",
+        "description": "A page of devices.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceItem"
+            },
+            "description": "Devices ordered by `(updated_at, id)`."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "description": "JSON error body.",
@@ -1777,6 +3125,77 @@
           "error": {
             "type": "string",
             "description": "Human-readable reason."
+          }
+        }
+      },
+      "EventItem": {
+        "type": "object",
+        "description": "One device event.",
+        "required": [
+          "id",
+          "device_id",
+          "client_id",
+          "at",
+          "type"
+        ],
+        "properties": {
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "State after."
+          },
+          "at": {
+            "type": "string",
+            "description": "When it happened (RFC 3339)."
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "State before."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Event id."
+          },
+          "type": {
+            "type": "string",
+            "description": "Event type."
+          }
+        }
+      },
+      "EventPage": {
+        "type": "object",
+        "description": "A page of device events.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventItem"
+            },
+            "description": "Events, newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
           }
         }
       },
@@ -1915,6 +3334,69 @@
           }
         }
       },
+      "MetricsBody": {
+        "type": "object",
+        "description": "A bucketed metric series.",
+        "required": [
+          "device_id",
+          "metric",
+          "from",
+          "to",
+          "bucket_secs",
+          "points"
+        ],
+        "properties": {
+          "bucket_secs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bucket width chosen by the server, in seconds."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "from": {
+            "type": "string",
+            "description": "Window start (RFC 3339)."
+          },
+          "metric": {
+            "type": "string",
+            "description": "Metric name."
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PointBody"
+            },
+            "description": "At most 2000 points, ascending by `t`."
+          },
+          "to": {
+            "type": "string",
+            "description": "Window end (RFC 3339)."
+          }
+        }
+      },
+      "OffboardResponse": {
+        "type": "object",
+        "description": "Result of an offboard.",
+        "required": [
+          "client_id",
+          "revoked_agents"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Client id."
+          },
+          "revoked_agents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Agents revoked by this call (empty when repeated)."
+          }
+        }
+      },
       "OpenRequest": {
         "type": "object",
         "description": "The authenticator's response to `navigator.credentials.get`.",
@@ -1964,6 +3446,43 @@
           "ws_url": {
             "type": "string",
             "description": "Relay path including the ticket; connect with `wss://<api host><ws_url>`."
+          }
+        }
+      },
+      "PointBody": {
+        "type": "object",
+        "description": "One aggregated bucket.",
+        "required": [
+          "t",
+          "avg",
+          "min",
+          "max",
+          "count"
+        ],
+        "properties": {
+          "avg": {
+            "type": "number",
+            "format": "double",
+            "description": "Mean value."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of samples."
+          },
+          "max": {
+            "type": "number",
+            "format": "double",
+            "description": "Largest value."
+          },
+          "min": {
+            "type": "number",
+            "format": "double",
+            "description": "Smallest value."
+          },
+          "t": {
+            "type": "string",
+            "description": "Bucket start (RFC 3339)."
           }
         }
       },
@@ -2123,6 +3642,245 @@
               "$ref": "#/components/schemas/VersionCount"
             },
             "description": "Active agents per reported version."
+          }
+        }
+      },
+      "RunItem": {
+        "type": "object",
+        "description": "One action run as listed.",
+        "required": [
+          "cmd_id",
+          "client_id",
+          "agent_id",
+          "device_id",
+          "definition_content_id",
+          "requested_by",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "description": "Agent."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "cmd_id": {
+            "type": "string",
+            "description": "Command id."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Issue time (RFC 3339)."
+          },
+          "definition_content_id": {
+            "type": "string",
+            "description": "Hex content id of the definition run."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device."
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Completion time (RFC 3339)."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Failure or rejection reason."
+          },
+          "requested_by": {
+            "type": "string",
+            "description": "Who requested it."
+          },
+          "status": {
+            "type": "string",
+            "description": "Run status."
+          }
+        }
+      },
+      "RunPage": {
+        "type": "object",
+        "description": "A page of action runs.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunItem"
+            },
+            "description": "Runs, newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
+          }
+        }
+      },
+      "SiteBody": {
+        "type": "object",
+        "description": "Body of a site upsert.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Display name (1..=200 characters)."
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA timezone (at most 64 characters); defaults to `UTC` for a new site."
+          }
+        }
+      },
+      "SiteResponse": {
+        "type": "object",
+        "description": "A site as stored.",
+        "required": [
+          "id",
+          "client_id",
+          "name",
+          "timezone",
+          "version",
+          "updated_at"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "id": {
+            "type": "string",
+            "description": "Site id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "psa_site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "PSA site id."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA timezone."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "Last change (RFC 3339)."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Version, also the ETag."
+          }
+        }
+      },
+      "TokenItem": {
+        "type": "object",
+        "description": "One enrollment token (never its secret or hash).",
+        "required": [
+          "id",
+          "client_id",
+          "site_id",
+          "expires_at",
+          "max_uses",
+          "uses",
+          "allow_reattach",
+          "revoked",
+          "created_by",
+          "created_at",
+          "state"
+        ],
+        "properties": {
+          "allow_reattach": {
+            "type": "boolean",
+            "description": "Whether re-attaching an existing device is allowed."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Creation time (RFC 3339)."
+          },
+          "created_by": {
+            "type": "string",
+            "description": "Creator."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "Expiry (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Token id."
+          },
+          "max_uses": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Allowed uses."
+          },
+          "revoked": {
+            "type": "boolean",
+            "description": "Revoked flag."
+          },
+          "site_id": {
+            "type": "string",
+            "description": "Site devices enroll into."
+          },
+          "state": {
+            "type": "string",
+            "description": "`revoked`, `expired`, `used_up` or `active` (first match wins)."
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Uses so far."
+          }
+        }
+      },
+      "TokenPage": {
+        "type": "object",
+        "description": "A page of enrollment tokens.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TokenItem"
+            },
+            "description": "Tokens, newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
           }
         }
       },

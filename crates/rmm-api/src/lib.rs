@@ -6,9 +6,14 @@ pub mod artifacts;
 pub mod attestation;
 pub mod auth;
 pub mod caller;
+pub mod cursor;
+pub mod devices;
 pub mod distribution;
 pub mod enroll;
 pub mod fleet;
+pub mod history;
+pub mod integration;
+pub mod metrics;
 pub mod recording;
 pub mod recording_crypto;
 pub mod relay;
@@ -56,6 +61,8 @@ pub enum ApiError {
     Conflict(String),
     /// 410.
     Gone(String),
+    /// 412.
+    PreconditionFailed(String),
     /// 422.
     Unprocessable(String),
     /// 413.
@@ -96,6 +103,7 @@ impl IntoResponse for ApiError {
             Self::NotFound(m) => (StatusCode::NOT_FOUND, m),
             Self::Conflict(m) => (StatusCode::CONFLICT, m),
             Self::Gone(m) => (StatusCode::GONE, m),
+            Self::PreconditionFailed(m) => (StatusCode::PRECONDITION_FAILED, m),
             Self::PayloadTooLarge(m) => (StatusCode::PAYLOAD_TOO_LARGE, m),
             Self::Unprocessable(m) => (StatusCode::UNPROCESSABLE_ENTITY, m),
             Self::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
@@ -163,7 +171,17 @@ impl Modify for BearerAuth {
         shell::create_grant,
         shell::open_shell,
         relay::shell_ws,
-        recording::get_recording
+        recording::get_recording,
+        integration::put_client,
+        integration::put_site,
+        integration::offboard_client,
+        devices::list_devices,
+        devices::get_device,
+        history::list_device_events,
+        metrics::get_metrics,
+        history::list_action_runs,
+        history::list_enrollment_tokens,
+        history::revoke_enrollment_token
     ),
     components(schemas(
         Health,
@@ -187,7 +205,24 @@ impl Modify for BearerAuth {
         shell::GrantRequest,
         shell::GrantResponse,
         shell::OpenRequest,
-        shell::OpenResponse
+        shell::OpenResponse,
+        integration::ClientBody,
+        integration::SiteBody,
+        integration::ClientResponse,
+        integration::SiteResponse,
+        integration::OffboardResponse,
+        devices::AgentBody,
+        devices::DeviceItem,
+        devices::DevicePage,
+        devices::DeviceDetailBody,
+        metrics::PointBody,
+        metrics::MetricsBody,
+        history::EventItem,
+        history::EventPage,
+        history::RunItem,
+        history::RunPage,
+        history::TokenItem,
+        history::TokenPage
     )),
     modifiers(&BearerAuth)
 )]
@@ -205,12 +240,27 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/enroll", post(enroll::enroll))
         .route(
             "/api/v1/enrollment-tokens",
-            post(admin::create_enrollment_token),
+            post(admin::create_enrollment_token).get(history::list_enrollment_tokens),
         )
+        .route(
+            "/api/v1/enrollment-tokens/{token_id}/revoke",
+            post(history::revoke_enrollment_token),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/events",
+            get(history::list_device_events),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/metrics",
+            get(metrics::get_metrics),
+        )
+        .route("/api/v1/action-runs", get(history::list_action_runs))
         .route(
             "/api/v1/agents/{agent_id}/revoke",
             post(admin::revoke_agent),
         )
+        .route("/api/v1/devices", get(devices::list_devices))
+        .route("/api/v1/devices/{device_id}", get(devices::get_device))
         .route(
             "/api/v1/devices/{device_id}/approve",
             post(admin::approve_device),
@@ -261,6 +311,18 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/shell-sessions/{session_id}/recording",
             get(recording::get_recording),
         )
+        .route(
+            "/api/v1/integration/clients/{psa_company_id}",
+            put(integration::put_client),
+        )
+        .route(
+            "/api/v1/integration/clients/{psa_company_id}/sites/{psa_site_id}",
+            put(integration::put_site),
+        )
+        .route(
+            "/api/v1/integration/clients/{psa_company_id}/offboard",
+            post(integration::offboard_client),
+        )
         .with_state(state)
 }
 
@@ -283,6 +345,12 @@ mod tests {
             "/v1/enroll",
             "/api/v1/enrollment-tokens",
             "/api/v1/agents/{agent_id}/revoke",
+            "/api/v1/devices",
+            "/api/v1/devices/{device_id}",
+            "/api/v1/devices/{device_id}/events",
+            "/api/v1/devices/{device_id}/metrics",
+            "/api/v1/action-runs",
+            "/api/v1/enrollment-tokens/{token_id}/revoke",
             "/api/v1/devices/{device_id}/approve",
             "/api/v1/devices/{device_id}/reject",
             "/api/v1/trust/{kind}",
@@ -300,6 +368,9 @@ mod tests {
             "/api/v1/shell-sessions/{grant_id}/open",
             "/api/v1/shell-sessions/{session_id}/ws",
             "/api/v1/shell-sessions/{session_id}/recording",
+            "/api/v1/integration/clients/{psa_company_id}",
+            "/api/v1/integration/clients/{psa_company_id}/sites/{psa_site_id}",
+            "/api/v1/integration/clients/{psa_company_id}/offboard",
         ] {
             assert!(doc.paths.paths.contains_key(p), "missing {p}");
         }
