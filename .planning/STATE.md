@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 8 of 14 (executing)
-- **Status**: Phase 8 executing — Plan 08-02 complete
+- **Phase**: 8 of 14 (executed, pending review)
+- **Status**: Phase 8 complete — all plans executed successfully
 - **Last Activity**: Plan 08-02 execution (2026-12-17)
 
 ## Progress
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:build` to execute Phase 8: Webhook subscriptions and outbox
+Run `/triad:review` to verify Phase 8: Webhook subscriptions and outbox
 
 ## Phase 1 Results
 (build started 2026-12-17)
