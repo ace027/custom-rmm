@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 8 of 14 (planned)
-- **Status**: Phase 8 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 8 planning (2026-12-17)
+- **Phase**: 8 of 14 (executing)
+- **Status**: Phase 8 executing — Plan 08-01 complete
+- **Last Activity**: Plan 08-01 execution (2026-12-17)
 
 ## Progress
 ```
-[#########...........] 46% — 14/30 plans complete
+[##########..........] 50% — 15/30 plans complete
 ```
 
 ## Recent Decisions
@@ -60,3 +60,7 @@ Run `/triad:build` to execute Phase 8: Webhook subscriptions and outbox
 (build started 2026-12-17)
 - Plan 07-01 (Wave 1): OBO identity (via) and catalog read — Complete
 - Plan 07-02 (Wave 2): On-behalf-of action runs with technician audit — Complete
+
+## Phase 8 Results
+(build started 2026-12-17)
+- Plan 08-01 (Wave 1): Webhook schema, outbox triggers and repository — Complete
