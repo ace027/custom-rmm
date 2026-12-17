@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 2 of 14 (executed, pending review)
-- **Status**: Phase 2 complete — all plans executed successfully
-- **Last Activity**: Plan 02-02 execution (2026-12-17)
+- **Phase**: 2 of 14 (complete)
+- **Status**: Phase 2 complete — review passed (1 cycle(s))
+- **Last Activity**: Phase 2 review (2026-12-17)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:review` to verify Phase 2: Role enforcement and technician client scoping
+Run `/triad:plan 3` to plan Phase 3: Client and site upsert with offboarding
 
 ## Phase 1 Results
 (build started 2026-12-17)
