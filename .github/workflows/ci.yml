@@ -96,6 +96,8 @@ jobs:
         env:
           RMM_HTTPS_PORT: "8443"
         run: scripts/smoke-dev.sh
+      - name: Egress isolation (only api and notify can reach out)
+        run: scripts/check-egress.sh
       # Database-backed tests (#[sqlx::test]) need the stack started above.
       - name: Tests
         run: |

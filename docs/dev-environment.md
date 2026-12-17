@@ -382,3 +382,22 @@ heartbeat went out, and checks that `last_seen` keeps advancing. The agent
 stages updates only when `RMM_WATCHDOG_ROOT` (default: the parent of the state
 directory, `%ProgramData%\RMM` on Windows) holds a `state.json` or `bootstrap/`;
 otherwise it logs that updates are disabled. It takes about five minutes.
+
+## Network isolation and webhook delivery (dev and production)
+
+Both compose files define four networks. `backend` is `internal: true` (no
+route out) and holds every service. `egress` is a normal bridge joined only by
+`notify`, the webhook delivery role and the one process with general outbound
+access, and by `api`, which needs Entra OIDC/JWKS (a documented exception).
+`edge` carries nginx's published port 443. In dev only, `devports` lets
+timescale and nats publish their 127.0.0.1 ports; production has no such
+network. `scripts/check-egress.sh` proves it against the running dev stack
+(ingest and authd cannot reach `https://1.1.1.1/`, only api and notify are on
+`egress`) and checks both compose files; CI runs it after the stack is up.
+
+`scripts/dev-up.sh` creates `deploy/dev/webhook.key` like the recording key and
+mounts it into api and notify as `RMM_WEBHOOK_KEY_FILE`. Delivery needs
+`RMM_WEBHOOK_HOST_ALLOWLIST` (empty delivers nothing). Rerunning `dev-up.sh` on
+an existing stack recreates containers onto the new networks. Production sets
+`RMM_WEBHOOK_KEY_HOST_FILE` and `RMM_WEBHOOK_HOST_ALLOWLIST`
+(`deploy/.env.production.example`).
