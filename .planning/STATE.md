@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 9 of 14 (planned)
-- **Status**: Phase 9 planned -- 4 plans across 3 waves
-- **Last Activity**: Phase 9 planning (2026-12-17)
+- **Phase**: 9 of 14 (executing)
+- **Status**: Phase 9 executing — Plan 09-02 complete
+- **Last Activity**: Plan 09-02 execution (2026-12-17)
 
 ## Progress
 ```
-[##########..........] 53% — 16/30 plans complete
+[###########.........] 58% — 18/31 plans complete
 ```
 
 ## Recent Decisions
@@ -65,3 +65,8 @@ Run `/triad:build` to execute Phase 9: notify delivery service with egress guard
 (build started 2026-12-17)
 - Plan 08-01 (Wave 1): Webhook schema, outbox triggers and repository — Complete
 - Plan 08-02 (Wave 2): Admin subscription API with encrypted secrets — Complete
+
+## Phase 9 Results
+(build started 2026-12-17)
+- Plan 09-01 (Wave 1): Delivery schema, fan-out and claiming in rmm-db — Complete
+- Plan 09-02 (Wave 1): Egress guard and Standard Webhooks signer — Complete
