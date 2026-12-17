@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 7 of 14 (executed, pending review)
-- **Status**: Phase 7 under review — cycle 1/2, 0 blocker(s) remaining
-- **Last Activity**: Phase 7 review cycle 1 (2026-12-17)
+- **Phase**: 7 of 14 (complete)
+- **Status**: Phase 7 complete — review passed (2 cycle(s))
+- **Last Activity**: Phase 7 review (2026-12-17)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:review` to verify Phase 7: Catalog read and on-behalf-of actions
+Run `/triad:plan 8` to plan Phase 8: Webhook subscriptions and outbox
 
 ## Phase 1 Results
 (build started 2026-12-17)

@@ -8,7 +8,7 @@
 - [x] Phase 4: Device and inventory API (2 plans)
 - [x] Phase 5: Events, action-run and enrollment-token APIs (2 plans)
 - [x] Phase 6: Metrics query API (2 plans)
-- [ ] Phase 7: Catalog read and on-behalf-of actions (2 plans)
+- [x] Phase 7: Catalog read and on-behalf-of actions (2 plans)
 - [ ] Phase 8: Webhook subscriptions and outbox (2 plans)
 - [ ] Phase 9: notify delivery service with egress guards (3 plans)
 - [ ] Phase 10: Audit read API and ticket-request events (2 plans)
@@ -167,7 +167,7 @@
 | 4 | 2 | 2 | Complete |
 | 5 | 2 | 2 | Complete |
 | 6 | 2 | 2 | Complete |
-| 7 | 2 | 2 | Executed |
+| 7 | 2 | 2 | Complete |
 | 8 | 2 | 0 | Pending |
 | 9 | 3 | 0 | Pending |
 | 10 | 2 | 0 | Pending |
