@@ -229,7 +229,8 @@ pub async fn upsert_site(
 }
 
 /// Disable the client (version bump only if it was not already disabled) and revoke its
-/// `active`/`suspect_clone` agents, returning the revoked ones. Deletes nothing.
+/// `active`/`suspect_clone` agents, returning them plus already-`revoked` ones so a retry
+/// after a failed kick publish republishes it. Deletes nothing.
 pub async fn offboard_client(tx: &mut Tx<'_>, client_id: Uuid) -> Result<Vec<AgentRow>> {
     query(
         "update tenant.client set status = 'disabled', version = version + 1, updated_at = now()
@@ -240,7 +241,7 @@ pub async fn offboard_client(tx: &mut Tx<'_>, client_id: Uuid) -> Result<Vec<Age
     .await?;
     let rows = query(
         "update tenant.agent set status = 'revoked'
-         where client_id = $1 and status in ('active', 'suspect_clone')
+         where client_id = $1 and status in ('active', 'suspect_clone', 'revoked')
          returning id, client_id, device_id, status, nkey",
     )
     .bind(client_id)

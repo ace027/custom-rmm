@@ -191,7 +191,10 @@ async fn offboard_revokes_active_agents_and_deletes_nothing(pool: PgPool) {
             .unwrap();
     assert_eq!((status.as_str(), version), ("disabled", 2));
 
-    assert!(psa::offboard_client(&mut tx, id).await.unwrap().is_empty());
+    // A retry returns the already-revoked agent again so its kick can be republished.
+    let again = psa::offboard_client(&mut tx, id).await.unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].id, agents[0]);
     let version: i64 = sqlx::query_scalar("select version from tenant.client where id = $1")
         .bind(id)
         .fetch_one(&mut *tx)
