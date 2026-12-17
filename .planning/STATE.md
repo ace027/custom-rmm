@@ -2,12 +2,12 @@
 
 ## Current Position
 - **Phase**: 1 of 14 (executing)
-- **Status**: Phase 1 executing — Plan 01-01 complete
-- **Last Activity**: Plan 01-01 execution (2026-12-17)
+- **Status**: Phase 1 executing — Plan 01-02 complete
+- **Last Activity**: Plan 01-02 execution (2026-12-17)
 
 ## Progress
 ```
-[....................] 3% — 1/30 plans complete
+[#...................] 6% — 2/30 plans complete
 ```
 
 ## Recent Decisions
@@ -28,3 +28,4 @@ Run `/triad:build` to execute Phase 1: Token classification and PSA app allowlis
 - Plan 01-01 (Wave 1): Token classification, tenant/v2 pinning and PSA app allowlist — BLOCKED: The plan's required `pub` fields cannot compile without edits to files outside `files_modified` (and several in `files_forbidden`). There is no way around this inside auth.rs. `#[non_exhaustive]` woul
 - Plan 01-01 (Wave 1): Token classification, tenant/v2 pinning and PSA app allowlist — BLOCKED: The plan requires `pub integration_app_ids: Vec<String>` on `AuthConfig`, which breaks 8 struct literals in files outside the write list. No planned change keeps them compiling.
 - Plan 01-01 (Wave 1): Token classification, tenant/v2 pinning and PSA app allowlist — Complete
+- Plan 01-02 (Wave 2): Classification integration tests through routes — Complete
