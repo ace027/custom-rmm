@@ -914,6 +914,11 @@ async fn caller_extractor_resolves_scope_from_bearer(pool: PgPool) {
     use rmm_api::caller::Caller;
     let ctx = setup(pool).await;
     link_technician(&ctx).await;
+    sqlx::query("update tenant.client set psa_company_id = 'psa-shell' where id = $1")
+        .bind(ctx.client)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
     async fn whoami(c: Caller) -> String {
         match c.scope {
             Scope::Clients(v) => format!("clients:{}", v.len()),
