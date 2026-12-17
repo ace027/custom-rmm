@@ -2,8 +2,8 @@
 
 ## Current Position
 - **Phase**: 3 of 14 (executing)
-- **Status**: Phase 3 executing — Plan 03-01 complete
-- **Last Activity**: Plan 03-01 execution (2026-12-17)
+- **Status**: Phase 3 executing — Plan 03-02 failed
+- **Last Activity**: Plan 03-02 execution (2026-12-17)
 
 ## Progress
 ```
@@ -38,3 +38,4 @@ Run `/triad:build` to execute Phase 3: Client and site upsert with offboarding
 ## Phase 3 Results
 (build started 2026-12-17)
 - Plan 03-01 (Wave 1): PSA id schema and client/site upsert repository — Complete
+- Plan 03-02 (Wave 2): Integration client/site routes, offboard and disabled-client blocks — PARTIAL: tests/shell.rs is not in files_modified.
