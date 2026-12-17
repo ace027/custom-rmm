@@ -2,190 +2,176 @@
 
 ## Phases
 
-- [x] Phase 1: Workspace, dev environment and CI (3 plans)
-- [x] Phase 2: Trust core and signing CLI (4 plans)
-- [x] Phase 3: Enrollment and NATS auth callout (4 plans)
-- [x] Phase 4: Heartbeat, inventory and metrics (3 plans)
-- [x] Phase 5: Encrypted local store and offline sync (2 plans)
-- [x] Phase 6: Signed commands and first catalog action (4 plans)
-- [x] Phase 7: Co-signed remote shell (4 plans)
-- [x] Phase 8: Watchdog and A/B updater (3 plans)
-- [x] Phase 9: MSI packaging (2 plans)
-- [x] Phase 10: Watchdog trust hardening (2 plans)
-- [x] Phase 11: Shell recording privacy (2 plans)
-- [x] Phase 12: Production deployment profile (2 plans)
-- [x] Phase 13: Agent version tracking and rollout visibility (2 plans)
+- [ ] Phase 1: Token classification and PSA app allowlist (2 plans)
+- [ ] Phase 2: Role enforcement and technician client scoping (2 plans)
+- [ ] Phase 3: Client and site upsert with offboarding (2 plans)
+- [ ] Phase 4: Device and inventory API (2 plans)
+- [ ] Phase 5: Events, action-run and enrollment-token APIs (2 plans)
+- [ ] Phase 6: Metrics query API (2 plans)
+- [ ] Phase 7: Catalog read and on-behalf-of actions (2 plans)
+- [ ] Phase 8: Webhook subscriptions and outbox (2 plans)
+- [ ] Phase 9: notify delivery service with egress guards (3 plans)
+- [ ] Phase 10: Audit read API and ticket-request events (2 plans)
+- [ ] Phase 11: On-demand inventory scan (3 plans)
+- [ ] Phase 12: Bulk actions with dry run and confirmation (2 plans)
+- [ ] Phase 13: Agent resource-budget check in CI (2 plans)
+- [ ] Phase 14: API contract check and end-to-end PSA simulator (2 plans)
 
 ## Phase Details
 
-### Phase 1: Workspace, dev environment and CI
-**Goal**: A compiling workspace skeleton with all 12 crates, enforced layering, a healthy docker compose stack and green CI including Windows cross-compile
-**Requirements**: REQ-01, REQ-02, REQ-03, REQ-23
-**Recommended Agents**: engineering-infrastructure-devops, engineering-backend-architect
-**Success Criteria**:
-- [ ] cargo xwin build produces rmm-agent.exe for x86_64-pc-windows-msvc
-- [ ] docker compose up brings Timescale, NATS (JetStream + WebSocket), nginx TLS and server services to healthy
-- [ ] All CI jobs (lint, windows-cross, test-linux, test-windows) are green
-- [ ] A layering violation (server crate depending on rmm-platform) fails CI
-- [ ] Spec moved to docs/spec.md
-**Plans**: 3
-
-### Phase 2: Trust core and signing CLI
-**Goal**: Verifiable signing chain: canonical CBOR envelopes, certificates, trust manifest, revocations, command and technician-list types, WebAuthn verification, and rmm-sign with file and YubiKey backends
-**Requirements**: REQ-04, REQ-05, REQ-06, REQ-07
-**Recommended Agents**: engineering-security-engineer, engineering-senior-developer, testing-qa-verification-specialist
-**Success Criteria**:
-- [ ] Golden test vectors pass in both directions
-- [ ] A YubiKey OpenPGP Ed25519 signature (with touch) verifies in rmm-trust
-- [ ] Fuzz and property tests reject non-canonical encodings
-- [ ] Lower seq and expired documents are rejected; threshold counting ignores revoked and wrong-role keys
-- [ ] Root ceremony dry run documented
-- [ ] The agent build excludes the sign feature
-**Plans**: 4
-
-### Phase 3: Enrollment and NATS auth callout
-**Goal**: A Windows agent enrolls with a device-generated DPAPI-protected key and connects to NATS over WSS 443 with a scoped JWT from the auth callout service
-**Requirements**: REQ-08, REQ-09, REQ-10, REQ-20
-**Recommended Agents**: engineering-backend-architect, engineering-security-engineer
-**Success Criteria**:
-- [ ] Windows VM enrolls with a token and connects through nginx on 443
-- [ ] Publishing to another agent's subject is denied
-- [ ] A revoked agent is refused and its connection kicked
-- [ ] Reinstall reattaches to the same device; the clone scenario is flagged pending_review
-- [ ] Technician API login via Entra ID OIDC works
-**Plans**: 4
-
-### Phase 4: Heartbeat, inventory and metrics
-**Goal**: Agents report heartbeat, inventory and metrics that land in Postgres/Timescale under enforced client scoping
-**Requirements**: REQ-11, REQ-12, REQ-13
-**Recommended Agents**: engineering-backend-architect, engineering-security-engineer, engineering-infrastructure-devops
-**Success Criteria**:
-- [ ] Two-client RLS suite passes, including compressed metric chunks
-- [ ] rmm_api is denied on ts_private
-- [ ] A RAM change writes a device_event
-- [ ] Ingest takes client_id from the authenticated subject, never the payload
-**Plans**: 3
-
-### Phase 5: Encrypted local store and offline sync
-**Goal**: The agent keeps working offline and syncs on reconnect, with an encrypted local store holding the queue, replay cache and trust cache
-**Requirements**: REQ-14
-**Recommended Agents**: engineering-backend-architect, engineering-senior-developer
-**Success Criteria**:
-- [ ] After 1 hour offline all queued telemetry and results arrive with no duplicates
-- [ ] A lower trust seq is rejected after agent restart
-- [ ] Store values are unreadable without the DPAPI-wrapped key
-**Plans**: 2
-
-### Phase 6: Signed commands and first catalog action
-**Goal**: The server invokes a signed definition through a signed command and the agent runs the print spooler action through the full executor pipeline
-**Requirements**: REQ-15, REQ-16, REQ-17
-**Recommended Agents**: engineering-senior-developer, engineering-security-engineer, testing-qa-verification-specialist
-**Success Criteria**:
-- [ ] Restart spooler and clear queue works end to end on Windows
-- [ ] A forced verify failure triggers rollback
-- [ ] Expired, replayed, tampered, revoked and unsigned-definition commands are each rejected by a test
-- [ ] action_run and audit_event rows are written with the agent-signed result
-**Plans**: 4
-
-### Phase 7: Co-signed remote shell
-**Goal**: Technicians open a recorded ConPTY shell only with a hardware-key co-signature the agent verifies
-**Requirements**: REQ-18, REQ-19
-**Recommended Agents**: engineering-senior-developer, engineering-security-engineer, testing-performance-benchmarker
-**Success Criteria**:
-- [ ] No shell opens without a valid WebAuthn assertion from a listed hardware credential
-- [ ] A removed technician is locked out after the next TechnicianList sync
-- [ ] Printing a 1 GB file keeps agent memory under 50 MB
-- [ ] max_duration and liveness timeouts are enforced
-- [ ] The 'IT is connected' indicator shows during sessions; recordings are stored
-**Plans**: 4
-
-### Phase 8: Watchdog and A/B updater
-**Goal**: Agents update themselves from signed releases and recover automatically from bad builds or crashes
-**Requirements**: REQ-21
-**Recommended Agents**: engineering-senior-developer, engineering-infrastructure-devops
-**Success Criteria**:
-- [ ] A signed update applies
-- [ ] A build failing its health check rolls back within 5 minutes
-- [ ] Downgrade and tampered artifacts are rejected
-- [ ] A killed core restarts within 10 seconds
-**Plans**: 3
-
-### Phase 9: MSI packaging
-**Goal**: A silent MSI install enrolls an internal Windows machine end to end
-**Requirements**: REQ-22
-**Recommended Agents**: engineering-infrastructure-devops, testing-qa-verification-specialist
-**Success Criteria**:
-- [ ] Silent install with ENROLL_TOKEN enrolls on Win10, Win11, Server 2019 and Server 2022
-- [ ] Uninstall is clean
-- [ ] MSI repair does not overwrite updater-owned A/B slots
-**Plans**: 2
-
-### Phase 10: Watchdog trust hardening
-**Goal**: The watchdog honors key and artifact revocation on its own: it never accepts a trust manifest older than one it has seen, and never installs a revoked release
-**Requirements**: REQ-24
-**Recommended Agents**: engineering-security-engineer, engineering-senior-developer
-**Success Criteria**:
-- [ ] A release staged with an older manifest than the watchdog has already accepted is rejected
-- [ ] A release whose envelope or artifact hash is on the staged, signed revocation list is rejected by the watchdog
-- [ ] A corrupt or missing state file never lowers the manifest or release floors
-- [ ] The end-to-end update check covers both rejections
-**Plans**: 2
-
-### Phase 11: Shell recording privacy
-**Goal**: Recordings no longer hold typed secrets in the clear: keystrokes are not recorded, files are encrypted at rest, and their size is bounded
-**Requirements**: REQ-25
+### Phase 1: Token classification and PSA app allowlist
+**Goal**: Every bearer token is classified as app-only or user, pinned to the tenant and v2, and the PSA app is admitted only by allowlisted app id with the RMM.Integration role
+**Requirements**: REQ-01
 **Recommended Agents**: engineering-security-engineer, engineering-backend-architect
 **Success Criteria**:
-- [ ] A recording contains output and resize events only; typed input never reaches disk
-- [ ] Recording files are unreadable without the server's recording key; an admin download returns valid asciicast v2
-- [ ] A session that exceeds the per-recording size limit is closed with a stated reason
-- [ ] Recordings made before the change stay downloadable
+- [ ] App tokens with RMM.Integration from an allowlisted app id are accepted; unlisted app ids are rejected
+- [ ] App tokens are rejected on Admin/Technician routes and user tokens on Integration routes; ambiguous tokens are rejected
+- [ ] Tests cover wrong tenant, v1 tokens and missing claims
 **Plans**: 2
 
-### Phase 12: Production deployment profile
-**Goal**: A production deployment cannot start with development shortcuts enabled
-**Requirements**: REQ-26
-**Recommended Agents**: engineering-infrastructure-devops, engineering-security-engineer
+### Phase 2: Role enforcement and technician client scoping
+**Goal**: RMM.Technician is enforced and technicians see only their assigned clients, using the same msp.technician_client table that feeds the signed technician list; shell is Technician/Admin only
+**Requirements**: REQ-02
+**Recommended Agents**: engineering-security-engineer, engineering-backend-architect
 **Success Criteria**:
-- [ ] The dev stack keeps working unchanged through an explicit dev override
-- [ ] With the production profile the API refuses to start when dev tokens, the dev attestation AAGUID or an empty root key set is configured
-- [ ] A production compose file and env template exist with no dev defaults, plus a deployment runbook
-- [ ] CI checks that the production profile rejects each dev shortcut
+- [ ] A technician token cannot read or act on an unassigned client (RLS-backed tests)
+- [ ] Shell grant/open reject Integration and role-less tokens
+- [ ] Integration scope is an explicit client list, never the service bypass
 **Plans**: 2
 
-### Phase 13: Agent version tracking and rollout visibility
-**Goal**: The server records which version every agent runs, so a release rollout can be followed from the API
-**Requirements**: REQ-27
-**Recommended Agents**: engineering-backend-architect, engineering-senior-developer
+### Phase 3: Client and site upsert with offboarding
+**Goal**: The PSA creates and updates clients and sites idempotently by its own ids, and offboards clients without deleting data
+**Requirements**: REQ-03
+**Recommended Agents**: engineering-backend-architect
 **Success Criteria**:
-- [ ] The heartbeat's agent version is stored per agent with the time it was last reported, and a version change writes a device event
-- [ ] The API lists agents with their version and summarizes versions per release rollout
-- [ ] The end-to-end update check reads the new version from the API instead of the agent's health file
-- [ ] OpenAPI is regenerated
+- [ ] Repeated PUTs are idempotent; version conflicts return 409/412
+- [ ] A disabled client blocks new enrollment tokens and actions
+- [ ] Offboard revokes the client's agents and is audited
 **Plans**: 2
 
-## Milestones
+### Phase 4: Device and inventory API
+**Goal**: The PSA and technicians can list and read devices with full inventory through scoped, cursor-paginated endpoints
+**Requirements**: REQ-04
+**Recommended Agents**: engineering-backend-architect, testing-api-tester
+**Success Criteria**:
+- [ ] Device list filters by client, site, status and updated_since with signed cursors and limit <= 200
+- [ ] Device detail returns typed inventory, volumes, inventory JSONB and agent version
+- [ ] Cross-client reads are impossible under every role
+**Plans**: 2
 
-### Milestone 1: v1 backend
-- **Phases**: 1-13
-- **Goal**: A security-first RMM backend and Windows agent: signed catalog actions and scripts only, outbound-only agent, tenant-isolated Postgres, installer and production deployment profile
-- **Status**: Archived
-- **Completed**: 2026-12-17
+### Phase 5: Events, action-run and enrollment-token APIs
+**Goal**: Device history, action-run history and enrollment tokens are readable (and tokens revocable) with the same conventions
+**Requirements**: REQ-05
+**Recommended Agents**: engineering-backend-architect, testing-api-tester
+**Success Criteria**:
+- [ ] Device event timeline and action-run list paginate and scope correctly
+- [ ] Enrollment tokens can be listed and revoked; a revoked token cannot enroll
+**Plans**: 2
+
+### Phase 6: Metrics query API
+**Goal**: Per-device metric series are queryable with hard limits that protect the database
+**Requirements**: REQ-06
+**Recommended Agents**: engineering-backend-architect, testing-performance-benchmarker
+**Success Criteria**:
+- [ ] Windows over 30 days or beyond retention are rejected; buckets come from a fixed set; responses never exceed 2000 points
+- [ ] Queries run under a statement timeout and a per-caller rate limit
+- [ ] Reads go through the client-scoped metrics view
+**Plans**: 2
+
+### Phase 7: Catalog read and on-behalf-of actions
+**Goal**: Technicians in the PSA run signed catalog actions with their own authority via OBO tokens, audited by name
+**Requirements**: REQ-07
+**Recommended Agents**: engineering-security-engineer, engineering-backend-architect
+**Success Criteria**:
+- [ ] Catalog read lists signed definitions without exposing anything signable
+- [ ] An OBO technician token runs an action only within the technician's client scope; the Integration identity cannot
+- [ ] Audit records technician oid and name with via=<psa appid>
+**Plans**: 2
+
+### Phase 8: Webhook subscriptions and outbox
+**Goal**: Subscriptions are managed through the API and every relevant change writes a client-scoped outbox row in the same transaction
+**Requirements**: REQ-09
+**Recommended Agents**: engineering-backend-architect, engineering-security-engineer
+**Success Criteria**:
+- [ ] Subscription create/rotate/delete is admin-only and audited; the secret is shown once and stored encrypted
+- [ ] device.*, action_run.*, enrollment_token.used and client.offboarded changes produce outbox rows atomically
+- [ ] Payloads carry only id, type and resource URL
+**Plans**: 2
+
+### Phase 9: notify delivery service with egress guards
+**Goal**: A separate notify process signs and delivers webhooks reliably, and is the only server process allowed outbound connections
+**Requirements**: REQ-10
+**Recommended Agents**: engineering-security-engineer, engineering-infrastructure-devops
+**Success Criteria**:
+- [ ] Deliveries carry valid Standard Webhooks signatures; dual secrets work during rotation
+- [ ] Retries back off to dead-letter after ~24h; dead letters can be listed and replayed
+- [ ] Non-HTTPS, non-allowlisted, private, loopback, link-local and metadata targets and redirects are refused (tests)
+- [ ] Compose and production profiles give egress only to notify
+**Plans**: 3
+
+### Phase 10: Audit read API and ticket-request events
+**Goal**: Audit events are queryable per client, and failures that need a human become ticket.requested webhooks for the PSA
+**Requirements**: REQ-08, REQ-11
+**Recommended Agents**: engineering-backend-architect, engineering-security-engineer
+**Success Criteria**:
+- [ ] Audit read is scoped and paginated; each audit read is itself audited
+- [ ] A failed action run and a device going offline emit ticket.requested with a resource URL
+- [ ] No PSA credentials are stored anywhere in RMM
+**Plans**: 2
+
+### Phase 11: On-demand inventory scan
+**Goal**: Technicians can trigger a fresh inventory from the PSA through a signed Collect command, delivered in a signed agent release
+**Requirements**: REQ-12
+**Recommended Agents**: engineering-senior-developer, testing-qa-verification-specialist
+**Success Criteria**:
+- [ ] The agent accepts Collect for inventory only, verified like any server-signed command, rate-limited per device
+- [ ] POST /devices/{id}/inventory-scan updates inventory_at within seconds end to end
+- [ ] Release build and update path verified; resource use stays within budget
+**Plans**: 3
+
+### Phase 12: Bulk actions with dry run and confirmation
+**Goal**: One signed action can run across a filtered set of a client's devices safely
+**Requirements**: REQ-13
+**Recommended Agents**: engineering-backend-architect, engineering-security-engineer
+**Success Criteria**:
+- [ ] Dry run returns the matching devices and a short-lived confirmation token; execution without it fails
+- [ ] Requests over the device cap or spanning clients are rejected
+- [ ] Dispatch is staggered and each device gets its own audited action run
+**Plans**: 2
+
+### Phase 13: Agent resource-budget check in CI
+**Goal**: CI fails if the agent's idle memory or inventory-scan CPU regresses beyond the budget
+**Requirements**: REQ-14
+**Recommended Agents**: testing-performance-benchmarker, engineering-infrastructure-devops
+**Success Criteria**:
+- [ ] A CI job samples agent memory and CPU idle and during a scan and records the numbers as an artifact
+- [ ] The job fails above the configured margin over baseline and passes on current code
+**Plans**: 2
+
+### Phase 14: API contract check and end-to-end PSA simulator
+**Goal**: The OpenAPI contract is protected against breaking changes and a simulator proves the whole PSA flow
+**Requirements**: REQ-15
+**Recommended Agents**: testing-api-tester, testing-qa-verification-specialist
+**Success Criteria**:
+- [ ] CI fails on removed or renamed paths, fields or enum values within v1
+- [ ] The simulator syncs a client and site, enrolls an agent, reads device data, runs an OBO action and verifies a signed webhook end to end
+**Plans**: 2
 
 ## Progress
 
 | Phase | Plans | Completed | Status |
 |-------|-------|-----------|--------|
-| 1 | 3 | 3 | Complete (Archived) |
-| 2 | 4 | 4 | Complete (Archived) |
-| 3 | 5 | 5 | Complete (Archived) |
-| 4 | 3 | 3 | Complete (Archived) |
-| 5 | 2 | 2 | Complete (Archived) |
-| 6 | 4 | 4 | Complete (Archived) |
-| 7 | 4 | 4 | Complete (Archived) |
-| 8 | 3 | 3 | Complete (Archived) |
-| 9 | 2 | 2 | Complete (Archived) |
-| 10 | 2 | 2 | Complete (Archived) |
-| 11 | 2 | 2 | Complete (Archived) |
-| 12 | 2 | 2 | Complete (Archived) |
-| 13 | 2 | 2 | Complete (Archived) |
+| 1 | 2 | 0 | Pending |
+| 2 | 2 | 0 | Pending |
+| 3 | 2 | 0 | Pending |
+| 4 | 2 | 0 | Pending |
+| 5 | 2 | 0 | Pending |
+| 6 | 2 | 0 | Pending |
+| 7 | 2 | 0 | Pending |
+| 8 | 2 | 0 | Pending |
+| 9 | 3 | 0 | Pending |
+| 10 | 2 | 0 | Pending |
+| 11 | 3 | 0 | Pending |
+| 12 | 2 | 0 | Pending |
+| 13 | 2 | 0 | Pending |
+| 14 | 2 | 0 | Pending |
