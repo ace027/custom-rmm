@@ -2,12 +2,12 @@
 
 ## Current Position
 - **Phase**: 2 of 14 (executing)
-- **Status**: Phase 2 executing — Plan 02-01 complete
-- **Last Activity**: Plan 02-01 execution (2026-12-17)
+- **Status**: Phase 2 executing — Plan 02-02 complete
+- **Last Activity**: Plan 02-02 execution (2026-12-17)
 
 ## Progress
 ```
-[##..................] 10% — 3/30 plans complete
+[##..................] 13% — 4/30 plans complete
 ```
 
 ## Recent Decisions
@@ -33,3 +33,4 @@ Run `/triad:build` to execute Phase 2: Role enforcement and technician client sc
 ## Phase 2 Results
 (build started 2026-12-17)
 - Plan 02-01 (Wave 1): Technician role and scoped Caller extractor — Complete
+- Plan 02-02 (Wave 2): Shell role gate and RLS-backed scoping tests — Complete

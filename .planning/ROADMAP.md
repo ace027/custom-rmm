@@ -162,7 +162,7 @@
 | Phase | Plans | Completed | Status |
 |-------|-------|-----------|--------|
 | 1 | 2 | 2 | Complete |
-| 2 | 2 | 1 | In Progress |
+| 2 | 2 | 2 | Executed |
 | 3 | 2 | 0 | Pending |
 | 4 | 2 | 0 | Pending |
 | 5 | 2 | 0 | Pending |
