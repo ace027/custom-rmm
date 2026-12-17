@@ -11,7 +11,7 @@
 - [x] Phase 7: Catalog read and on-behalf-of actions (2 plans)
 - [x] Phase 8: Webhook subscriptions and outbox (2 plans)
 - [x] Phase 9: notify delivery service with egress guards (3 plans)
-- [ ] Phase 10: Audit read API and ticket-request events (2 plans)
+- [x] Phase 10: Audit read API and ticket-request events (2 plans)
 - [ ] Phase 11: On-demand inventory scan (3 plans)
 - [ ] Phase 12: Bulk actions with dry run and confirmation (2 plans)
 - [ ] Phase 13: Agent resource-budget check in CI (2 plans)
@@ -170,7 +170,7 @@
 | 7 | 2 | 2 | Complete |
 | 8 | 2 | 2 | Complete |
 | 9 | 4 | 4 | Complete |
-| 10 | 2 | 2 | Executed |
+| 10 | 2 | 2 | Complete |
 | 11 | 3 | 0 | Pending |
 | 12 | 2 | 0 | Pending |
 | 13 | 2 | 0 | Pending |
