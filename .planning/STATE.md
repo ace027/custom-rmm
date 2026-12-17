@@ -2,8 +2,8 @@
 
 ## Current Position
 - **Phase**: 12 of 14 (executing)
-- **Status**: Phase 12 executing — Plan 12-01 complete
-- **Last Activity**: Plan 12-01 execution (2026-12-17)
+- **Status**: Phase 12 executing — Plan 12-02 failed
+- **Last Activity**: Plan 12-02 execution (2026-12-17)
 
 ## Progress
 ```
@@ -92,3 +92,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 (build started 2026-12-17)
 - Plan 12-01 (Wave 1): Bulk action dry run, confirmation token and staggered dispatch — BLOCKED: `ActorInfo` is built as a full struct literal in `crates/rmm-api/src/scan.rs:190`, which is not in `files_modified`. Adding `pub bulk_id: Option<Uuid>` makes that file fail to compile.
 - Plan 12-01 (Wave 1): Bulk action dry run, confirmation token and staggered dispatch — Complete
+- Plan 12-02 (Wave 2): Device cap setting and bulk-action runbook — PARTIAL: RMM_BULK_DEVICE_CAP is read at startup and passed to `AppState::with_bulk_cap`. The default is 50. A value that is not a number or is below 1 stops startup. The runbook and the env example are written
