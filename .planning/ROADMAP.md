@@ -170,7 +170,7 @@
 | 7 | 2 | 2 | Complete |
 | 8 | 2 | 2 | Complete |
 | 9 | 4 | 4 | Complete |
-| 10 | 2 | 0 | Planned |
+| 10 | 2 | 1 | In Progress |
 | 11 | 3 | 0 | Pending |
 | 12 | 2 | 0 | Pending |
 | 13 | 2 | 0 | Pending |
