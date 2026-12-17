@@ -23,7 +23,7 @@ A security-first remote monitoring and management backend written as a Rust Carg
 
 ## Run a test server
 
-Prerequisites: Docker with the Compose plugin (daemon running), Rust (`cargo`), `openssl`, `curl`, `pkg-config` and `libpcsclite-dev`. `dev-up.sh` checks them first and lists what is missing.
+Prerequisites: Docker with the Compose and Buildx plugins (daemon running), Rust (`cargo`), `openssl`, `curl`, `pkg-config` and `libpcsclite-dev`. `dev-up.sh` checks them first and lists what is missing. Install steps for Ubuntu 24.04 and Debian 12: [docs/dev-environment.md](docs/dev-environment.md#installing-them-on-ubuntu-2404).
 
 ```sh
 scripts/dev-up.sh              # build, start and wait until healthy (first run takes minutes)
@@ -31,6 +31,8 @@ scripts/dev-down.sh [--wipe]   # stop; --wipe also deletes volumes, deploy/.env 
 ```
 
 On success `dev-up.sh` prints the API base URL (`https://localhost`), the CA to trust (`deploy/dev/certs/ca.pem`), a command to mint an admin token and a sample `curl`. Use `RMM_HTTPS_PORT=8443 scripts/dev-up.sh` when port 443 needs privileges (rootless Docker). Details: [docs/dev-environment.md](docs/dev-environment.md).
+
+Testing a Windows agent against it: [docs/runbooks/dev-windows-agent.md](docs/runbooks/dev-windows-agent.md).
 
 ## Quick commands
 

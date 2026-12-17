@@ -9,12 +9,48 @@ WebSocket), nginx with TLS, and the `rmm-server` processes `api`, `ingest`,
 
 ## Prerequisites
 
-- Docker with the Compose plugin
+- Docker with the Compose and Buildx plugins
 - `openssl`, `curl`, `python3`
 - `pkg-config` and `libpcsclite-dev` (`rmm-sign` links libpcsclite)
 - Rust toolchain from `rust-toolchain.toml`
 - `sqlx-cli` for refreshing offline query data:
   `cargo install sqlx-cli --no-default-features --features rustls,postgres --locked`
+
+### Installing them on Ubuntu 24.04
+
+The same steps work on Debian 12, except for Docker (see below).
+
+1. System packages. `build-essential` provides the C compiler and linker
+   Rust needs.
+
+   ```sh
+   sudo apt update
+   sudo apt install -y build-essential pkg-config libpcsclite-dev openssl curl python3 git
+   ```
+
+2. Docker and the Compose plugin, from Ubuntu's packages:
+
+   ```sh
+   sudo apt install -y docker.io docker-compose-v2 docker-buildx
+   sudo systemctl enable --now docker
+   sudo usermod -aG docker "$USER"   # then log out and back in (or: newgrp docker)
+   docker run --rm hello-world && docker compose version && docker buildx version
+   ```
+
+   For Docker's latest releases, or on Debian 12, install `docker-ce`, `docker-buildx-plugin` and
+   `docker-compose-plugin` from Docker's own apt repository instead
+   (docs.docker.com/engine/install).
+
+3. Rust via rustup. The first `cargo` command in the repository installs the
+   version pinned in `rust-toolchain.toml` and its components and targets.
+
+   ```sh
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+   . "$HOME/.cargo/env"
+   cargo --version   # run inside the repository: reports the pinned version
+   ```
+
+Then run `scripts/dev-up.sh`. Its preflight lists anything still missing.
 
 ## Commands
 
@@ -81,6 +117,8 @@ Certificates live in the gitignored `deploy/dev/certs`. Trust `ca.pem` in your
 OS store, or pass `--cacert deploy/dev/certs/ca.pem` to curl. The server key is
 mode 0644 so the nginx container can read it; this is acceptable only for the
 gitignored local dev directory. The CA key is mode 0600.
+
+To run a Windows agent against the dev stack (for example on a Hyper-V VM), see [runbooks/dev-windows-agent.md](runbooks/dev-windows-agent.md).
 
 ## sqlx offline data
 
