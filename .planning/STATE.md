@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 11 of 14 (planned)
-- **Status**: Phase 11 planned -- 3 plans across 2 waves
-- **Last Activity**: Phase 11 planning (2026-12-17)
+- **Phase**: 11 of 14 (executing)
+- **Status**: Phase 11 executing — Plan 11-02 failed
+- **Last Activity**: Plan 11-02 execution (2026-12-17)
 
 ## Progress
 ```
-[##############......] 70% — 22/31 plans complete
+[##############......] 74% — 23/31 plans complete
 ```
 
 ## Recent Decisions
@@ -78,3 +78,8 @@ Run `/triad:build` to execute Phase 11: On-demand inventory scan
 (build started 2026-12-17)
 - Plan 10-01 (Wave 1): Offline tracking, ticket events and audit queries in rmm-db — Complete
 - Plan 10-02 (Wave 2): Audit read API, offline sweep loop and device offline field — Complete
+
+## Phase 11 Results
+(build started 2026-12-17)
+- Plan 11-01 (Wave 1): Agent accepts Collect inventory with coalescing — Complete
+- Plan 11-02 (Wave 1): inventory-scan endpoint — FAILED: Verification failed: bash -c 'SQLX_OFFLINE=true DATABASE_URL="postgres://rmm:$(sed -n s/^RMM_PG_PASSWORD=//p deploy/.env)@localhost:5432/rmm" cargo test -p rmm-api'
