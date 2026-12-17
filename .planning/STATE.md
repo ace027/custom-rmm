@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 1 of 14 (partial — 1 plan(s) failed)
-- **Status**: Phase 1 partial — 01-01 failed, stopped after wave 1, review needed
-- **Last Activity**: Plan 01-01 execution (2026-12-17)
+- **Phase**: 1 of 14 (planned)
+- **Status**: Phase 1 planned -- 2 plans across 2 waves
+- **Last Activity**: Phase 1 planning (2026-12-17)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Fix the failed plans and run `/triad:build` again (completed plans are kept), or run `/triad:review`
+Run `/triad:build` to execute Phase 1: Token classification and PSA app allowlist
 
 ## Phase 1 Results
 (build started 2026-12-17)
