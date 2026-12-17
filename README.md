@@ -32,6 +32,8 @@ scripts/dev-down.sh [--wipe]   # stop; --wipe also deletes volumes, deploy/.env 
 
 On success `dev-up.sh` prints the API base URL (`https://localhost`), the CA to trust (`deploy/dev/certs/ca.pem`), a command to mint an admin token and a sample `curl`. Use `RMM_HTTPS_PORT=8443 scripts/dev-up.sh` when port 443 needs privileges (rootless Docker). Details: [docs/dev-environment.md](docs/dev-environment.md).
 
+Testing a Windows agent against it: [docs/runbooks/dev-windows-agent.md](docs/runbooks/dev-windows-agent.md).
+
 ## Quick commands
 
 ```sh

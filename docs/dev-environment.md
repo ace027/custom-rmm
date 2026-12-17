@@ -118,6 +118,8 @@ OS store, or pass `--cacert deploy/dev/certs/ca.pem` to curl. The server key is
 mode 0644 so the nginx container can read it; this is acceptable only for the
 gitignored local dev directory. The CA key is mode 0600.
 
+To run a Windows agent against the dev stack (for example on a Hyper-V VM), see [runbooks/dev-windows-agent.md](runbooks/dev-windows-agent.md).
+
 ## sqlx offline data
 
 `rmm-db` uses `sqlx::query_scalar!`. With the stack up run:

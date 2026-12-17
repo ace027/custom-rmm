@@ -2,6 +2,8 @@
 
 The installer is a per-machine, x64, unsigned MSI built from `installer/wix/Package.wxs`.
 
+The binaries link the C runtime statically (`.cargo/config.toml`), so the target machine needs no VC++ Redistributable. CI enforces this with `scripts/check-windows-crt.sh`.
+
 ## Prerequisites (build machine, Windows)
 
 - Rust toolchain and the repo checkout

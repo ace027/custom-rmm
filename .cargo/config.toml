@@ -1,0 +1,9 @@
+# Link the C runtime statically on Windows so the binaries need no VC++
+# Redistributable (a machine without it silently fails to start the agent).
+# /IGNORE:4099 silences LNK4099 (missing Microsoft PDBs for the static CRT
+# libs); it is understood by both lld-link and MSVC link.exe.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/IGNORE:4099"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/IGNORE:4099"]
