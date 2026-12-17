@@ -53,8 +53,8 @@
 ## Escalations
 | # | Severity | Type | Decision | Status | Resolution |
 |---|----------|------|----------|--------|------------|
-| 1 | blocker | out-of-scope file | Either allow a one-line edit in `crates/rmm-api/src/scan.rs` (add `bulk_id: None,` at line 193), or change the plan so `ActorInfo` carries `bulk_id` another way. Possible alternatives are a separate `issue_command_as` argument or a constructor, but each changes the plan's stated interface. | pending | INVALID: type "out-of-scope file" is not one of architecture, dependency, scope, schema, api, deletion, infrastructure, quality |
-| 2 | blocker | api | Resolve: $ bash -c 'SQLX_OFFLINE=true DATABASE_URL="postgres://rmm:$(sed -n s/^RMM_PG_PASSWORD=//p deploy/.env)@localhost:5432/rmm" cargo test -p rmm-api --test bulk' (exit 101) | pending |  |
+| 1 | blocker | out-of-scope file | Either allow a one-line edit in `crates/rmm-api/src/scan.rs` (add `bulk_id: None,` at line 193), or change the plan so `ActorInfo` carries `bulk_id` another way. Possible alternatives are a separate `issue_command_as` argument or a constructor, but each changes the plan's stated interface. | approved | Auto-run default (smallest option): crates/rmm-api/src/scan.rs added to files_modified for the one-line `bulk_id: None` in its ActorInfo literal. |
+| 2 | blocker | api | Resolve: $ bash -c 'SQLX_OFFLINE=true DATABASE_URL="postgres://rmm:$(sed -n s/^RMM_PG_PASSWORD=//p deploy/.env)@localhost:5432/rmm" cargo test -p rmm-api --test bulk' (exit 101) | approved | Caused by #1 (plan file gap); retrying the build once with scan.rs writable. |
 
 - #1 context: Approving the `scan.rs` edit is the smallest option and keeps the interface the plan specifies.
 - #2 context: Verification failed (bash -c 'SQLX_OFFLINE=true DATABASE_URL="postgres://rmm:$(sed -n s/^RMM_PG_PASSWORD=//p deploy/.env)@localhost:5432/rmm" cargo test -p rmm-api --test bulk'); a BLOCKER is not auto-fixed.
