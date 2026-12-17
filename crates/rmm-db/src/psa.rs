@@ -124,8 +124,11 @@ pub async fn upsert_client(
         .fetch_optional(&mut **tx)
         .await?;
     if existing.is_none() {
+        if if_match.is_some() {
+            return Ok(Upsert::VersionMismatch { current: 0 });
+        }
         let inserted = query(sqlx::AssertSqlSafe(format!(
-            "insert into tenant.client (id, psa_company_id, name, status)
+            "insert into tenant.client(id, psa_company_id, name, status)
              values ($1, $2, $3, coalesce($4, 'active'))
              on conflict (psa_company_id) do nothing returning {CLIENT_COLS}"
         )))
@@ -186,8 +189,11 @@ pub async fn upsert_site(
         .fetch_optional(&mut **tx)
         .await?;
     if existing.is_none() {
+        if if_match.is_some() {
+            return Ok(Upsert::VersionMismatch { current: 0 });
+        }
         let inserted = query(sqlx::AssertSqlSafe(format!(
-            "insert into tenant.site (id, client_id, psa_site_id, name, timezone)
+            "insert into tenant.site(id, client_id, psa_site_id, name, timezone)
              values ($1, $2, $3, $4, coalesce($5, 'UTC'))
              on conflict (psa_site_id) do nothing returning {SITE_COLS}"
         )))
@@ -239,6 +245,11 @@ pub async fn offboard_client(tx: &mut Tx<'_>, client_id: Uuid) -> Result<Vec<Age
     .bind(client_id)
     .execute(&mut **tx)
     .await?;
+    // Tokens issued before the offboard must not enroll new agents.
+    query("update tenant.enrollment_token set revoked = true where client_id = $1 and not revoked")
+        .bind(client_id)
+        .execute(&mut **tx)
+        .await?;
     let rows = query(
         "update tenant.agent set status = 'revoked'
          where client_id = $1 and status in ('active', 'suspect_clone', 'revoked')

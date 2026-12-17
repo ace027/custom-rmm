@@ -60,6 +60,12 @@ async fn client_upsert_versions(pool: PgPool) {
             .unwrap(),
         Upsert::VersionMismatch { current: 2 }
     );
+    assert_eq!(
+        psa::upsert_client(&mut tx, uid(108), "NEW", "X", None, Some(3))
+            .await
+            .unwrap(),
+        Upsert::VersionMismatch { current: 0 }
+    );
     tx.commit().await.unwrap();
 }
 
@@ -177,7 +183,30 @@ async fn offboard_revokes_active_agents_and_deletes_nothing(pool: PgPool) {
         count(&mut tx, "tenant.agent").await,
     );
 
+    let token_hash = [7u8; 32];
+    repo::create_enrollment_token(
+        &mut tx,
+        repo::NewToken {
+            client_id: id,
+            site_id: site,
+            token_hash,
+            expires_at: sqlx::types::chrono::DateTime::<sqlx::types::chrono::Utc>::MAX_UTC,
+            max_uses: 5,
+            allow_reattach: false,
+            created_by: "test".into(),
+        },
+    )
+    .await
+    .unwrap();
+
     let revoked = psa::offboard_client(&mut tx, id).await.unwrap();
+    assert!(
+        repo::consume_enrollment_token(&mut tx, &token_hash)
+            .await
+            .unwrap()
+            .is_none(),
+        "pre-offboard token must be unusable"
+    );
     assert_eq!(revoked.len(), 1);
     assert_eq!(
         (revoked[0].id, revoked[0].status.as_str()),
