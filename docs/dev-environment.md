@@ -11,6 +11,7 @@ WebSocket), nginx with TLS, and the `rmm-server` processes `api`, `ingest`,
 
 - Docker with the Compose plugin
 - `openssl`, `curl`, `python3`
+- `pkg-config` and `libpcsclite-dev` (`rmm-sign` links libpcsclite)
 - Rust toolchain from `rust-toolchain.toml`
 - `sqlx-cli` for refreshing offline query data:
   `cargo install sqlx-cli --no-default-features --features rustls,postgres --locked`
@@ -19,12 +20,17 @@ WebSocket), nginx with TLS, and the `rmm-server` processes `api`, `ingest`,
 
 - `scripts/dev-up.sh` creates `deploy/.env` from `deploy/.env.example` if
   missing, generates dev certificates, builds `rmm-server:dev` and starts the
-  stack, waiting until every service is healthy.
+  stack, waiting until every service is healthy. It first checks the host
+  prerequisites and lists every missing one, then ends with a summary (API URL,
+  CA file, token command, sample `curl`).
+- `scripts/dev-down.sh` stops the stack; `--wipe` also removes volumes,
+  `deploy/.env` and `deploy/dev` (uses root or `sudo -n` for the uid 10001
+  recording key), so the next `dev-up.sh` starts fresh.
 - `scripts/smoke-dev.sh` runs `dev-up.sh` and asserts TLS, the NATS WebSocket
   upgrade through nginx, JetStream health, the timescaledb extension and the
   schemas `tenant`, `msp`, `ts_private`, `rmm`.
 - `scripts/dev-certs.sh [--force]` regenerates the dev CA and server cert.
-- Reset all data: `docker compose -f deploy/compose.yaml down -v`.
+- Reset all data: `scripts/dev-down.sh --wipe` (keep the generated state with `docker compose -f deploy/compose.yaml down -v`).
 
 ## Ports
 

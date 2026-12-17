@@ -21,6 +21,17 @@ A security-first remote monitoring and management backend written as a Rust Carg
 
 `xtask/` holds developer automation.
 
+## Run a test server
+
+Prerequisites: Docker with the Compose plugin (daemon running), Rust (`cargo`), `openssl`, `curl`, `pkg-config` and `libpcsclite-dev`. `dev-up.sh` checks them first and lists what is missing.
+
+```sh
+scripts/dev-up.sh              # build, start and wait until healthy (first run takes minutes)
+scripts/dev-down.sh [--wipe]   # stop; --wipe also deletes volumes, deploy/.env and deploy/dev
+```
+
+On success `dev-up.sh` prints the API base URL (`https://localhost`), the CA to trust (`deploy/dev/certs/ca.pem`), a command to mint an admin token and a sample `curl`. Use `RMM_HTTPS_PORT=8443 scripts/dev-up.sh` when port 443 needs privileges (rootless Docker). Details: [docs/dev-environment.md](docs/dev-environment.md).
+
 ## Quick commands
 
 ```sh
