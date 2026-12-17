@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 4 of 14 (planned)
-- **Status**: Phase 4 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 4 planning (2026-12-17)
+- **Phase**: 4 of 14 (executing)
+- **Status**: Phase 4 executing — Plan 04-01 complete
+- **Last Activity**: Plan 04-01 execution (2026-12-17)
 
 ## Progress
 ```
-[####................] 20% — 6/30 plans complete
+[####................] 23% — 7/30 plans complete
 ```
 
 ## Recent Decisions
@@ -40,3 +40,7 @@ Run `/triad:build` to execute Phase 4: Device and inventory API
 - Plan 03-01 (Wave 1): PSA id schema and client/site upsert repository — Complete
 - Plan 03-02 (Wave 2): Integration client/site routes, offboard and disabled-client blocks — PARTIAL: tests/shell.rs is not in files_modified.
 - Plan 03-02 (Wave 2): Integration client/site routes, offboard and disabled-client blocks — Complete
+
+## Phase 4 Results
+(build started 2026-12-17)
+- Plan 04-01 (Wave 1): Device updated_at and keyset device queries — Complete
