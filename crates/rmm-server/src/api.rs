@@ -74,6 +74,14 @@ pub async fn build_router() -> Result<Router> {
         "RMM_RECORDING_MAX_BYTES must be at least 1"
     );
 
+    let bulk_cap: usize = crate::env_or(
+        "RMM_BULK_DEVICE_CAP",
+        &rmm_api::state::DEFAULT_BULK_CAP.to_string(),
+    )
+    .parse()
+    .context("RMM_BULK_DEVICE_CAP must be a whole number of devices")?;
+    anyhow::ensure!(bulk_cap >= 1, "RMM_BULK_DEVICE_CAP must be at least 1");
+
     let webhook_key = match std::env::var("RMM_WEBHOOK_KEY_FILE") {
         Ok(p) if !p.trim().is_empty() => Some(
             rmm_api::recording_crypto::load_key(std::path::Path::new(p.trim()))
@@ -89,7 +97,8 @@ pub async fn build_router() -> Result<Router> {
     let state = AppState::new(pool, authenticator, nats, roots, nats_public_url)
         .with_command_key(command_key)
         .with_recording(recording_keys, recording_max_bytes)
-        .with_webhook_key(webhook_key);
+        .with_webhook_key(webhook_key)
+        .with_bulk_cap(bulk_cap);
 
     let retention_days: u32 = crate::env_or(
         "RMM_RECORDING_RETENTION_DAYS",

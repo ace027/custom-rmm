@@ -6,7 +6,7 @@
 //! server command key and published to the target agent's own JetStream
 //! consumer on the `CMD` stream.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -378,6 +378,68 @@ pub struct ActorInfo<'a> {
     pub name: &'a str,
     /// PSA application id when the token was minted on behalf of the user.
     pub via: Option<&'a str>,
+    /// Bulk action this command belongs to.
+    pub bulk_id: Option<Uuid>,
+}
+
+/// A definition that passed every check for being invoked with `params`.
+pub(crate) struct Invocation {
+    envelope: Vec<u8>,
+    def: Definition,
+    policy_hash: [u8; 32],
+    params: BTreeMap<String, ciborium::Value>,
+    params_json: JsonValue,
+}
+
+/// Decode a hex definition content id.
+pub(crate) fn decode_content_id(s: &str) -> Result<Vec<u8>, ApiError> {
+    data_encoding::HEXLOWER_PERMISSIVE
+        .decode(s.as_bytes())
+        .ok()
+        .filter(|b| b.len() == 32)
+        .ok_or_else(|| unprocessable("definition_content_id must be 32 bytes of hex"))
+}
+
+/// Load the definition `content_id`, verify it against the stored trust
+/// artifacts and validate `params` against it.
+pub(crate) async fn check_invocation(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    content_id: &[u8],
+    params: &JsonValue,
+) -> Result<Invocation, ApiError> {
+    let row = actions::definition_by_content_id(tx, content_id)
+        .await?
+        .ok_or_else(|| unprocessable("unknown definition"))?;
+    let store = load_trust(tx, state).await?;
+    let (def, _) = check_definition(&store, &row.envelope)?;
+    let manifest = store
+        .manifest()
+        .ok_or_else(|| unprocessable("no trusted manifest is stored"))?;
+    if !manifest.capability_ceiling.contains(&def.capability) {
+        return Err(unprocessable("capability is outside the signed ceiling"));
+    }
+    if !params.is_null() && !params.is_object() {
+        return Err(unprocessable("params must be an object"));
+    }
+    let params_json = if params.is_null() {
+        JsonValue::Object(Default::default())
+    } else {
+        params.clone()
+    };
+    let parsed = serde_json::from_value(params_json.clone())
+        .map_err(|e| unprocessable(format!("params: {e}")))?;
+    validate_params(&def, &parsed).map_err(unprocessable)?;
+    let policy_hash: [u8; 32] =
+        Sha256::digest(to_canonical_vec(&manifest.capability_ceiling).map_err(ApiError::internal)?)
+            .into();
+    Ok(Invocation {
+        envelope: row.envelope,
+        def,
+        policy_hash,
+        params: parsed,
+        params_json,
+    })
 }
 
 /// Validate, sign, record and publish a command that invokes a definition on
@@ -406,11 +468,7 @@ pub async fn issue_command_as(
     req: &IssueRequest,
 ) -> Result<Issued, ApiError> {
     let key = command_key(state)?;
-    let content_id = data_encoding::HEXLOWER_PERMISSIVE
-        .decode(req.definition_content_id.as_bytes())
-        .ok()
-        .filter(|b| b.len() == 32)
-        .ok_or_else(|| unprocessable("definition_content_id must be 32 bytes of hex"))?;
+    let content_id = decode_content_id(&req.definition_content_id)?;
 
     let mut tx = begin_scoped(&state.pool, scope, actor).await?;
     let agent = agent_for_telemetry(&mut tx, agent_id)
@@ -427,38 +485,19 @@ pub async fn issue_command_as(
     if agent.status != "active" {
         return Err(ApiError::Conflict("agent is not active".into()));
     }
-    let row = actions::definition_by_content_id(&mut tx, &content_id)
-        .await?
-        .ok_or_else(|| unprocessable("unknown definition"))?;
-    let store = load_trust(&mut tx, state).await?;
-    let (def, _) = check_definition(&store, &row.envelope)?;
-    let manifest = store
-        .manifest()
-        .ok_or_else(|| unprocessable("no trusted manifest is stored"))?;
-    if !manifest.capability_ceiling.contains(&def.capability) {
-        return Err(unprocessable("capability is outside the signed ceiling"));
-    }
-    if !req.params.is_null() && !req.params.is_object() {
-        return Err(unprocessable("params must be an object"));
-    }
-    let params_json = if req.params.is_null() {
-        JsonValue::Object(Default::default())
-    } else {
-        req.params.clone()
-    };
-    let params = serde_json::from_value(params_json.clone())
-        .map_err(|e| unprocessable(format!("params: {e}")))?;
-    validate_params(&def, &params).map_err(unprocessable)?;
-
-    let policy_hash: [u8; 32] =
-        Sha256::digest(to_canonical_vec(&manifest.capability_ceiling).map_err(ApiError::internal)?)
-            .into();
+    let Invocation {
+        envelope,
+        def,
+        policy_hash,
+        params,
+        params_json,
+    } = check_invocation(state, &mut tx, &content_id, &req.params).await?;
     let (cmd_id, cmd) = new_command(
         agent_id,
         agent.client_id,
         policy_hash,
         CommandBody::Invoke {
-            definition: KeyBytes(row.envelope.clone()),
+            definition: KeyBytes(envelope),
             params,
         },
     )?;
@@ -487,21 +526,25 @@ pub async fn issue_command_as(
         },
     )
     .await?;
+    let mut detail = serde_json::json!({
+        "cmd_id": cmd_id,
+        "definition": def.id,
+        "version": def.version,
+        "definition_content_id": hex(&content_id),
+        "tech_oid": info.oid,
+        "tech_name": info.name,
+        "via": info.via,
+    });
+    if let Some(bulk_id) = info.bulk_id {
+        detail["bulk_id"] = serde_json::json!(bulk_id);
+    }
     repo::insert_audit(
         &mut tx,
         actor,
         "action.issue",
         Some(agent.client_id),
         &format!("agent:{agent_id}"),
-        &serde_json::json!({
-            "cmd_id": cmd_id,
-            "definition": def.id,
-            "version": def.version,
-            "definition_content_id": hex(&content_id),
-            "tech_oid": info.oid,
-            "tech_name": info.name,
-            "via": info.via,
-        }),
+        &detail,
     )
     .await?;
     // Publish before committing so a failed publish leaves no orphan `queued` run.
@@ -545,6 +588,7 @@ pub async fn issue_action(
         oid: claims.identity(),
         name: &claims.name,
         via: caller.via.as_deref(),
+        bulk_id: None,
     };
     let issued =
         issue_command_as(&state, &caller.scope, &claims.actor(), info, agent_id, &req).await?;
