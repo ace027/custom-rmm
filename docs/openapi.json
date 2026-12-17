@@ -1228,7 +1228,7 @@
         "tags": [
           "devices"
         ],
-        "summary": "List devices visible to the caller, oldest change first (by `change_seq`).",
+        "summary": "List devices visible to the caller, by id; with `since_seq`, oldest change\nfirst (by `change_seq`).",
         "operationId": "list_devices",
         "parameters": [
           {
@@ -4345,7 +4345,7 @@
             "items": {
               "$ref": "#/components/schemas/DeviceItem"
             },
-            "description": "Devices ordered by `(change_seq, id)`. Rows written by a transaction\nthat is still open (or older than one) appear only after it finishes."
+            "description": "Devices ordered by `id`. With `since_seq` they are ordered by\n`(change_seq, id)` instead, and a change appears only once every\ntransaction older than it has finished, so a sync never skips one."
           },
           "next_cursor": {
             "type": [

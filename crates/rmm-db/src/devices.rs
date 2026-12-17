@@ -131,15 +131,30 @@ fn device_row(r: &PgRow) -> Result<DeviceRow> {
     })
 }
 
-/// Up to `f.limit` devices ordered by `(change_seq, id)`, strictly after
-/// `f.after`. Only rows whose writing transaction precedes every transaction
-/// still in flight are returned, so a later commit can never land behind a
-/// cursor. Production tradeoff: the horizon is cluster-wide, so any long-running
-/// transaction (in any database) delays newer rows until it finishes.
+/// Up to `f.limit` devices strictly after `f.after`, in one of two modes:
+///
+/// - Change sync (`since_seq` set; its cursors carry it too): ordered by
+///   `(change_seq, id)`, and only rows whose writing transaction precedes every
+///   transaction still in flight are returned, so a later commit can never land
+///   behind a cursor. Production tradeoff: the horizon is cluster-wide, so any
+///   long-running transaction (in any database) delays newer rows for sync
+///   until it finishes.
+/// - Plain listing: ordered by `id`, which never changes, so paging needs no
+///   horizon and every committed row is visible at once. Only the id half of
+///   `f.after` is used.
 pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<DeviceRow>> {
     let (after_seq, after_id) = match f.after {
         Some((s, i)) => (Some(s), Some(i)),
         None => (None, None),
+    };
+    let (after, horizon, order) = if f.since_seq.is_some() {
+        (
+            "($6::bigint is null or (d.change_xid, d.id) > ($6::bigint::text::xid8, $7::uuid))",
+            "and d.change_xid < pg_snapshot_xmin(pg_current_snapshot())",
+            "d.change_xid, d.id",
+        )
+    } else {
+        ("($7::uuid is null or d.id > $7::uuid or $6::bigint is null)", "", "d.id")
     };
     let sql = format!(
         "{SELECT}
@@ -148,12 +163,13 @@ pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<Devic
            and ($3::text is null or d.status = $3)
            and ($4::timestamptz is null or d.updated_at >= $4)
            and ($5::bigint is null or d.change_xid > $5::bigint::text::xid8)
-           and ($6::bigint is null or (d.change_xid, d.id) > ($6::bigint::text::xid8, $7::uuid))
-           and d.change_xid < pg_snapshot_xmin(pg_current_snapshot())
-         order by d.change_xid, d.id
+           and {after}
+           {horizon}
+         order by {order}
          limit $8"
     );
-    // Audited: `sql` is built from the constant SELECT only; all values are bound.
+    // Audited: `sql` is built from the constant SELECT and the constant mode
+    // fragments above only; all values are bound.
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(f.client_id)
         .bind(f.site_id)

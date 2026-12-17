@@ -373,7 +373,14 @@ async fn paging_visits_every_row_once(pool: PgPool) {
 async fn since_seq_resumes_after_a_change(pool: PgPool) {
     let ctx = setup(pool).await;
     let (_, v) = get(&ctx, "/api/v1/devices", Some(admin())).await;
-    let seq = v["items"][5]["change_seq"].as_i64().unwrap();
+    // The plain list is ordered by id; the high-water mark is the largest seq.
+    let seq = v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["change_seq"].as_i64().unwrap())
+        .max()
+        .unwrap();
     assert!(
         list(&ctx, &format!("?since_seq={seq}"), admin())
             .await

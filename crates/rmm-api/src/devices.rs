@@ -90,8 +90,9 @@ pub struct DeviceItem {
 /// A page of devices.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DevicePage {
-    /// Devices ordered by `(change_seq, id)`. Rows written by a transaction
-    /// that is still open (or older than one) appear only after it finishes.
+    /// Devices ordered by `id`. With `since_seq` they are ordered by
+    /// `(change_seq, id)` instead, and a change appears only once every
+    /// transaction older than it has finished, so a sync never skips one.
     pub items: Vec<DeviceItem>,
     /// Cursor of the next page; null on the last page.
     pub next_cursor: Option<String>,
@@ -174,7 +175,8 @@ fn filter_tag(f: &DeviceFilter) -> [u8; 32] {
     h.finalize().into()
 }
 
-/// List devices visible to the caller, oldest change first (by `change_seq`).
+/// List devices visible to the caller, by id; with `since_seq`, oldest change
+/// first (by `change_seq`).
 #[utoipa::path(
     get,
     path = "/api/v1/devices",
