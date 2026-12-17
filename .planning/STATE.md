@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 4 of 14 (complete)
-- **Status**: Phase 4 complete — review passed (1 cycle(s))
-- **Last Activity**: Phase 4 review (2026-12-17)
+- **Phase**: 5 of 14 (planned)
+- **Status**: Phase 5 planned -- 2 plans across 2 waves
+- **Last Activity**: Phase 5 planning (2026-12-17)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:plan 5` to plan Phase 5: Events, action-run and enrollment-token APIs
+Run `/triad:build` to execute Phase 5: Events, action-run and enrollment-token APIs
 
 ## Phase 1 Results
 (build started 2026-12-17)
