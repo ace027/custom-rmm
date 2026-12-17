@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 2 of 14 (planned)
-- **Status**: Phase 2 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 2 planning (2026-12-17)
+- **Phase**: 2 of 14 (executing)
+- **Status**: Phase 2 executing — Plan 02-01 complete
+- **Last Activity**: Plan 02-01 execution (2026-12-17)
 
 ## Progress
 ```
-[#...................] 6% — 2/30 plans complete
+[##..................] 10% — 3/30 plans complete
 ```
 
 ## Recent Decisions
@@ -29,3 +29,7 @@ Run `/triad:build` to execute Phase 2: Role enforcement and technician client sc
 - Plan 01-01 (Wave 1): Token classification, tenant/v2 pinning and PSA app allowlist — BLOCKED: The plan requires `pub integration_app_ids: Vec<String>` on `AuthConfig`, which breaks 8 struct literals in files outside the write list. No planned change keeps them compiling.
 - Plan 01-01 (Wave 1): Token classification, tenant/v2 pinning and PSA app allowlist — Complete
 - Plan 01-02 (Wave 2): Classification integration tests through routes — Complete
+
+## Phase 2 Results
+(build started 2026-12-17)
+- Plan 02-01 (Wave 1): Technician role and scoped Caller extractor — Complete
