@@ -169,23 +169,23 @@
 ### Milestone 1: v1 backend
 - **Phases**: 1-13
 - **Goal**: A security-first RMM backend and Windows agent: signed catalog actions and scripts only, outbound-only agent, tenant-isolated Postgres, installer and production deployment profile
-- **Status**: Complete
+- **Status**: Archived
 - **Completed**: 2026-12-17
 
 ## Progress
 
 | Phase | Plans | Completed | Status |
 |-------|-------|-----------|--------|
-| 1 | 3 | 3 | Complete |
-| 2 | 4 | 4 | Complete |
-| 3 | 5 | 5 | Complete |
-| 4 | 3 | 3 | Complete |
-| 5 | 2 | 2 | Complete |
-| 6 | 4 | 4 | Complete |
-| 7 | 4 | 4 | Complete |
-| 8 | 3 | 3 | Complete |
-| 9 | 2 | 2 | Shipped |
-| 10 | 2 | 2 | Shipped |
-| 11 | 2 | 2 | Shipped |
-| 12 | 2 | 2 | Shipped |
-| 13 | 2 | 2 | Shipped |
+| 1 | 3 | 3 | Complete (Archived) |
+| 2 | 4 | 4 | Complete (Archived) |
+| 3 | 5 | 5 | Complete (Archived) |
+| 4 | 3 | 3 | Complete (Archived) |
+| 5 | 2 | 2 | Complete (Archived) |
+| 6 | 4 | 4 | Complete (Archived) |
+| 7 | 4 | 4 | Complete (Archived) |
+| 8 | 3 | 3 | Complete (Archived) |
+| 9 | 2 | 2 | Complete (Archived) |
+| 10 | 2 | 2 | Complete (Archived) |
+| 11 | 2 | 2 | Complete (Archived) |
+| 12 | 2 | 2 | Complete (Archived) |
+| 13 | 2 | 2 | Complete (Archived) |

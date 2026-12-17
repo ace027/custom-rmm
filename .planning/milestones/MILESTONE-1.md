@@ -266,3 +266,4 @@ A security-first RMM backend and Windows agent: signed catalog actions and scrip
 
 ## Archive Location
 .planning/archive/milestone-1/
+Archived on 2026-12-17
