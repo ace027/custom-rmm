@@ -142,3 +142,4 @@ pr: N/A
 verification: 8/8 passed
 | O-099 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 1 | 01-01 | engineering-security-engineer | implementation | failed | 5 | token-classification-and-psa-app-allowlist, engineering | Token classification, tenant/v2 pinning and PSA app allowlist: BLOCKED |
 | O-100 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 1 | 01-01 | engineering-security-engineer | implementation | failed | 5 | token-classification-and-psa-app-allowlist, engineering | Token classification, tenant/v2 pinning and PSA app allowlist: BLOCKED |
+| O-101 | 2026-12-17 | claude/rmm-backend-explore-plan-6pu4ue | 1 | 01-01 | engineering-security-engineer | implementation | success | 2 | token-classification-and-psa-app-allowlist, engineering | Token classification, tenant/v2 pinning and PSA app allowlist: Complete |
