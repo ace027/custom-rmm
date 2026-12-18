@@ -2,12 +2,12 @@
 
 ## Current Position
 - **Phase**: 14 of 14 (executing)
-- **Status**: Phase 14 executing — Plan 14-02 complete
-- **Last Activity**: Plan 14-02 execution (2026-12-18)
+- **Status**: Phase 14 executing — Plan 14-03 complete
+- **Last Activity**: Plan 14-03 execution (2026-12-18)
 
 ## Progress
 ```
-[###################.] 96% — 31/32 plans complete
+[####################] 100% — 32/32 plans complete
 ```
 
 ## Recent Decisions
@@ -104,3 +104,4 @@ Run `/triad:build` to execute Phase 14: API contract check and end-to-end PSA si
 (build started 2026-12-18)
 - Plan 14-01 (Wave 1): OpenAPI additive-only contract check — Complete
 - Plan 14-02 (Wave 1): Dev tokens for PSA callers and a dev-only webhook receiver path — Complete
+- Plan 14-03 (Wave 2): End-to-end PSA simulator — Complete
