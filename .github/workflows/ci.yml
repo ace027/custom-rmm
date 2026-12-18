@@ -152,6 +152,10 @@ jobs:
         env:
           RMM_HTTPS_PORT: "8443"
         run: scripts/e2e-update.sh
+      - name: End-to-end PSA simulator (sync, reads, OBO action, signed webhook)
+        env:
+          RMM_HTTPS_PORT: "8443"
+        run: scripts/e2e-psa.sh
       - name: sqlx offline data is current
         env:
           SQLX_OFFLINE: "false"
