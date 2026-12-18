@@ -1,21 +1,21 @@
 # Codebase Map
 
-**Analyzed:** 2026-12-17
-**Generated At:** 2026-12-17T07:14:32Z
+**Analyzed:** 2026-12-18
+**Generated At:** 2026-12-18T05:12:22Z
 **Map Schema Version:** 2.0
-**Analyzed Commit:** 27df7ac
-**Source File Count:** 138
-**Source Fingerprint:** 23d3fcbd962b6caf
+**Analyzed Commit:** 854ef83
+**Source File Count:** 184
+**Source Fingerprint:** bd4b7579eaed2a7f
 **Scope:** project-root
 **Root:** /home/user/custom-rmm
-**Confidence:** MEDIUM. Refreshed after milestone 1 (phases 10-13 and the Windows dev-test fixes) with targeted reads and greps; some doc contents and check-config wiring were not re-read line by line.
+**Confidence:** MEDIUM
 
 ```yaml
 map_schema_version: "2.0"
-generated_at: "2026-12-17T07:14:32Z"
-analyzed_commit: "27df7ac"
-source_file_count: 138
-source_fingerprint: "23d3fcbd962b6caf"
+generated_at: "2026-12-18T05:12:22Z"
+analyzed_commit: "854ef83"
+source_file_count: 184
+source_fingerprint: bd4b7579eaed2a7f
 source_fingerprint_kind: content
 scope: project-root
 ```
@@ -33,12 +33,13 @@ scope: project-root
 ## Language Distribution
 | Extension | File Count | % of Codebase |
 |-----------|------------|---------------|
-| .rs | 137 | 99% |
+| .rs | 182 | 99% |
+| .py | 2 | 1% |
 
 ## Detected Stack
 | Layer | Technology | Evidence |
 |-------|------------|----------|
-| Language | Python | 1 .py files |
+| Language | Python | 2 .py files |
 | Language | Rust | Cargo.toml |
 | Framework | tokio | Cargo.toml |
 
@@ -46,7 +47,7 @@ scope: project-root
 - **File naming**: lowercase
 - **Module structure**: Monorepo
 - **Config location**: none detected
-- **Test approach**: separate test directories (86 test files)
+- **Test approach**: separate test directories (108 test files)
 - **Import style**: package / absolute
 - **Linting/formatting**: none detected
 
@@ -113,8 +114,8 @@ _None detected_
 | File | Lines | Level |
 |------|-------|-------|
 | `crates/rmm-server/src/authd.rs` | 1113 | HIGH |
-| `crates/rmm-server/src/ingest.rs` | 954 | HIGH |
-| `crates/rmm-agent-core/src/commands.rs` | 925 | HIGH |
+| `crates/rmm-server/src/ingest.rs` | 978 | HIGH |
+| `crates/rmm-agent-core/src/commands.rs` | 938 | HIGH |
 | `crates/rmm-platform/src/quarantine.rs` | 862 | HIGH |
 | `crates/rmm-agent-core/src/shell.rs` | 793 | HIGH |
 
@@ -140,7 +141,7 @@ Direct dependencies: see manifest. Package manager not available or no lockfile 
 - Never edit applied migrations 0001-0008; add new ones. No AI on endpoints, no server-created signed definitions, no obfuscation or -EncodedCommand, no n8n, no web UI in this repo.
 
 ## Dependency Graph
-**Files analyzed**: 138 | **Internal edges**: 0 | **External deps**: 379
+**Files analyzed**: 184 | **Internal edges**: 0 | **External deps**: 422
 
 ### Fan-out (most imports)
 _None detected_
@@ -162,8 +163,8 @@ _None detected_
 | `xtask/src/action_fixtures.rs` | 792 | 0 | 7.9 | MEDIUM |
 | `xtask/src/fake_authn.rs` | 492 | 0 | 4.9 | MEDIUM |
 | `crates/rmm-watchdog/src/service_windows.rs` | 234 | 0 | 2.3 | MEDIUM |
+| `scripts/check-openapi-compat.py` | 191 | 0 | 1.9 | MEDIUM |
 | `crates/rmm-sign/src/drafts.rs` | 167 | 0 | 1.7 | MEDIUM |
-| `crates/rmm-sign/src/file_backend.rs` | 124 | 0 | 1.2 | MEDIUM |
 
 ## API Surface
 No web framework detected or no HTTP route definitions found.
