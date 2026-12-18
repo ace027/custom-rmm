@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 14 of 14 (executing)
-- **Status**: Phase 14 executing — Plan 14-03 complete
+- **Phase**: 14 of 14 (executed, pending review)
+- **Status**: Phase 14 complete — all plans executed successfully
 - **Last Activity**: Plan 14-03 execution (2026-12-18)
 
 ## Progress
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:build` to execute Phase 14: API contract check and end-to-end PSA simulator
+Run `/triad:review` to verify Phase 14: API contract check and end-to-end PSA simulator
 
 ## Phase 1 Results
 (build started 2026-12-17)
