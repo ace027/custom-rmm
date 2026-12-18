@@ -1,16 +1,17 @@
 # Project State
 
 ## Current Position
-- **Phase**: 14 of 14 (complete)
-- **Status**: Phase 14 shipped (2026-12-18)
-- **Last Activity**: Phase 14 shipped (2026-12-18)
+- **Phase**: 15 of 15 (not started)
+- **Status**: Phase 15 (PSA integration prerequisites) added 2026-12-18
+- **Last Activity**: Phase 15 added for the PSA RMM tab integration (2026-12-18)
 
 ## Progress
 ```
-[####################] 100% — 32/32 plans complete
+[##################..] 94% — 32/34 plans complete
 ```
 
 ## Recent Decisions
+- Phase 15 adds the RMM prerequisites for the PSA's RMM tab (PSA design 2026-12-18, approach B, phase 0); it blocks PSA phase 25
 - Milestone 2 follows Approach C from the 2026-12-17 design exploration
 - PSA authenticates as an Entra app-only identity with an RMM.Integration app role
 - The PSA is the source of truth for clients and sites, keyed by psa_company_id / psa_site_id
@@ -21,7 +22,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-All phases complete — project review finished!
+`/triad:plan 15 --repo rmm`
 
 ## Phase 1 Results
 (build started 2026-12-17)
