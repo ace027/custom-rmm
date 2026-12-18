@@ -50,7 +50,7 @@ cleanup() {
   [[ -z $RECV_PID ]] || kill "$RECV_PID" 2>/dev/null || true
   if [[ -n $RESTART ]]; then
     # Back to the settings in deploy/.env (the variables only lived in this script).
-    "${COMPOSE[@]}" up -d --wait api notify >/dev/null 2>&1 \
+    { "${COMPOSE[@]}" up -d --wait api notify && reconnect_nginx; } >/dev/null 2>&1 \
       || echo "warning: could not restore api and notify" >&2
   fi
   "${SUDO[@]}" rm -rf "$WORK"
@@ -60,6 +60,17 @@ trap cleanup EXIT
 
 fail() { echo "FAIL $*" >&2; exit 1; }
 pass() { echo "PASS $*"; }
+
+# nginx resolves `api` once at startup; a recreated api container can get a new
+# address, so recreate nginx too and wait until it proxies to the api again.
+reconnect_nginx() {
+  "${COMPOSE[@]}" up -d --wait --force-recreate --no-deps nginx || return 1
+  for _ in $(seq 1 60); do
+    curl -sf --noproxy '*' --max-time 5 --cacert "$CA" "$SERVER/healthz" >/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
 
 scripts/dev-up.sh
 
@@ -117,6 +128,7 @@ RESTART=1
 RMM_INTEGRATION_APP_IDS=$APP RMM_WEBHOOK_HOST_ALLOWLIST=$RECV_HOST RMM_NOTIFY_DEV_RECEIVER_HOSTS=$RECV_HOST \
   "${COMPOSE[@]}" up -d --wait api notify >"$WORK/up.log" 2>&1 \
   || fail "restart api and notify: $(tail -n 20 "$WORK/up.log")"
+reconnect_nginx >>"$WORK/up.log" 2>&1 || fail "nginx did not reach the restarted api: $(tail -n 20 "$WORK/up.log")"
 
 dev_token() { "${COMPOSE[@]}" exec -T api rmm-server dev-token "$@"; }
 APPTOK=$(dev_token --app "$APP" --role RMM.Integration --sub psa-sim) || fail "app dev-token"
