@@ -272,6 +272,14 @@ curl --cacert deploy/dev/certs/ca.pem -H "Authorization: Bearer $TOKEN" \
   https://localhost:${RMM_HTTPS_PORT:-443}/api/v1/enrollment-tokens
 ```
 
+PSA callers: `dev-token --app <APP_ID> --role RMM.Integration` mints an app
+token (`idtyp` app, `azp` APP_ID, no `scp`); `--role` is required in practice,
+because it defaults to `RMM.Admin`; `--azp <APP_ID> --scp access_as_user`
+mints an on-behalf-of user token; `--scp` alone is a plain delegated user token.
+`--app` conflicts with `--azp` and `--scp`. The api accepts app tokens, and
+records `via`, only for ids in `RMM_INTEGRATION_APP_IDS` (comma-separated, set in
+`deploy/.env`; passed to the api service).
+
 The dev issuer must never be enabled outside the dev stack. The private key
 is mode 0644 only because the server containers run as uid 10001.
 
@@ -382,3 +390,33 @@ heartbeat went out, and checks that `last_seen` keeps advancing. The agent
 stages updates only when `RMM_WATCHDOG_ROOT` (default: the parent of the state
 directory, `%ProgramData%\RMM` on Windows) holds a `state.json` or `bootstrap/`;
 otherwise it logs that updates are disabled. It takes about five minutes.
+
+## Network isolation and webhook delivery (dev and production)
+
+Both compose files define four networks. `backend` is `internal: true` (no
+route out) and holds every service. `egress` is a normal bridge joined only by
+`notify`, the webhook delivery role and the one process with general outbound
+access, and by `api`, which needs Entra OIDC/JWKS (a documented exception).
+`edge` carries nginx's published port 443. In dev only, `devports` lets
+timescale and nats publish their 127.0.0.1 ports; production has no such
+network. `scripts/check-egress.sh` proves it against the running dev stack
+(ingest and authd cannot reach `https://1.1.1.1/`, only api and notify are on
+`egress`) and checks both compose files; CI runs it after the stack is up.
+
+`scripts/dev-up.sh` creates `deploy/dev/webhook.key` like the recording key and
+mounts it into api and notify as `RMM_WEBHOOK_KEY_FILE`. Delivery needs
+`RMM_WEBHOOK_HOST_ALLOWLIST` (empty delivers nothing). Rerunning `dev-up.sh` on
+an existing stack recreates containers onto the new networks. Production sets
+`RMM_WEBHOOK_KEY_HOST_FILE` and `RMM_WEBHOOK_HOST_ALLOWLIST`
+(`deploy/.env.production.example`).
+
+### Local webhook receiver (dev only)
+
+To deliver to a receiver on the host, set in `deploy/.env`
+`RMM_NOTIFY_DEV_RECEIVER_HOSTS=host.docker.internal` (the notify service maps
+it to the host gateway) and also list the same name in
+`RMM_WEBHOOK_HOST_ALLOWLIST`. Named hosts may use `http://` and resolve to
+private, loopback or link-local addresses; every other host keeps the normal
+rules, and a host missing from the allowlist is still refused. Outside
+`RMM_PROFILE=dev` the worker ignores the variable and `check-config --role
+notify` fails if it is set.

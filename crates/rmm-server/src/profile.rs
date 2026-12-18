@@ -32,6 +32,7 @@ pub enum Role {
     Api,
     Ingest,
     Authd,
+    Notify,
     Results,
     Migrate,
 }
@@ -43,9 +44,10 @@ impl FromStr for Role {
             "api" => Ok(Self::Api),
             "ingest" => Ok(Self::Ingest),
             "authd" => Ok(Self::Authd),
+            "notify" => Ok(Self::Notify),
             "results" => Ok(Self::Results),
             "migrate" => Ok(Self::Migrate),
-            _ => Err("role must be api, ingest, authd, results or migrate".to_string()),
+            _ => Err("role must be api, ingest, authd, notify, results or migrate".to_string()),
         }
     }
 }
@@ -57,7 +59,7 @@ pub struct Violation {
     pub message: String,
 }
 
-fn v(var: &'static str, message: &str) -> Violation {
+fn unsafe_setting(var: &'static str, message: &str) -> Violation {
     Violation {
         var,
         message: message.to_string(),
@@ -101,10 +103,10 @@ pub fn check(role: Role, vars: &BTreeMap<String, String>) -> Vec<Violation> {
     }
     if let Some(url) = vars.get("RMM_DATABASE_URL") {
         match db_password(url) {
-            None => out.push(v("RMM_DATABASE_URL", "has no password")),
-            Some("") => out.push(v("RMM_DATABASE_URL", "has an empty password")),
+            None => out.push(unsafe_setting("RMM_DATABASE_URL", "has no password")),
+            Some("") => out.push(unsafe_setting("RMM_DATABASE_URL", "has an empty password")),
             Some(p) if p == EXAMPLE_DB_PASSWORD => {
-                out.push(v(
+                out.push(unsafe_setting(
                     "RMM_DATABASE_URL",
                     "uses the example password from deploy/.env.example",
                 ));
@@ -119,13 +121,13 @@ pub fn check(role: Role, vars: &BTreeMap<String, String>) -> Vec<Violation> {
 fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Violation>) {
     let get = |k: &str| vars.get(k).map_or("", |s| s.trim());
     if get("RMM_AUTH_ALLOW_DEV") == "1" {
-        out.push(v(
+        out.push(unsafe_setting(
             "RMM_AUTH_ALLOW_DEV",
             "development tokens must not be enabled",
         ));
     }
     if !get("RMM_AUTH_DEV_PUBKEY_FILE").is_empty() {
-        out.push(v(
+        out.push(unsafe_setting(
             "RMM_AUTH_DEV_PUBKEY_FILE",
             "development token key must not be set",
         ));
@@ -134,30 +136,44 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
         .split(',')
         .any(|a| a.trim().replace('-', "").eq_ignore_ascii_case(DEV_AAGUID))
     {
-        out.push(v(
+        out.push(unsafe_setting(
             "RMM_WEBAUTHN_AAGUIDS",
             "lists the development fake authenticator AAGUID",
         ));
     }
-    if get("RMM_ROOT_PUBKEYS").is_empty() {
-        out.push(v(
+    // The notify worker verifies no signatures, so it has no root keys.
+    if role != Role::Notify && get("RMM_ROOT_PUBKEYS").is_empty() {
+        out.push(unsafe_setting(
             "RMM_ROOT_PUBKEYS",
             "must list at least one root public key",
         ));
     }
+    if role == Role::Notify {
+        if !get("RMM_NOTIFY_DEV_RECEIVER_HOSTS").is_empty() {
+            out.push(unsafe_setting(
+                "RMM_NOTIFY_DEV_RECEIVER_HOSTS",
+                "dev receiver hosts must not be set (dev profile only)",
+            ));
+        }
+        for var in ["RMM_WEBHOOK_KEY_FILE", "RMM_WEBHOOK_HOST_ALLOWLIST"] {
+            if get(var).is_empty() {
+                out.push(unsafe_setting(var, "must be set"));
+            }
+        }
+    }
     if role == Role::Api {
         for var in ["RMM_ENTRA_TENANT_ID", "RMM_ENTRA_AUDIENCE"] {
             if get(var).is_empty() {
-                out.push(v(var, "must be set"));
+                out.push(unsafe_setting(var, "must be set"));
             }
         }
         match get("RMM_NATS_PUBLIC_URL").strip_prefix("wss://") {
-            None => out.push(v(
+            None => out.push(unsafe_setting(
                 "RMM_NATS_PUBLIC_URL",
                 "must be set and start with wss://",
             )),
             Some(rest) if matches!(host_of(rest), "" | "localhost" | "127.0.0.1" | "::1") => {
-                out.push(v(
+                out.push(unsafe_setting(
                     "RMM_NATS_PUBLIC_URL",
                     "must name the public host, not localhost",
                 ));
@@ -165,7 +181,7 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
             Some(_) => {}
         }
         if get("RMM_RECORDING_KEY_FILE").is_empty() {
-            out.push(v("RMM_RECORDING_KEY_FILE", "must be set"));
+            out.push(unsafe_setting("RMM_RECORDING_KEY_FILE", "must be set"));
         }
     }
 }
@@ -174,8 +190,8 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
 pub fn enforce(role: Role) -> anyhow::Result<()> {
     let vars: BTreeMap<String, String> = std::env::vars().collect();
     let violations = check(role, &vars);
-    for x in &violations {
-        eprintln!("config: {}: {}", x.var, x.message);
+    for violation in &violations {
+        eprintln!("config: {}: {}", violation.var, violation.message);
     }
     if violations.is_empty() {
         Ok(())
@@ -193,5 +209,37 @@ pub fn require_dev(command: &str) -> anyhow::Result<()> {
             anyhow::bail!("{command} is disabled in the production profile (set RMM_PROFILE=dev)")
         }
         Err(e) => anyhow::bail!("{e}"),
+    }
+}
+
+#[cfg(test)]
+mod dev_receiver_tests {
+    use super::*;
+
+    fn notify_vars(profile: Option<&str>) -> BTreeMap<String, String> {
+        let mut v: BTreeMap<String, String> = [
+            ("RMM_WEBHOOK_KEY_FILE", "/k"),
+            ("RMM_WEBHOOK_HOST_ALLOWLIST", "example.com"),
+            ("RMM_NOTIFY_DEV_RECEIVER_HOSTS", "host.docker.internal"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        if let Some(p) = profile {
+            v.insert("RMM_PROFILE".into(), p.into());
+        }
+        v
+    }
+
+    #[test]
+    fn dev_receiver_hosts_flagged_outside_dev_only() {
+        for p in [None, Some("production")] {
+            let got: Vec<_> = check(Role::Notify, &notify_vars(p))
+                .iter()
+                .map(|v| v.var)
+                .collect();
+            assert_eq!(got, ["RMM_NOTIFY_DEV_RECEIVER_HOSTS"]);
+        }
+        assert!(check(Role::Notify, &notify_vars(Some("dev"))).is_empty());
     }
 }

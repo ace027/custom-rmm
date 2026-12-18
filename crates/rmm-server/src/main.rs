@@ -1,4 +1,4 @@
-//! Server binary: api, ingest, authd and migrate run as separate processes.
+//! Server binary: api, ingest, authd, notify and migrate run as separate processes.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -15,6 +15,7 @@ mod authd;
 mod dev_token;
 mod ingest;
 mod natsjwt;
+mod notify;
 mod profile;
 
 /// RMM server.
@@ -33,21 +34,32 @@ enum Command {
     Ingest,
     /// Run the NATS auth callout service.
     Authd,
+    /// Run the webhook fan-out and delivery worker.
+    Notify,
     /// Apply database migrations.
     Migrate,
     /// Print the OpenAPI document as pretty JSON.
     Openapi,
     /// Print a development JWT (needs RMM_AUTH_DEV_KEY_FILE and RMM_ENTRA_AUDIENCE).
     DevToken {
-        /// App role to grant.
-        #[arg(long, default_value = "RMM.Admin")]
-        role: String,
+        /// App role to grant (default RMM.Admin, or RMM.Integration with --app).
+        #[arg(long)]
+        role: Option<String>,
         /// Token subject.
         #[arg(long, default_value = "dev-admin")]
         sub: String,
         /// Lifetime in seconds.
         #[arg(long, default_value_t = 3600)]
         ttl: u64,
+        /// Mint an app token for this PSA application id (needs the integration role).
+        #[arg(long, value_name = "APP_ID", conflicts_with_all = ["azp", "scp"])]
+        app: Option<String>,
+        /// Mint a user token whose `azp` is this application id (on-behalf-of).
+        #[arg(long, value_name = "APP_ID")]
+        azp: Option<String>,
+        /// Space-separated `scp` of a user token.
+        #[arg(long, value_name = "SCOPE")]
+        scp: Option<String>,
     },
     /// Print a new NATS nkey pair as `seed=` and `public=` lines.
     GenNkey {
@@ -57,7 +69,7 @@ enum Command {
     },
     /// Check the environment against the production profile and exit 0 or 1.
     CheckConfig {
-        /// Server process to check for: api, ingest, authd or results.
+        /// Server process to check for: api, ingest, authd, notify, results or migrate.
         #[arg(long)]
         role: profile::Role,
     },
@@ -209,9 +221,25 @@ async fn main() -> Result<()> {
             }
         }
         Command::CheckConfig { role } => profile::enforce(role)?,
-        Command::DevToken { role, sub, ttl } => {
+        Command::DevToken {
+            role,
+            sub,
+            ttl,
+            app,
+            azp,
+            scp,
+        } => {
             profile::require_dev("dev-token")?;
-            println!("{}", dev_token::run(&role, &sub, ttl)?);
+            let role = role.unwrap_or_else(|| {
+                if app.is_some() {
+                    "RMM.Integration"
+                } else {
+                    "RMM.Admin"
+                }
+                .to_string()
+            });
+            let shape = dev_token::Shape { app, azp, scp };
+            println!("{}", dev_token::run(&role, &sub, ttl, &shape)?);
         }
         Command::Api => {
             profile::enforce(profile::Role::Api)?;
@@ -225,6 +253,10 @@ async fn main() -> Result<()> {
         Command::Authd => {
             profile::enforce(profile::Role::Authd)?;
             authd::run().await?;
+        }
+        Command::Notify => {
+            profile::enforce(profile::Role::Notify)?;
+            notify::worker::run(shutdown_signal()).await?;
         }
         Command::GenNkey { kind } => {
             profile::require_dev("gen-nkey")?;
@@ -259,6 +291,7 @@ mod tests {
             ("api", Command::Api),
             ("ingest", Command::Ingest),
             ("authd", Command::Authd),
+            ("notify", Command::Notify),
             ("migrate", Command::Migrate),
             ("openapi", Command::Openapi),
         ] {
@@ -272,11 +305,26 @@ mod tests {
         assert_eq!(
             cli.command,
             Command::DevToken {
-                role: "X".to_string(),
+                role: Some("X".to_string()),
                 sub: "dev-admin".to_string(),
-                ttl: 60
+                ttl: 60,
+                app: None,
+                azp: None,
+                scp: None,
             }
         );
+        let cli = Cli::try_parse_from(["rmm-server", "dev-token", "--app", "a1"]).expect("app");
+        assert!(matches!(
+            cli.command,
+            Command::DevToken { app: Some(_), .. }
+        ));
+        assert!(
+            Cli::try_parse_from(["rmm-server", "dev-token", "--app", "a", "--azp", "b"]).is_err()
+        );
+        assert!(
+            Cli::try_parse_from(["rmm-server", "dev-token", "--app", "a", "--scp", "s"]).is_err()
+        );
+        assert!(Cli::try_parse_from(["rmm-server", "dev-token", "--scp", "s"]).is_ok());
         let cli =
             Cli::try_parse_from(["rmm-server", "gen-nkey", "--type", "account"]).expect("gen");
         assert_eq!(

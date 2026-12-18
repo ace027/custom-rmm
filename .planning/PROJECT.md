@@ -1,13 +1,13 @@
 # custom-rmm
 
 ## What This Is
-Security-first RMM backend as a Rust Cargo workspace: Windows-first endpoint agent, watchdog/updater, session helper, server (API, ingest, NATS auth callout, migrations), shared protocol/trust crates and a YubiKey signing CLI. The trust chain guarantees a compromised server cannot run arbitrary code on endpoints. The web UI lives in a separate monorepo; this repo exports an OpenAPI spec via utoipa. Design source: .planning/explorations/2026-10-31-rmm-backend-phase1-design.md; product spec: RMM Platform Spec.md.
+Security-first RMM backend as a Rust Cargo workspace with a Windows agent, watchdog/updater, session helper, server (API, ingest, NATS auth callout, results, migrations) and a YubiKey signing CLI. Milestone 1 (v1 backend, 13 phases) is complete and archived (.planning/milestones/MILESTONE-1.md). Milestone 2 makes the backend PSA-ready: the user's own PSA becomes the technician interface through Entra-authenticated APIs, on-behalf-of actions and signed webhooks, plus the dev-test follow-ups (on-demand scan, bulk actions, agent resource budget). Design: .planning/explorations/2026-12-17-psa-ready-api-design.md.
 
 ## Core Value
-Kaseya-proof by construction: everything that executes on an endpoint traces to an offline root key and a YubiKey touch, or, for remote shells, to the technician's own hardware key.
+One technician interface (the PSA) on a backend where everything that executes on an endpoint still traces to an offline root key and a YubiKey touch, or, for remote shells, to the technician's own hardware key.
 
 ## Who It's For
-Dean IT Services technicians (through the external React console), the MSP owner as signing-key custodian, and internal Windows endpoints during the parallel run alongside NinjaOne.
+The user's own PSA (integration identity and technician-facing interface), technicians working inside the PSA, and the MSP admin as signing-key custodian.
 
 ## Requirements
 
@@ -15,77 +15,62 @@ Dean IT Services technicians (through the external React console), the MSP owner
 (None yet — ship to validate)
 
 ### Active
-- REQ-01: Cargo workspace with crates rmm-proto, rmm-trust, rmm-recipe, rmm-platform, rmm-agent-core, rmm-agent, rmm-watchdog, rmm-session, rmm-db, rmm-api, rmm-server, rmm-sign, with dependency layering enforced in CI
-- REQ-02: docker compose dev environment: TimescaleDB (pg17), NATS 2.11 with JetStream, WebSocket and auth callout, nginx TLS on 443, api/ingest/authd/migrate services
-- REQ-03: GitHub Actions CI: fmt, clippy -D warnings, cargo-deny, sqlx prepare --check, OpenAPI export diff, cargo-xwin x86_64-pc-windows-msvc build and clippy, Linux tests with service containers, native windows-latest tests
-- REQ-04: Deterministic-CBOR DSSE-style signed envelopes with strict decoding, per-signature alg field and role-threshold verification (multi-sig ready)
-- REQ-05: Root-signed TrustManifest (certs with roles, thresholds, revoked keys, console origins, capability ceiling, reserved revocation_mirrors) with monotonic seq rollback protection
-- REQ-06: Expiring catalog-signed ArtifactRevocations list; agent fails closed (trust_stale) when stale
-- REQ-07: rmm-sign CLI with file backend (offline root) and OpenPGP-card Ed25519 YubiKey backend requiring touch, showing a readable diff before signing; root ceremony runbook
-- REQ-08: Enrollment via single-use scoped tokens (hash stored), device-generated Ed25519 key wrapped by DPAPI SYSTEM scope, proof of possession, trust bundle delivery
-- REQ-09: Hardware fingerprint (SMBIOS UUID + serials) with weak-value detection, reattach, clone detection and pending_review rules; never cross clients
-- REQ-10: Rust NATS auth callout service: nonce signature with agent key, DB status check, 1-hour scoped user JWT, WebSocket-only, revocation kicks connection
-- REQ-11: Heartbeat and inventory telemetry; typed inventory columns + JSONB; every inventory change writes an append-only device_event
-- REQ-12: Postgres RLS on all tenant tables via client_id and a Scoped transaction wrapper; DB roles owner/api/ingest/authd; audit and device events append-only
-- REQ-13: Metrics in a private compressed Timescale hypertable readable only through client-scoped security_barrier views; ingest takes client_id from the authenticated subject
-- REQ-14: Agent local store in SQLite with app-level AEAD (XChaCha20-Poly1305, DPAPI-wrapped key): offline queue, replay cache, trust and policy cache; drain on reconnect without duplicates
-- REQ-15: Server-signed commands bound to agent and client with expiry and nonce, delivered through per-agent JetStream durable consumers; agent verification order per design
-- REQ-16: Executor pipeline pre-check, snapshot, execute, verify, rollback with agent-signed results, action_run and audit_event records
-- REQ-17: First catalog action: restart print spooler and clear its queue, using service.* and files.quarantine/restore building blocks
-- REQ-18: Remote shell over ConPTY as SYSTEM, opened only with a technician WebAuthn co-signed ShellGrant verified on the agent against a YubiKey-signed TechnicianList (hardware AAGUID allowlist)
-- REQ-19: Shell relay to browser WebSocket with credit-based backpressure, liveness pings, max_duration, asciicast recording retained 1 year, and a session-helper 'IT is connected' indicator
-- REQ-20: Technician login to the API via Entra ID OIDC + PKCE
-- REQ-21: Watchdog (sync, no network) and A/B signed updater with health-check rollback, downgrade and tamper rejection, core restart
-- REQ-22: WiX MSI installing agent and watchdog services, ENROLL_TOKEN property, clean uninstall; MSI owns only watchdog and bootstrap slot
-- REQ-23: OpenAPI spec generated by utoipa and published as a CI artifact
-- REQ-24: Watchdog trust hardening: persisted trust-manifest sequence floor and signed revocation check for staged releases, independent of the agent
-- REQ-25: Shell recordings without typed input, encrypted at rest with a server-held key, with a per-recording size limit
-- REQ-26: Production deployment profile: production compose and env template, and a startup refusal of development shortcuts (dev tokens, dev attestation AAGUID, missing root keys)
-- REQ-27: Agent version stored server-side from the heartbeat, a device event on change, and API endpoints for agent versions and rollout progress
+- REQ-01: Entra token classification: app-only vs user tokens (idtyp/scp), tenant (tid) and v2 pinning, a server-side allowlist of PSA app ids (azp/appid), and an RMM.Integration role accepted only on app tokens; Admin and Technician only on user tokens
+- REQ-02: RMM.Technician enforced; technicians scoped server-side to clients in msp.technician_client (Admin sees all; Integration gets an explicit client list, never the service bypass); shell grant/open restricted to Technician/Admin
+- REQ-03: PSA-owned client and site upsert (idempotent PUT keyed by psa_company_id / psa_site_id with version checks); offboarding is status=disabled (blocks tokens and actions) plus an explicit audited offboard that revokes agents; no hard delete
+- REQ-04: Device list and detail API (typed inventory, volumes, inventory JSONB, agent version, status, last seen) with client/site/status/updated_since filters and HMAC-signed cursor pagination (limit <= 200)
+- REQ-05: APIs for the device event timeline, action-run listing, and enrollment-token list and revoke, with the same pagination and scoping
+- REQ-06: Per-device metrics query API: window <= 30 days within retention, server-chosen buckets, <= 2000 points, statement timeout, per-caller rate limit
+- REQ-07: Catalog read API and on-behalf-of action runs: the PSA forwards the technician's OBO token; RMM checks role, client scope and catalog entry; audit records technician oid/name and via=<psa appid>; the Integration identity cannot run actions
+- REQ-08: Audit log read API scoped by client; audit-log reads are themselves audited
+- REQ-09: Webhook subscriptions (msp.webhook_subscription) and a client-scoped outbox (tenant.webhook_outbox) written in the same transaction as the source change; thin payloads (id, type, resource URL)
+- REQ-10: A separate notify server role that alone has egress: HMAC-SHA256 Standard Webhooks signatures, per-subscription secrets encrypted with a key outside the DB and 24h dual-secret rotation, exponential backoff retries, dead letters with list/replay, HTTPS-only allowlisted hosts with resolve-once private-range checks, no redirects, 5 s timeout
+- REQ-11: ticket.requested webhook events (e.g. action failed, device offline) that the PSA turns into tickets; the RMM stores no PSA credentials
+- REQ-12: On-demand inventory scan: the agent accepts the signed Collect command for inventory (rate-limited, coalesced with the schedule), POST /devices/{id}/inventory-scan, delivered in a signed agent release
+- REQ-13: Bulk actions on one client: dry-run preview, short-lived confirmation token, configurable device cap (default 50), staggered dispatch, one audited action run per device
+- REQ-14: CI agent resource-budget check failing on idle memory or inventory-scan CPU regression beyond a set margin over the recorded baseline (~5.7 MB idle, <0.5% CPU during scan on Windows)
+- REQ-15: OpenAPI contract check in CI (additive-only within v1) and an end-to-end PSA simulator script exercising sync, reads, OBO actions and webhook receipt
 
 ### Out of Scope
-- Web UI (lives in packages/rmm of the separate React 19 / TypeScript 7 monorepo)
-- AI gateway, shadow mode, autonomy gate, MCP server (product phases 2-4)
-- Policy engine, compound conditions and reconciler beyond a signed capability-group policy stub
-- Remote desktop and file transfer
-- Patching
-- Linux and macOS agents (the Linux Platform impl exists only for tests)
-- Authenticode / notarization / AV CI stage
-- PSA integration
-- TPM-backed agent keys, end-to-end encrypted shell, out-of-band revocation mirror (fields reserved)
+- Creating or signing catalog definitions or scripts on the server; script.run
+- Shell without the technician's hardware-key co-signature, or via the PSA app identity
+- Any RMM write into the PSA with stored PSA credentials (ticket requests are webhook events)
+- Policies, monitors, thresholds and alerts (product roadmap P2)
+- AI gateway, MCP, diagnosis features
+- Web UI (separate project; this repo exposes OpenAPI)
+- Inventory full-text search and cross-device metrics queries
+- Richer inventory (installed software, patches, services, users): next milestone
+- Multiple PSA tenants; a second API version or GraphQL
 - n8n anywhere
 
 ## Constraints
-- Rust stable; tokio, async-nats (websockets feature), axum, sqlx (offline mode), utoipa, windows-rs, portable-pty, openpgp-card
+- Rust stable (toolchain pinned 1.97.0); tokio, axum, sqlx 0.9 offline mode, utoipa, async-nats websockets, windows-rs
 - No AI on endpoints; agent executes only signed catalog actions, signed scripts and co-signed shells
 - The server can invoke signed definitions but never create them; it holds no signing key
 - Agent connects outbound only: NATS over WebSocket, TLS 443
-- No obfuscation, packers or -EncodedCommand; prefer OS APIs over shelling out; never touch LSASS or inject into processes
+- No obfuscation, packers or -EncodedCommand; prefer OS APIs over shelling out
 - Postgres + TimescaleDB with RLS; client_id on every tenant table (msp.* tables are the documented exception)
+- Technician and PSA auth via Entra ID; no RMM-issued API keys
+- Only the notify role may make outbound network connections from the server
+- Windows binaries link the C runtime statically (CI-enforced)
 - Windows 10 1809+ / Server 2019+ for the agent
-- One instance per MSP; no company names in code; branding from config
-- No fixed deadline: quality and security gates over speed
+- Quality and security gates over speed; no fixed deadline
 
 ## Key Decisions
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Approach B (balanced) from the design exploration | Meets every non-negotiable while avoiding risky toolchain dependencies; leaves slots (alg fields, KeyStore trait, e2e_pubkey) for the ambitious upgrades | Pending |
-| Remote shell requires a technician WebAuthn co-signature verified by the agent | A shell is arbitrary execution; the server alone must not be able to open one | Pending |
-| Hardware-only authenticators for shell co-sign (AAGUID allowlist) | Synced passkeys can leave the device | Pending |
-| YubiKey signing via OpenPGP applet Ed25519 with openpgp-card crates; PIV Ed25519 (fw 5.7+) is the fallback | Works on all YubiKey 5; yubikey.rs PIV lacks Ed25519 and is unaudited | Pending |
-| Deterministic CBOR envelopes, signatures over a fixed digest | Binary-native for NATS, no float or number canonicalization issues; fits card EdDSA input size | Pending |
-| NATS agent auth via a Rust auth callout issuing scoped JWTs | Instant revocation from DB status; no separate NATS user store | Pending |
-| Agent key Ed25519 wrapped by DPAPI in phase 1; TPM later | TPM providers lack Ed25519 and many VMs lack vTPM | Pending |
-| Metrics in a private compressed hypertable behind scoped views | TimescaleDB does not support RLS on compressed chunks | Pending |
-| App-level AEAD local store instead of SQLCipher | Pure Rust, cross-compiles cleanly; avoids OpenSSL | Pending |
-| CI uses both cargo-xwin cross-compile and a native Windows runner | Fast PR feedback plus real tests for DPAPI, SCM and ConPTY | Pending |
-| Entra ID OIDC for technician login; recordings retained 1 year; revocation mirror deferred | Resolved in the design discussion | Pending |
-| Root key generated air-gapped, age-encrypted on two USB sticks (safe + offsite) | Backupable offline custody with a documented ceremony | Pending |
-| Foundation is broken into 9 Triad phases (design milestones M0-M8); product phases 2-6 come later | Triad phases are small; product roadmap: 2 policy + alerts + AI shadow, 3 catalog + autonomy gate, 4 MCP + diagnosis, 5 file transfer + remote desktop + Linux, 6 patching + macOS + Authenticode; gate before first client | Pending |
+| Milestone 2 follows Approach C from the 2026-12-17 design exploration | User choice: full PSA-ready API plus dev-test follow-ups (on-demand scan, bulk actions, ticket events, resource budget) | Pending |
+| PSA authenticates as an Entra app-only identity with an RMM.Integration app role | Reuses the existing Entra validator; no secrets stored in RMM; revocable in Entra | Pending |
+| The PSA is the source of truth for clients and sites, keyed by psa_company_id / psa_site_id | One owner avoids two-way sync conflicts; spec already anticipates client.psa_company_id | Pending |
+| Actions from the PSA run on the technician's authority via on-behalf-of tokens | RMM verifies the technician's role and client scope and audits them by name; the PSA app identity can read and sync but not act | Pending |
+| Change notification by HMAC-signed webhooks from an isolated notify process | Near real-time for the PSA; egress confined to one role with SSRF guards; thin payloads keep authorization on the API | Pending |
+| Ticket requests are webhook events, not RMM calls into the PSA | RMM stores no PSA credentials and the PSA stays the source of truth | Pending |
+| Token classification and technician scoping come before any new endpoint | Today RMM.Technician is unchecked and shell grant/open accept any valid token | Pending |
+| Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign | Milestone 1 architecture and non-negotiables; see .planning/milestones/MILESTONE-1.md | Pending |
 
 ## Architecture Influences
-Shared crates (proto <- trust <- recipe) used by both agent and server; platform-agnostic agent core behind a Platform trait with cfg(target_os) implementations; server binary with api/ingest/authd/migrate subcommands as separate processes and DB roles; NATS subjects agent.<id>.cmd, telemetry.<client>.<id>.*, result.<client>.<id>, shell.<id>.<sid>.*; TUF-inspired trust manifest. Full detail in .planning/explorations/2026-10-31-rmm-backend-phase1-design.md.
+Shared crates (proto <- trust <- recipe) used by agent and server; agent core behind a Platform trait; server binary with api/ingest/authd/results/migrate roles as separate processes and DB roles, plus a new notify role for webhook egress. RLS scoping through begin_scoped (rmm.client_ids or service bypass). New: token classification in rmm-api auth, Integration/Technician/Admin scopes mapped to client lists, an outbox written in source transactions, cursor-paginated read APIs, and the agent's Collect command for on-demand inventory. OpenAPI (utoipa) is the PSA's contract.
 
 ---
-*Last updated: 2026-10-31 after initialization*
+*Last updated: 2026-12-17 after initialization*

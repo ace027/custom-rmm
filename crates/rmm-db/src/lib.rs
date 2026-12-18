@@ -1,12 +1,20 @@
 //! Database access layer: pool, migrations, scoped transactions and repositories.
 
 pub mod actions;
+pub mod audit;
+pub mod delivery;
+pub mod devices;
 pub mod fleet;
+pub mod history;
+pub mod metrics;
+pub mod offline;
+pub mod psa;
 pub mod releases;
 pub mod repo;
 pub mod scope;
 pub mod shell;
 pub mod telemetry;
+pub mod webhooks;
 
 use std::time::{Duration, Instant};
 

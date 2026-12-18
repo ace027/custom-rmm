@@ -188,17 +188,20 @@ pub async fn create_enrollment_token(tx: &mut Tx<'_>, t: NewToken) -> Result<Uui
     Ok(id)
 }
 
-/// Atomically consume one use of a valid token; `None` if unusable.
+/// Atomically consume one use of a valid token; `None` if unusable
+/// (including when its client is disabled, which costs no use).
 pub async fn consume_enrollment_token(
     tx: &mut Tx<'_>,
     token_hash: &[u8; 32],
 ) -> Result<Option<TokenRow>> {
     let row = sqlx::query_as!(
         TokenRow,
-        r#"update tenant.enrollment_token
-             set uses = uses + 1
-           where token_hash = $1 and uses < max_uses and not revoked and expires_at > now()
-           returning id, client_id, site_id, uses, max_uses, allow_reattach"#,
+        r#"update tenant.enrollment_token t
+             set uses = t.uses + 1
+           from tenant.client c
+           where c.id = t.client_id and c.status = 'active'
+             and t.token_hash = $1 and t.uses < t.max_uses and not t.revoked and t.expires_at > now()
+           returning t.id, t.client_id, t.site_id, t.uses, t.max_uses, t.allow_reattach"#,
         &token_hash[..]
     )
     .fetch_optional(&mut **tx)

@@ -39,6 +39,7 @@ windows = { version = "0.62", features = [
 tower = { version = "0.5", features = ["util"] }
 ciborium = "0.2"
 sha2 = "0.11"
+hmac = "0.13"
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 rand_core = "0.10"
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }

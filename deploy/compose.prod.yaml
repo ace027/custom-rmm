@@ -4,6 +4,14 @@
 # value stops compose before anything starts.
 name: rmm
 
+networks:
+  # backend has no route out. Only api (Entra OIDC/JWKS, a documented exception)
+  # and notify (webhook delivery) join egress; scripts/check-egress.sh enforces it.
+  backend:
+    internal: true
+  egress:
+  edge:
+
 volumes:
   pgdata:
   natsdata:
@@ -34,6 +42,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend]
 
   nats:
     image: nats:2.11-alpine
@@ -53,6 +62,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend]
 
   migrate:
     image: ${RMM_SERVER_IMAGE:?set RMM_SERVER_IMAGE}
@@ -63,6 +73,7 @@ services:
     depends_on:
       timescale:
         condition: service_healthy
+    networks: [backend]
 
   api:
     <<: *server
@@ -87,18 +98,22 @@ services:
       RMM_RECORDING_KEY_FILE: /run/rmm-recording.key
       RMM_RECORDING_OLD_KEY_FILES: ${RMM_RECORDING_OLD_KEY_FILES:-}
       RMM_RECORDING_MAX_BYTES: ${RMM_RECORDING_MAX_BYTES:-67108864}
+      RMM_BULK_DEVICE_CAP: ${RMM_BULK_DEVICE_CAP:-50}
       RMM_ARTIFACT_DIR: /var/lib/rmm/artifacts
+      RMM_WEBHOOK_KEY_FILE: /run/rmm-webhook.key
     volumes:
       - recordings:/var/lib/rmm/recordings
       - artifacts:/var/lib/rmm/artifacts
       - ${RMM_RECORDING_KEY_HOST_FILE:?set RMM_RECORDING_KEY_HOST_FILE}:/run/rmm-recording.key:ro
       - ${RMM_COMMAND_KEY_HOST_FILE:?set RMM_COMMAND_KEY_HOST_FILE}:/run/rmm-command.seed:ro
+      - ${RMM_WEBHOOK_KEY_HOST_FILE:?set RMM_WEBHOOK_KEY_HOST_FILE}:/run/rmm-webhook.key:ro
       - ${RMM_WEBAUTHN_ROOT_HOST_FILE:?set RMM_WEBAUTHN_ROOT_HOST_FILE}:/run/rmm-webauthn/attestation-root.pem:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/rmm-server", "healthcheck", "http://127.0.0.1:8080/healthz"]
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend, egress]
 
   ingest:
     <<: *server
@@ -116,6 +131,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend]
 
   authd:
     <<: *server
@@ -136,6 +152,20 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend]
+
+  # The only server process with general outbound access (webhook delivery).
+  notify:
+    <<: *server
+    command: ["notify"]
+    environment:
+      RMM_PROFILE: production
+      RMM_DATABASE_URL: postgres://rmm:${RMM_PG_PASSWORD:?set RMM_PG_PASSWORD}@timescale:5432/rmm
+      RMM_WEBHOOK_KEY_FILE: /run/rmm-webhook.key
+      RMM_WEBHOOK_HOST_ALLOWLIST: ${RMM_WEBHOOK_HOST_ALLOWLIST:?set RMM_WEBHOOK_HOST_ALLOWLIST}
+    volumes:
+      - ${RMM_WEBHOOK_KEY_HOST_FILE:?set RMM_WEBHOOK_KEY_HOST_FILE}:/run/rmm-webhook.key:ro
+    networks: [backend, egress]
 
   nginx:
     image: nginx:1.27-alpine
@@ -154,3 +184,4 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend, edge]

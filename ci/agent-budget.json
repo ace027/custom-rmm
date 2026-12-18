@@ -1,0 +1,8 @@
+{
+  "idle_rss_kb": 13312,
+  "idle_cpu_ms": 10,
+  "scan_cpu_ms": 10,
+  "margin_pct": 25,
+  "cpu_margin_pct": 100,
+  "note": "Linux release-build measurements from the dev stack (max of 3 runs, RSS rounded up to 256 kB, CPU to 10 ms; CPU floor 10 ms where the measured delta was 0). The Windows product target (~5.7 MB idle, <0.5% CPU during a scan) is documented, not enforced in CI."
+}

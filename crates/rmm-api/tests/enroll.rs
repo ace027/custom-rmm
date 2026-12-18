@@ -378,6 +378,26 @@ async fn same_pubkey_twice_is_409(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn disabled_client_token_is_rejected_without_using_it(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let tok = make_token(&ctx, ctx.client, ctx.site, 5, false).await;
+    let set_status = |status: &'static str| {
+        sqlx::query("update tenant.client set status = $2 where id = $1")
+            .bind(ctx.client)
+            .bind(status)
+            .execute(&ctx.pool)
+    };
+    set_status("disabled").await.unwrap();
+    let (s, _) = post_enroll(&ctx, &signed_request(&tok, 1, strong_hw("SN-1"), now())).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    assert_eq!(token_uses(&ctx.pool, ctx.client).await, 0);
+    assert_eq!(audit_count(&ctx.pool, "agent.enroll_denied").await, 1);
+    set_status("active").await.unwrap();
+    enroll_ok(&ctx, &signed_request(&tok, 1, strong_hw("SN-1"), now())).await;
+    assert_eq!(token_uses(&ctx.pool, ctx.client).await, 1);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn bad_bodies_are_400(pool: PgPool) {
     let ctx = setup(pool).await;
     let post = |body: Vec<u8>| {

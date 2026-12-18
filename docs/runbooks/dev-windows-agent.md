@@ -90,6 +90,15 @@ api https://localhost/api/v1/action-runs/$CMD | python3 -m json.tool   # repeat 
 
 A finished run reports `"status": "succeeded"` with each stage in order.
 
+## Trigger an inventory scan
+
+With the agent running, ask it to collect its inventory now (limits and responses: `inventory-scan.md`). `DEVICE` is the device id shown by `GET /api/v1/devices`.
+
+```sh
+curl --cacert deploy/dev/certs/ca.pem -X POST -H "Authorization: Bearer $TOKEN" \
+  https://localhost/api/v1/devices/$DEVICE/inventory-scan   # 202 {"cmd_id": ...}
+```
+
 Cleanup: delete `C:\ProgramData\RMM` and `C:\rmm-test`.
 
 ## Troubleshooting

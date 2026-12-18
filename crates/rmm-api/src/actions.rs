@@ -6,7 +6,7 @@
 //! server command key and published to the target agent's own JetStream
 //! consumer on the `CMD` stream.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -36,7 +36,8 @@ use sqlx::types::chrono::{DateTime, Utc};
 use sqlx::types::{JsonValue, Uuid};
 use utoipa::ToSchema;
 
-use crate::auth::{Admin, RequireRole};
+use crate::auth::{Admin, CallerKind, ROLE_ADMIN, ROLE_TECHNICIAN, RequireRole};
+use crate::caller::Caller;
 use crate::state::AppState;
 use crate::{ApiError, ErrorBody};
 
@@ -306,7 +307,55 @@ pub fn sign_command(key: &SigningKey, cmd: &Command) -> Result<Vec<u8>, ApiError
     env.to_bytes().map_err(ApiError::internal)
 }
 
-fn command_key(state: &AppState) -> Result<&SigningKey, ApiError> {
+/// Build a command for `agent` with a fresh random id, valid for
+/// [`COMMAND_TTL_SECS`].
+pub(crate) fn new_command(
+    agent_id: Uuid,
+    client_id: Uuid,
+    policy_hash: [u8; 32],
+    body: CommandBody,
+) -> Result<(Uuid, Command), ApiError> {
+    let mut raw = [0u8; 16];
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut raw)
+        .map_err(ApiError::internal)?;
+    let now = unix_now();
+    let cmd = Command {
+        cmd_id: KeyBytes(raw.to_vec()),
+        agent_id: agent_id.to_string(),
+        client_id: client_id.to_string(),
+        issued_at: now,
+        expires_at: now + COMMAND_TTL_SECS,
+        policy_hash: KeyBytes(policy_hash.to_vec()),
+        body,
+    };
+    Ok((Uuid::from_bytes(raw), cmd))
+}
+
+/// Publish a signed command to the agent's subject, deduplicated by `cmd_id`.
+pub(crate) async fn publish_command(
+    js: &jetstream::Context,
+    agent_id: Uuid,
+    cmd_id: Uuid,
+    command: &[u8],
+) -> Result<(), ApiError> {
+    let mut headers = async_nats::HeaderMap::new();
+    headers.insert(async_nats::header::NATS_MESSAGE_ID, cmd_id.to_string());
+    let published = async {
+        js.publish_with_headers(cmd_subject(agent_id), headers, command.to_vec().into())
+            .await?
+            .await
+    }
+    .await;
+    published.map(|_| ()).map_err(|err| {
+        // Callers drop their transaction on error: nothing is recorded for a
+        // command that was never published.
+        tracing::error!(%err, %cmd_id, %agent_id, "command not published");
+        ApiError::Unavailable("command could not be published".into())
+    })
+}
+
+pub(crate) fn command_key(state: &AppState) -> Result<&SigningKey, ApiError> {
     match &state.command_key {
         Some(k) => Ok(k),
         None => {
@@ -320,6 +369,79 @@ fn command_key(state: &AppState) -> Result<&SigningKey, ApiError> {
     }
 }
 
+/// Who asked for a command, recorded in the audit detail.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ActorInfo<'a> {
+    /// Technician object id.
+    pub oid: &'a str,
+    /// Technician display name.
+    pub name: &'a str,
+    /// PSA application id when the token was minted on behalf of the user.
+    pub via: Option<&'a str>,
+    /// Bulk action this command belongs to.
+    pub bulk_id: Option<Uuid>,
+}
+
+/// A definition that passed every check for being invoked with `params`.
+pub(crate) struct Invocation {
+    envelope: Vec<u8>,
+    def: Definition,
+    policy_hash: [u8; 32],
+    params: BTreeMap<String, ciborium::Value>,
+    params_json: JsonValue,
+}
+
+/// Decode a hex definition content id.
+pub(crate) fn decode_content_id(s: &str) -> Result<Vec<u8>, ApiError> {
+    data_encoding::HEXLOWER_PERMISSIVE
+        .decode(s.as_bytes())
+        .ok()
+        .filter(|b| b.len() == 32)
+        .ok_or_else(|| unprocessable("definition_content_id must be 32 bytes of hex"))
+}
+
+/// Load the definition `content_id`, verify it against the stored trust
+/// artifacts and validate `params` against it.
+pub(crate) async fn check_invocation(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    content_id: &[u8],
+    params: &JsonValue,
+) -> Result<Invocation, ApiError> {
+    let row = actions::definition_by_content_id(tx, content_id)
+        .await?
+        .ok_or_else(|| unprocessable("unknown definition"))?;
+    let store = load_trust(tx, state).await?;
+    let (def, _) = check_definition(&store, &row.envelope)?;
+    let manifest = store
+        .manifest()
+        .ok_or_else(|| unprocessable("no trusted manifest is stored"))?;
+    if !manifest.capability_ceiling.contains(&def.capability) {
+        return Err(unprocessable("capability is outside the signed ceiling"));
+    }
+    if !params.is_null() && !params.is_object() {
+        return Err(unprocessable("params must be an object"));
+    }
+    let params_json = if params.is_null() {
+        JsonValue::Object(Default::default())
+    } else {
+        params.clone()
+    };
+    let parsed = serde_json::from_value(params_json.clone())
+        .map_err(|e| unprocessable(format!("params: {e}")))?;
+    validate_params(&def, &parsed).map_err(unprocessable)?;
+    let policy_hash: [u8; 32] =
+        Sha256::digest(to_canonical_vec(&manifest.capability_ceiling).map_err(ApiError::internal)?)
+            .into();
+    Ok(Invocation {
+        envelope: row.envelope,
+        def,
+        policy_hash,
+        params: parsed,
+        params_json,
+    })
+}
+
 /// Validate, sign, record and publish a command that invokes a definition on
 /// an agent. Without a NATS client the publish step is skipped.
 pub async fn issue_command(
@@ -329,64 +451,56 @@ pub async fn issue_command(
     agent_id: Uuid,
     req: &IssueRequest,
 ) -> Result<Issued, ApiError> {
+    let info = ActorInfo {
+        oid: actor,
+        ..Default::default()
+    };
+    issue_command_as(state, scope, actor, info, agent_id, req).await
+}
+
+/// [`issue_command`] with the technician identity written to the audit row.
+pub async fn issue_command_as(
+    state: &AppState,
+    scope: &Scope,
+    actor: &str,
+    info: ActorInfo<'_>,
+    agent_id: Uuid,
+    req: &IssueRequest,
+) -> Result<Issued, ApiError> {
     let key = command_key(state)?;
-    let content_id = data_encoding::HEXLOWER_PERMISSIVE
-        .decode(req.definition_content_id.as_bytes())
-        .ok()
-        .filter(|b| b.len() == 32)
-        .ok_or_else(|| unprocessable("definition_content_id must be 32 bytes of hex"))?;
+    let content_id = decode_content_id(&req.definition_content_id)?;
 
     let mut tx = begin_scoped(&state.pool, scope, actor).await?;
     let agent = agent_for_telemetry(&mut tx, agent_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("unknown agent".into()))?;
+    let client_status: Option<String> =
+        sqlx::query_scalar("select status from tenant.client where id = $1")
+            .bind(agent.client_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if client_status.as_deref() == Some("disabled") {
+        return Err(ApiError::Conflict("client is disabled".into()));
+    }
     if agent.status != "active" {
         return Err(ApiError::Conflict("agent is not active".into()));
     }
-    let row = actions::definition_by_content_id(&mut tx, &content_id)
-        .await?
-        .ok_or_else(|| unprocessable("unknown definition"))?;
-    let store = load_trust(&mut tx, state).await?;
-    let (def, _) = check_definition(&store, &row.envelope)?;
-    let manifest = store
-        .manifest()
-        .ok_or_else(|| unprocessable("no trusted manifest is stored"))?;
-    if !manifest.capability_ceiling.contains(&def.capability) {
-        return Err(unprocessable("capability is outside the signed ceiling"));
-    }
-    if !req.params.is_null() && !req.params.is_object() {
-        return Err(unprocessable("params must be an object"));
-    }
-    let params_json = if req.params.is_null() {
-        JsonValue::Object(Default::default())
-    } else {
-        req.params.clone()
-    };
-    let params = serde_json::from_value(params_json.clone())
-        .map_err(|e| unprocessable(format!("params: {e}")))?;
-    validate_params(&def, &params).map_err(unprocessable)?;
-
-    let mut raw = [0u8; 16];
-    rand::rngs::SysRng
-        .try_fill_bytes(&mut raw)
-        .map_err(ApiError::internal)?;
-    let cmd_id = Uuid::from_bytes(raw);
-    let policy_hash: [u8; 32] =
-        Sha256::digest(to_canonical_vec(&manifest.capability_ceiling).map_err(ApiError::internal)?)
-            .into();
-    let now = unix_now();
-    let cmd = Command {
-        cmd_id: KeyBytes(raw.to_vec()),
-        agent_id: agent.agent_id.to_string(),
-        client_id: agent.client_id.to_string(),
-        issued_at: now,
-        expires_at: now + COMMAND_TTL_SECS,
-        policy_hash: KeyBytes(policy_hash.to_vec()),
-        body: CommandBody::Invoke {
-            definition: KeyBytes(row.envelope.clone()),
+    let Invocation {
+        envelope,
+        def,
+        policy_hash,
+        params,
+        params_json,
+    } = check_invocation(state, &mut tx, &content_id, &req.params).await?;
+    let (cmd_id, cmd) = new_command(
+        agent_id,
+        agent.client_id,
+        policy_hash,
+        CommandBody::Invoke {
+            definition: KeyBytes(envelope),
             params,
         },
-    };
+    )?;
     let command = sign_command(key, &cmd)?;
 
     let js = state.nats.as_ref().map(|c| jetstream::new(c.clone()));
@@ -412,38 +526,30 @@ pub async fn issue_command(
         },
     )
     .await?;
+    let mut detail = serde_json::json!({
+        "cmd_id": cmd_id,
+        "definition": def.id,
+        "version": def.version,
+        "definition_content_id": hex(&content_id),
+        "tech_oid": info.oid,
+        "tech_name": info.name,
+        "via": info.via,
+    });
+    if let Some(bulk_id) = info.bulk_id {
+        detail["bulk_id"] = serde_json::json!(bulk_id);
+    }
     repo::insert_audit(
         &mut tx,
         actor,
         "action.issue",
         Some(agent.client_id),
         &format!("agent:{agent_id}"),
-        &serde_json::json!({
-            "cmd_id": cmd_id,
-            "definition": def.id,
-            "version": def.version,
-            "definition_content_id": hex(&content_id),
-        }),
+        &detail,
     )
     .await?;
     // Publish before committing so a failed publish leaves no orphan `queued` run.
     if let Some(js) = &js {
-        let mut headers = async_nats::HeaderMap::new();
-        headers.insert(async_nats::header::NATS_MESSAGE_ID, cmd_id.to_string());
-        let published = async {
-            js.publish_with_headers(cmd_subject(agent_id), headers, command.clone().into())
-                .await?
-                .await
-        }
-        .await;
-        if let Err(err) = published {
-            // Dropping `tx` rolls the run back: no row is left `queued` for a
-            // command that was never published.
-            tracing::error!(%err, %cmd_id, %agent_id, "command not published; run rolled back");
-            return Err(ApiError::Unavailable(
-                "command could not be published".into(),
-            ));
-        }
+        publish_command(js, agent_id, cmd_id, &command).await?;
     }
     tx.commit().await?;
     Ok(Issued { cmd_id, command })
@@ -459,8 +565,8 @@ pub async fn issue_command(
     responses(
         (status = 202, description = "Command signed, recorded and published", body = IssueResponse),
         (status = 401, description = "Not authenticated", body = ErrorBody),
-        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
-        (status = 404, description = "Unknown agent", body = ErrorBody),
+        (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
+        (status = 404, description = "Unknown agent or outside the caller's client scope", body = ErrorBody),
         (status = 409, description = "Agent is not active", body = ErrorBody),
         (status = 422, description = "Unknown definition or invalid parameters", body = ErrorBody),
         (status = 503, description = "Command key missing or command not published", body = ErrorBody)
@@ -468,18 +574,24 @@ pub async fn issue_command(
 )]
 pub async fn issue_action(
     State(state): State<AppState>,
-    RequireRole(claims, _): RequireRole<Admin>,
+    caller: Caller,
     Path(agent_id): Path<Uuid>,
     Json(req): Json<IssueRequest>,
 ) -> Result<(StatusCode, Json<IssueResponse>), ApiError> {
-    let issued = issue_command(
-        &state,
-        &Scope::Service("admin-actions"),
-        &claims.actor(),
-        agent_id,
-        &req,
-    )
-    .await?;
+    let claims = &caller.claims;
+    if caller.kind != CallerKind::User
+        || !(claims.has_role(ROLE_ADMIN) || claims.has_role(ROLE_TECHNICIAN))
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let info = ActorInfo {
+        oid: claims.identity(),
+        name: &claims.name,
+        via: caller.via.as_deref(),
+        bulk_id: None,
+    };
+    let issued =
+        issue_command_as(&state, &caller.scope, &claims.actor(), info, agent_id, &req).await?;
     Ok((
         StatusCode::ACCEPTED,
         Json(IssueResponse {
@@ -548,21 +660,22 @@ pub async fn read_run(
     responses(
         (status = 200, description = "The run", body = ActionRunResponse),
         (status = 401, description = "Not authenticated", body = ErrorBody),
-        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
-        (status = 404, description = "Unknown run", body = ErrorBody)
+        (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
+        (status = 404, description = "Unknown run or outside the caller's client scope", body = ErrorBody)
     )
 )]
 pub async fn get_action_run(
     State(state): State<AppState>,
-    RequireRole(claims, _): RequireRole<Admin>,
+    caller: Caller,
     Path(cmd_id): Path<Uuid>,
 ) -> Result<Json<ActionRunResponse>, ApiError> {
-    read_run(
-        &state,
-        &Scope::Service("admin-actions"),
-        &claims.actor(),
-        cmd_id,
-    )
-    .await
-    .map(Json)
+    let claims = &caller.claims;
+    if caller.kind != CallerKind::User
+        || !(claims.has_role(ROLE_ADMIN) || claims.has_role(ROLE_TECHNICIAN))
+    {
+        return Err(ApiError::Forbidden);
+    }
+    read_run(&state, &caller.scope, &claims.actor(), cmd_id)
+        .await
+        .map(Json)
 }

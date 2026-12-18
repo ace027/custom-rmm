@@ -108,6 +108,14 @@ pub async fn create_enrollment_token(
     let actor = claims.actor();
 
     let mut tx = begin_scoped(&state.pool, &Scope::Service("admin-token"), &actor).await?;
+    let client_status: Option<String> =
+        sqlx::query_scalar("select status from tenant.client where id = $1")
+            .bind(req.client_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if client_status.as_deref() == Some("disabled") {
+        return Err(ApiError::Conflict("client is disabled".into()));
+    }
     let site_ok: bool = sqlx::query_scalar(
         "select exists(select 1 from tenant.site where id = $1 and client_id = $2)",
     )
@@ -162,7 +170,7 @@ pub async fn create_enrollment_token(
 /// False when any notice could not be handed to NATS (or no client is
 /// configured): the database change is already committed, so the caller
 /// reports a retryable failure instead of claiming the kick happened.
-async fn publish_kicks(state: &AppState, agents: &[repo::AgentRow]) -> bool {
+pub(crate) async fn publish_kicks(state: &AppState, agents: &[repo::AgentRow]) -> bool {
     let Some(nats) = &state.nats else {
         if !agents.is_empty() {
             tracing::error!("no NATS client configured; revocation not published");
@@ -186,7 +194,7 @@ async fn publish_kicks(state: &AppState, agents: &[repo::AgentRow]) -> bool {
 
 /// 204, or 503 when the kick could not be published. The status change is
 /// committed either way; repeating the request republishes the kick.
-fn kick_response(published: bool) -> Response {
+pub(crate) fn kick_response(published: bool) -> Response {
     if published {
         StatusCode::NO_CONTENT.into_response()
     } else {

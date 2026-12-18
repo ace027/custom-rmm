@@ -43,6 +43,7 @@ const AUD: &str = "api://rmm-test";
 const RP_ID: &str = "console.test";
 const ORIGIN: &str = "https://console.test";
 const TECH: &str = "tech-1";
+const APP_ID: &str = "app-1";
 
 fn now() -> u64 {
     u64::try_from(Utc::now().timestamp()).unwrap()
@@ -217,6 +218,18 @@ fn dev_auth() -> Authenticator {
         dev_pubkey_pem: Some(DEV_PUB.as_bytes().to_vec()),
     })
     .unwrap()
+    .with_integration_app_ids([APP_ID])
+}
+
+/// A dev app token (client credentials) for the Integration application.
+fn app_token(sub: &str) -> String {
+    let c = json!({"iss": DEV_ISSUER, "aud": AUD, "exp": now() + 600, "sub": sub,
+        "oid": sub, "idtyp": "app", "azp": APP_ID, "roles": ["RMM.Integration"]});
+    let k = EncodingKey::from_rsa_der(&rsa_private_der_from_pem(DEV_KEY.as_bytes()).unwrap());
+    format!(
+        "Bearer {}",
+        encode(&Header::new(Algorithm::RS256), &c, &k).unwrap()
+    )
 }
 
 fn token(sub: &str, roles: &[&str]) -> String {
@@ -378,7 +391,7 @@ async fn grant(ctx: &Ctx, body: Value) -> (StatusCode, Value) {
     post(
         ctx,
         &format!("/api/v1/agents/{}/shell", ctx.agent),
-        token(TECH, &[]),
+        token(TECH, &["RMM.Technician"]),
         body,
     )
     .await
@@ -456,17 +469,29 @@ async fn out_of_scope_technician_gets_403(pool: PgPool) {
     let (s, _) = post(
         &ctx,
         &format!("/api/v1/agents/{}/shell", Uuid::new_v4()),
-        token(TECH, &[]),
+        token(TECH, &["RMM.Technician"]),
         json!({"shell": "sh"}),
     )
     .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     // A technician with no credential, even in scope, gets nothing.
     link_technician(&ctx).await;
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    shell::upsert_technician(&mut tx, "nobody", "Nobody")
+        .await
+        .unwrap();
+    assert!(
+        shell::add_technician_client(&mut tx, "nobody", ctx.client)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
     let (s, _) = post(
         &ctx,
         &format!("/api/v1/agents/{}/shell", ctx.agent),
-        token("nobody", &[]),
+        token("nobody", &["RMM.Technician"]),
         json!({"shell": "sh"}),
     )
     .await;
@@ -480,6 +505,39 @@ async fn out_of_scope_technician_gets_403(pool: PgPool) {
     assert_eq!(s, StatusCode::CREATED, "{g}");
     assert_eq!(g["rp_id"], RP_ID);
     assert_eq!(g["allow_credentials"], json!([b64(&CRED_ID)]));
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn only_technicians_and_admins_may_grant_or_open(pool: PgPool) {
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (_, challenge, g) = fresh_grant(&ctx).await;
+    let a = assertion_for(&cred_key(), &challenge, 0x05);
+    let open_path = format!(
+        "/api/v1/shell-sessions/{}/open",
+        g["grant_id_b64url"].as_str().unwrap()
+    );
+    let grant_path = format!("/api/v1/agents/{}/shell", ctx.agent);
+    // Same subject as the assigned technician, but no role / the app role.
+    for auth in [
+        token(TECH, &[]),
+        token(TECH, &["RMM.Integration"]),
+        app_token(TECH),
+    ] {
+        let (s, _) = post(&ctx, &grant_path, auth.clone(), json!({"shell": "sh"})).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "grant");
+        let (s, _) = post(&ctx, &open_path, auth, open_json(&a)).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "open");
+    }
+    // Nothing was consumed: the real technician can still open.
+    let (s, v) = post(
+        &ctx,
+        &open_path,
+        token(TECH, &["RMM.Technician"]),
+        open_json(&a),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
@@ -567,7 +625,7 @@ async fn open_twice_is_409(pool: PgPool) {
         g["grant_id_b64url"].as_str().unwrap()
     );
 
-    let (s, v) = post(&ctx, &path, token(TECH, &[]), open_json(&a)).await;
+    let (s, v) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(&a)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["session_id"], sid_from_grant_id(&id));
     let ticket = v["ws_ticket"].as_str().unwrap();
@@ -580,7 +638,7 @@ async fn open_twice_is_409(pool: PgPool) {
     );
     assert_eq!(status_of(&ctx, &id).await, "opening");
 
-    let (s, _) = post(&ctx, &path, token(TECH, &[]), open_json(&a)).await;
+    let (s, _) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(&a)).await;
     assert_eq!(s, StatusCode::CONFLICT);
     assert_eq!(
         count(&ctx.pool, "select count(*) from tenant.shell_ws_ticket").await,
@@ -616,7 +674,13 @@ async fn someone_elses_grant_is_404(pool: PgPool) {
         "/api/v1/shell-sessions/{}/open",
         g["grant_id_b64url"].as_str().unwrap()
     );
-    let (s, _) = post(&ctx, &path, token("tech-2", &[]), open_json(&a)).await;
+    let (s, _) = post(
+        &ctx,
+        &path,
+        token("tech-2", &["RMM.Technician"]),
+        open_json(&a),
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
@@ -662,11 +726,11 @@ async fn expired_grant_is_410(pool: PgPool) {
 
     let a = assertion_for(&cred_key(), &shell_challenge(&grant_cbor), 0x05);
     let path = format!("/api/v1/shell-sessions/{}/open", b64(&grant_id));
-    let (s, _) = post(&ctx, &path, token(TECH, &[]), open_json(&a)).await;
+    let (s, _) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(&a)).await;
     assert_eq!(s, StatusCode::GONE);
     assert_eq!(status_of(&ctx, &grant_id).await, "expired");
     // Even a perfect assertion cannot revive it.
-    let (s, _) = post(&ctx, &path, token(TECH, &[]), open_json(&a)).await;
+    let (s, _) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(&a)).await;
     assert_eq!(s, StatusCode::CONFLICT);
 }
 
@@ -689,7 +753,7 @@ async fn invalid_assertion_is_400_and_publishes_nothing(pool: PgPool) {
         assertion_for(&cred_key(), &[5u8; 32], 0x05),
     ];
     for a in &bad {
-        let (s, v) = post(&ctx, &path, token(TECH, &[]), open_json(a)).await;
+        let (s, v) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(a)).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
         // Nothing moved, so nothing was (or could be) published.
         assert_eq!(status_of(&ctx, &id).await, "pending");
@@ -711,7 +775,7 @@ async fn invalid_assertion_is_400_and_publishes_nothing(pool: PgPool) {
     let a = assertion_for(&cred_key(), &challenge, 0x05);
     let mut body = open_json(&a);
     body["credential_id_b64url"] = json!(b64(&[0xc2; 32]));
-    let (s, _) = post(&ctx, &path, token(TECH, &[]), body).await;
+    let (s, _) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), body).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(
         count(
@@ -722,7 +786,7 @@ async fn invalid_assertion_is_400_and_publishes_nothing(pool: PgPool) {
         6
     );
     // The right assertion still works afterwards.
-    let (s, v) = post(&ctx, &path, token(TECH, &[]), open_json(&a)).await;
+    let (s, v) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(&a)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
 }
 
@@ -816,12 +880,80 @@ async fn revoked_credential_cannot_open(pool: PgPool) {
         "/api/v1/shell-sessions/{}/open",
         g["grant_id_b64url"].as_str().unwrap()
     );
-    let (s, _) = post(&ctx, &path, token(TECH, &[]), open_json(&a)).await;
+    let (s, _) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(&a)).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     assert_eq!(status_of(&ctx, &id).await, "pending");
     // And no new grant can be requested.
     let (s, _) = grant(&ctx, json!({"shell": "sh"})).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn unassigned_technician_cannot_open(pool: PgPool) {
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (id, challenge, g) = fresh_grant(&ctx).await;
+    sqlx::query("delete from msp.technician_client where tech_id = $1")
+        .bind(TECH)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let a = assertion_for(&cred_key(), &challenge, 0x05);
+    let path = format!(
+        "/api/v1/shell-sessions/{}/open",
+        g["grant_id_b64url"].as_str().unwrap()
+    );
+    let (s, _) = post(&ctx, &path, token(TECH, &["RMM.Technician"]), open_json(&a)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(status_of(&ctx, &id).await, "pending");
+}
+
+/// Bearer token -> `Caller` extractor -> scope, over HTTP.
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn caller_extractor_resolves_scope_from_bearer(pool: PgPool) {
+    use rmm_api::caller::Caller;
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    sqlx::query("update tenant.client set psa_company_id = 'psa-shell' where id = $1")
+        .bind(ctx.client)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    async fn whoami(c: Caller) -> String {
+        match c.scope {
+            Scope::Clients(v) => format!("clients:{}", v.len()),
+            Scope::Service(_) => "service".into(),
+        }
+    }
+    let app = Router::new()
+        .route("/whoami", axum::routing::get(whoami))
+        .with_state(ctx.state.clone());
+    let get = |auth: String| {
+        let app = app.clone();
+        async move {
+            let req = Request::get("/whoami")
+                .header("authorization", auth)
+                .body(Body::empty())
+                .unwrap();
+            let (s, b) = call(&app, req).await;
+            (s, String::from_utf8(b).unwrap())
+        }
+    };
+    assert_eq!(
+        get(token(TECH, &["RMM.Technician"])).await,
+        (StatusCode::OK, "clients:1".into())
+    );
+    assert_eq!(
+        get(token("admin", &["RMM.Admin"])).await,
+        (StatusCode::OK, "service".into())
+    );
+    assert_eq!(
+        get(app_token("svc")).await,
+        (StatusCode::OK, "clients:1".into())
+    );
+    assert_eq!(get(token(TECH, &[])).await.0, StatusCode::FORBIDDEN);
+    let req = Request::get("/whoami").body(Body::empty()).unwrap();
+    assert_eq!(call(&app, req).await.0, StatusCode::UNAUTHORIZED);
 }
 
 fn rec_keys() -> RecordingKeys {
@@ -896,7 +1028,7 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
     assert!(!stored.windows(12).any(|w| w == b"secretmarker"));
     assert!(!stored.windows(7).any(|w| w == b"version"));
 
-    let (s, _) = call(&app, get_recording(&sid, token(TECH, &[]))).await;
+    let (s, _) = call(&app, get_recording(&sid, token(TECH, &["RMM.Technician"]))).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let res = app
         .clone()

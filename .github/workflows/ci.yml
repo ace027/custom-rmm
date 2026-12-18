@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install PC/SC headers (rmm-sign card backend)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpcsclite-dev pkg-config
       - uses: Swatinem/rust-cache@v2
@@ -34,6 +36,30 @@ jobs:
       - run: scripts/test-layering.sh
       - run: scripts/check-prod-profile.sh
       - run: cargo run -q -p xtask -- openapi --check
+      - name: OpenAPI contract is additive-only
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          bash scripts/test-openapi-compat.sh
+          if [ "$EVENT" = pull_request ]; then
+            git fetch origin "$BASE_REF"
+            base=$(git merge-base HEAD "origin/$BASE_REF")
+          elif [ -n "$BEFORE" ] && [ "${BEFORE#*[!0]}" != "$BEFORE" ]; then
+            base=$BEFORE
+          else
+            # new branch or no before-sha (e.g. manual run)
+            base=HEAD^
+          fi
+          git cat-file -e "$base^{commit}"
+          tmp=$(mktemp)
+          if ! git cat-file -e "$base:docs/openapi.json" 2>/dev/null; then
+            echo "no docs/openapi.json at $base; skipping compatibility check"
+            exit 0
+          fi
+          git show "$base:docs/openapi.json" > "$tmp"
+          python3 -I scripts/check-openapi-compat.py "$tmp" docs/openapi.json
       - uses: actions/upload-artifact@v4
         with:
           name: openapi
@@ -96,6 +122,8 @@ jobs:
         env:
           RMM_HTTPS_PORT: "8443"
         run: scripts/smoke-dev.sh
+      - name: Egress isolation (only api and notify can reach out)
+        run: scripts/check-egress.sh
       # Database-backed tests (#[sqlx::test]) need the stack started above.
       - name: Tests
         run: |
@@ -118,6 +146,10 @@ jobs:
         env:
           RMM_HTTPS_PORT: "8443"
         run: scripts/e2e-actions.sh
+      - name: End-to-end inventory scan (202, inventory_at within 30 s, rate limit, memory)
+        env:
+          RMM_HTTPS_PORT: "8443"
+        run: scripts/e2e-scan.sh
       - name: End-to-end co-signed shell (grant, hardware co-sign, relay, backpressure, timeouts, lockout, recording)
         env:
           RMM_HTTPS_PORT: "8443"
@@ -126,6 +158,10 @@ jobs:
         env:
           RMM_HTTPS_PORT: "8443"
         run: scripts/e2e-update.sh
+      - name: End-to-end PSA simulator (sync, reads, OBO action, signed webhook)
+        env:
+          RMM_HTTPS_PORT: "8443"
+        run: scripts/e2e-psa.sh
       - name: sqlx offline data is current
         env:
           SQLX_OFFLINE: "false"
@@ -133,6 +169,18 @@ jobs:
           pw=$(sed -n 's/^RMM_PG_PASSWORD=//p' deploy/.env.example)
           export DATABASE_URL="postgres://rmm:${pw}@localhost:5432/rmm"
           cargo sqlx prepare --workspace --check
+      # Last, so a budget regression does not hide the e2e results above.
+      - name: Agent resource budget (idle memory, idle CPU, scan CPU)
+        env:
+          RMM_HTTPS_PORT: "8443"
+          RMM_BUDGET_OUT: target/agent-budget.json
+        run: scripts/agent-budget.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-budget
+          path: target/agent-budget.json
+          if-no-files-found: warn
       - name: Compose logs
         if: failure()
         run: |

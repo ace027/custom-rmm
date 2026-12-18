@@ -49,6 +49,7 @@ use crate::identity::Identity;
 use crate::shell::ShellManager;
 use crate::shell_verify::{self, ShellReject};
 use crate::store::{Store, StoreError};
+use crate::telemetry::InventoryTrigger;
 
 /// JetStream stream carrying commands.
 pub const CMD_STREAM: &str = "CMD";
@@ -359,6 +360,8 @@ pub struct Agent {
     pub client_id: String,
     /// Agent version checked against `min_agent_version`.
     pub version: String,
+    /// Wakes the telemetry task for an on-demand inventory (`Collect`).
+    pub inventory: InventoryTrigger,
     seed: Zeroizing<[u8; 32]>,
     pub(crate) roots: Vec<PublicKey>,
     pub(crate) threshold: u8,
@@ -387,6 +390,7 @@ impl Agent {
             agent_id: agent_id.into(),
             client_id: client_id.into(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
+            inventory: InventoryTrigger::default(),
             seed: Zeroizing::new(seed),
             roots,
             threshold,
@@ -498,8 +502,17 @@ pub fn handle_with(
             }
             Err(reason) => rejected(reason),
         },
-        CommandBody::Collect { .. } => {
-            tracing::warn!("command rejected: collect is not supported");
+        CommandBody::Collect { kind } if kind == "inventory" => {
+            tracing::info!(
+                cmd_id = %crate::blocks::hex(&command.cmd_id.0),
+                %kind,
+                "collect command accepted"
+            );
+            agent.inventory.request();
+            finished(&command, agent, Vec::new())
+        }
+        CommandBody::Collect { kind } => {
+            tracing::warn!(%kind, "command rejected: unsupported collect kind");
             rejected(RejectReason::Validation)
         }
     }

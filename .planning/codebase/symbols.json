@@ -1,10 +1,10 @@
 {
   "metadata": {
     "map_schema_version": "2.0",
-    "generated_at": "2026-11-09T23:04:27Z",
-    "analyzed_commit": "7ba7318",
-    "source_file_count": 130,
-    "source_fingerprint": "6c6645cb41dd062f",
+    "generated_at": "2026-12-17T07:14:32Z",
+    "analyzed_commit": "27df7ac",
+    "source_file_count": 138,
+    "source_fingerprint": "23d3fcbd962b6caf",
     "scope": "project-root"
   },
   "entry_points": [],
@@ -304,7 +304,7 @@
       "name": "offer_release",
       "path": "crates/rmm-agent-core/src/refresh.rs",
       "kind": "fn",
-      "line": 132,
+      "line": 143,
       "summary": "fn offer_release",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-refresh:003"
@@ -324,7 +324,7 @@
       "name": "replay_key",
       "path": "crates/rmm-agent-core/src/shell_verify.rs",
       "kind": "fn",
-      "line": 130,
+      "line": 131,
       "summary": "fn replay_key",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-shell-verify:002"
@@ -334,7 +334,7 @@
       "name": "replay_expiry",
       "path": "crates/rmm-agent-core/src/shell_verify.rs",
       "kind": "fn",
-      "line": 138,
+      "line": 139,
       "summary": "fn replay_expiry",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-shell-verify:002"
@@ -344,7 +344,7 @@
       "name": "verify_shell_open",
       "path": "crates/rmm-agent-core/src/shell_verify.rs",
       "kind": "fn",
-      "line": 156,
+      "line": 157,
       "summary": "fn verify_shell_open",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-shell-verify:002"
@@ -424,7 +424,7 @@
       "name": "platform",
       "path": "crates/rmm-agent-core/src/update.rs",
       "kind": "fn",
-      "line": 91,
+      "line": 93,
       "summary": "fn platform",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-update:002"
@@ -434,7 +434,7 @@
       "name": "watchdog_root",
       "path": "crates/rmm-agent-core/src/update.rs",
       "kind": "fn",
-      "line": 97,
+      "line": 99,
       "summary": "fn watchdog_root",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-update:002"
@@ -444,7 +444,7 @@
       "name": "root_is_managed",
       "path": "crates/rmm-agent-core/src/update.rs",
       "kind": "fn",
-      "line": 111,
+      "line": 113,
       "summary": "fn root_is_managed",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-update:002"
@@ -544,10 +544,10 @@
       "name": "require_role",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "fn",
-      "line": 133,
+      "line": 149,
       "summary": "fn require_role",
       "related_chunks": [
-        "map:crates-rmm-api-src-auth:002"
+        "map:crates-rmm-api-src-auth:003"
       ]
     },
     {
@@ -584,27 +584,67 @@
       "name": "router",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "fn",
-      "line": 191,
+      "line": 200,
       "summary": "fn router",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:002"
       ]
     },
     {
+      "name": "is_limit",
+      "path": "crates/rmm-api/src/recording.rs",
+      "kind": "fn",
+      "line": 55,
+      "summary": "fn is_limit",
+      "related_chunks": [
+        "map:crates-rmm-api-src-recording:001"
+      ]
+    },
+    {
       "name": "path_of",
       "path": "crates/rmm-api/src/recording.rs",
       "kind": "fn",
-      "line": 320,
+      "line": 353,
       "summary": "fn path_of",
       "related_chunks": [
-        "map:crates-rmm-api-src-recording:002"
+        "map:crates-rmm-api-src-recording:003"
+      ]
+    },
+    {
+      "name": "key_id",
+      "path": "crates/rmm-api/src/recording_crypto.rs",
+      "kind": "fn",
+      "line": 32,
+      "summary": "fn key_id",
+      "related_chunks": [
+        "map:crates-rmm-api-src-recording-crypto:001"
+      ]
+    },
+    {
+      "name": "load_key",
+      "path": "crates/rmm-api/src/recording_crypto.rs",
+      "kind": "fn",
+      "line": 94,
+      "summary": "fn load_key",
+      "related_chunks": [
+        "map:crates-rmm-api-src-recording-crypto:002"
+      ]
+    },
+    {
+      "name": "decrypt_stream",
+      "path": "crates/rmm-api/src/recording_crypto.rs",
+      "kind": "fn",
+      "line": 347,
+      "summary": "fn decrypt_stream",
+      "related_chunks": [
+        "map:crates-rmm-api-src-recording-crypto:004"
       ]
     },
     {
       "name": "ticket_hash",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "fn",
-      "line": 125,
+      "line": 118,
       "summary": "fn ticket_hash",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:002"
@@ -614,7 +654,7 @@
       "name": "parse_grant_id",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "fn",
-      "line": 131,
+      "line": 124,
       "summary": "fn parse_grant_id",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:002"
@@ -624,7 +664,7 @@
       "name": "load_command_key",
       "path": "crates/rmm-api/src/state.rs",
       "kind": "fn",
-      "line": 41,
+      "line": 42,
       "summary": "fn load_command_key",
       "related_chunks": [
         "map:crates-rmm-api-src-state:001"
@@ -634,7 +674,7 @@
       "name": "user_handle",
       "path": "crates/rmm-api/src/technicians.rs",
       "kind": "fn",
-      "line": 116,
+      "line": 109,
       "summary": "fn user_handle",
       "related_chunks": [
         "map:crates-rmm-api-src-technicians:002"
@@ -1004,7 +1044,7 @@
       "name": "inventory_update",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "fn",
-      "line": 372,
+      "line": 385,
       "summary": "fn inventory_update",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:006"
@@ -1014,7 +1054,7 @@
       "name": "metric_rows",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "fn",
-      "line": 407,
+      "line": 420,
       "summary": "fn metric_rows",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:006"
@@ -1118,6 +1158,36 @@
       "summary": "fn authorization_response",
       "related_chunks": [
         "map:crates-rmm-server-src-natsjwt:005"
+      ]
+    },
+    {
+      "name": "check",
+      "path": "crates/rmm-server/src/profile.rs",
+      "kind": "fn",
+      "line": 87,
+      "summary": "fn check",
+      "related_chunks": [
+        "map:crates-rmm-server-src-profile:002"
+      ]
+    },
+    {
+      "name": "enforce",
+      "path": "crates/rmm-server/src/profile.rs",
+      "kind": "fn",
+      "line": 174,
+      "summary": "fn enforce",
+      "related_chunks": [
+        "map:crates-rmm-server-src-profile:003"
+      ]
+    },
+    {
+      "name": "require_dev",
+      "path": "crates/rmm-server/src/profile.rs",
+      "kind": "fn",
+      "line": 188,
+      "summary": "fn require_dev",
+      "related_chunks": [
+        "map:crates-rmm-server-src-profile:003"
       ]
     },
     {
@@ -1384,8 +1454,28 @@
       "name": "discard_pending",
       "path": "crates/rmm-watchdog/src/apply.rs",
       "kind": "fn",
-      "line": 103,
+      "line": 118,
       "summary": "fn discard_pending",
+      "related_chunks": [
+        "map:crates-rmm-watchdog-src-apply:002"
+      ]
+    },
+    {
+      "name": "is_ready",
+      "path": "crates/rmm-watchdog/src/apply.rs",
+      "kind": "fn",
+      "line": 130,
+      "summary": "fn is_ready",
+      "related_chunks": [
+        "map:crates-rmm-watchdog-src-apply:002"
+      ]
+    },
+    {
+      "name": "reject",
+      "path": "crates/rmm-watchdog/src/apply.rs",
+      "kind": "fn",
+      "line": 135,
+      "summary": "fn reject",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-apply:002"
       ]
@@ -1394,7 +1484,7 @@
       "name": "check_pending",
       "path": "crates/rmm-watchdog/src/apply.rs",
       "kind": "fn",
-      "line": 117,
+      "line": 147,
       "summary": "fn check_pending",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-apply:002"
@@ -1404,7 +1494,7 @@
       "name": "install",
       "path": "crates/rmm-watchdog/src/apply.rs",
       "kind": "fn",
-      "line": 240,
+      "line": 310,
       "summary": "fn install",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-apply:003"
@@ -1464,7 +1554,7 @@
       "name": "bootstrap_version",
       "path": "crates/rmm-watchdog/src/state.rs",
       "kind": "fn",
-      "line": 169,
+      "line": 215,
       "summary": "fn bootstrap_version",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-state:003"
@@ -1474,7 +1564,7 @@
       "name": "compare_versions",
       "path": "crates/rmm-watchdog/src/state.rs",
       "kind": "fn",
-      "line": 228,
+      "line": 274,
       "summary": "fn compare_versions",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-state:003"
@@ -1514,7 +1604,7 @@
       "name": "run",
       "path": "xtask/src/action_fixtures.rs",
       "kind": "fn",
-      "line": 245,
+      "line": 247,
       "summary": "fn run",
       "related_chunks": [
         "map:xtask-src-action-fixtures:002"
@@ -1524,7 +1614,7 @@
       "name": "default_out",
       "path": "xtask/src/action_fixtures.rs",
       "kind": "fn",
-      "line": 473,
+      "line": 475,
       "summary": "fn default_out",
       "related_chunks": [
         "map:xtask-src-action-fixtures:003"
@@ -1534,7 +1624,7 @@
       "name": "release_fixtures",
       "path": "xtask/src/action_fixtures.rs",
       "kind": "fn",
-      "line": 539,
+      "line": 547,
       "summary": "fn release_fixtures",
       "related_chunks": [
         "map:xtask-src-action-fixtures:004"
@@ -1646,7 +1736,7 @@
       "name": "refresh.rs",
       "path": "crates/rmm-agent-core/src/refresh.rs",
       "kind": "module",
-      "summary": "Rust module, 226 lines",
+      "summary": "Rust module, 237 lines",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-refresh:001",
         "map:crates-rmm-agent-core-src-refresh:002",
@@ -1672,7 +1762,7 @@
       "name": "shell_verify.rs",
       "path": "crates/rmm-agent-core/src/shell_verify.rs",
       "kind": "module",
-      "summary": "Rust module, 266 lines",
+      "summary": "Rust module, 268 lines",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-shell-verify:001",
         "map:crates-rmm-agent-core-src-shell-verify:002",
@@ -1719,7 +1809,7 @@
       "name": "update.rs",
       "path": "crates/rmm-agent-core/src/update.rs",
       "kind": "module",
-      "summary": "Rust module, 407 lines",
+      "summary": "Rust module, 423 lines",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-update:001",
         "map:crates-rmm-agent-core-src-update:002",
@@ -1788,7 +1878,7 @@
       "name": "auth.rs",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "module",
-      "summary": "Rust module, 432 lines",
+      "summary": "Rust module, 472 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:001",
         "map:crates-rmm-api-src-auth:002",
@@ -1819,10 +1909,21 @@
       ]
     },
     {
+      "name": "fleet.rs",
+      "path": "crates/rmm-api/src/fleet.rs",
+      "kind": "module",
+      "summary": "Rust module, 277 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-fleet:001",
+        "map:crates-rmm-api-src-fleet:002",
+        "map:crates-rmm-api-src-fleet:003"
+      ]
+    },
+    {
       "name": "lib.rs",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "module",
-      "summary": "Rust module, 294 lines",
+      "summary": "Rust module, 307 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001",
         "map:crates-rmm-api-src-lib:002"
@@ -1832,17 +1933,30 @@
       "name": "recording.rs",
       "path": "crates/rmm-api/src/recording.rs",
       "kind": "module",
-      "summary": "Rust module, 346 lines",
+      "summary": "Rust module, 380 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-recording:001",
-        "map:crates-rmm-api-src-recording:002"
+        "map:crates-rmm-api-src-recording:002",
+        "map:crates-rmm-api-src-recording:003"
+      ]
+    },
+    {
+      "name": "recording_crypto.rs",
+      "path": "crates/rmm-api/src/recording_crypto.rs",
+      "kind": "module",
+      "summary": "Rust module, 361 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-recording-crypto:001",
+        "map:crates-rmm-api-src-recording-crypto:002",
+        "map:crates-rmm-api-src-recording-crypto:003",
+        "map:crates-rmm-api-src-recording-crypto:004"
       ]
     },
     {
       "name": "relay.rs",
       "path": "crates/rmm-api/src/relay.rs",
       "kind": "module",
-      "summary": "Rust module, 366 lines",
+      "summary": "Rust module, 380 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-relay:001",
         "map:crates-rmm-api-src-relay:002",
@@ -1853,7 +1967,7 @@
       "name": "shell.rs",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "module",
-      "summary": "Rust module, 560 lines",
+      "summary": "Rust module, 553 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:001",
         "map:crates-rmm-api-src-shell:002",
@@ -1865,7 +1979,7 @@
       "name": "state.rs",
       "path": "crates/rmm-api/src/state.rs",
       "kind": "module",
-      "summary": "Rust module, 221 lines",
+      "summary": "Rust module, 238 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-state:001",
         "map:crates-rmm-api-src-state:002"
@@ -1875,7 +1989,7 @@
       "name": "technicians.rs",
       "path": "crates/rmm-api/src/technicians.rs",
       "kind": "module",
-      "summary": "Rust module, 402 lines",
+      "summary": "Rust module, 395 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-technicians:001",
         "map:crates-rmm-api-src-technicians:002",
@@ -1894,10 +2008,19 @@
       ]
     },
     {
+      "name": "fleet.rs",
+      "path": "crates/rmm-db/src/fleet.rs",
+      "kind": "module",
+      "summary": "Rust module, 117 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-fleet:001"
+      ]
+    },
+    {
       "name": "lib.rs",
       "path": "crates/rmm-db/src/lib.rs",
       "kind": "module",
-      "summary": "Rust module, 86 lines",
+      "summary": "Rust module, 87 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-lib:001"
       ]
@@ -1915,7 +2038,7 @@
       "name": "repo.rs",
       "path": "crates/rmm-db/src/repo.rs",
       "kind": "module",
-      "summary": "Rust module, 527 lines",
+      "summary": "Rust module, 538 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-repo:001",
         "map:crates-rmm-db-src-repo:002",
@@ -1927,7 +2050,7 @@
       "name": "scope.rs",
       "path": "crates/rmm-db/src/scope.rs",
       "kind": "module",
-      "summary": "Rust module, 93 lines",
+      "summary": "Rust module, 96 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-scope:001"
       ]
@@ -1936,7 +2059,7 @@
       "name": "shell.rs",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "module",
-      "summary": "Rust module, 502 lines",
+      "summary": "Rust module, 506 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:001",
         "map:crates-rmm-db-src-shell:002",
@@ -1949,7 +2072,7 @@
       "name": "telemetry.rs",
       "path": "crates/rmm-db/src/telemetry.rs",
       "kind": "module",
-      "summary": "Rust module, 285 lines",
+      "summary": "Rust module, 354 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-telemetry:001",
         "map:crates-rmm-db-src-telemetry:002",
@@ -2191,7 +2314,7 @@
       "name": "api.rs",
       "path": "crates/rmm-server/src/api.rs",
       "kind": "module",
-      "summary": "Rust module, 90 lines",
+      "summary": "Rust module, 111 lines",
       "related_chunks": [
         "map:crates-rmm-server-src-api:001"
       ]
@@ -2224,7 +2347,7 @@
       "name": "ingest.rs",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "module",
-      "summary": "Rust module, 936 lines",
+      "summary": "Rust module, 954 lines",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:001",
         "map:crates-rmm-server-src-ingest:002",
@@ -2242,7 +2365,7 @@
       "name": "main.rs",
       "path": "crates/rmm-server/src/main.rs",
       "kind": "module",
-      "summary": "Rust module, 316 lines",
+      "summary": "Rust module, 338 lines",
       "related_chunks": [
         "map:crates-rmm-server-src-main:001",
         "map:crates-rmm-server-src-main:002",
@@ -2260,6 +2383,17 @@
         "map:crates-rmm-server-src-natsjwt:003",
         "map:crates-rmm-server-src-natsjwt:004",
         "map:crates-rmm-server-src-natsjwt:005"
+      ]
+    },
+    {
+      "name": "profile.rs",
+      "path": "crates/rmm-server/src/profile.rs",
+      "kind": "module",
+      "summary": "Rust module, 198 lines",
+      "related_chunks": [
+        "map:crates-rmm-server-src-profile:001",
+        "map:crates-rmm-server-src-profile:002",
+        "map:crates-rmm-server-src-profile:003"
       ]
     },
     {
@@ -2448,7 +2582,7 @@
       "name": "apply.rs",
       "path": "crates/rmm-watchdog/src/apply.rs",
       "kind": "module",
-      "summary": "Rust module, 290 lines",
+      "summary": "Rust module, 360 lines",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-apply:001",
         "map:crates-rmm-watchdog-src-apply:002",
@@ -2489,7 +2623,7 @@
       "name": "state.rs",
       "path": "crates/rmm-watchdog/src/state.rs",
       "kind": "module",
-      "summary": "Rust module, 318 lines",
+      "summary": "Rust module, 364 lines",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-state:001",
         "map:crates-rmm-watchdog-src-state:002",
@@ -2500,11 +2634,12 @@
       "name": "supervisor.rs",
       "path": "crates/rmm-watchdog/src/supervisor.rs",
       "kind": "module",
-      "summary": "Rust module, 384 lines",
+      "summary": "Rust module, 393 lines",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-supervisor:001",
         "map:crates-rmm-watchdog-src-supervisor:002",
-        "map:crates-rmm-watchdog-src-supervisor:003"
+        "map:crates-rmm-watchdog-src-supervisor:003",
+        "map:crates-rmm-watchdog-src-supervisor:004"
       ]
     },
     {
@@ -2520,7 +2655,7 @@
       "name": "action_fixtures.rs",
       "path": "xtask/src/action_fixtures.rs",
       "kind": "module",
-      "summary": "Rust module, 738 lines",
+      "summary": "Rust module, 792 lines",
       "related_chunks": [
         "map:xtask-src-action-fixtures:001",
         "map:xtask-src-action-fixtures:002",
@@ -2897,6 +3032,27 @@
       ]
     },
     {
+      "name": "fleet.rs",
+      "path": "crates/rmm-api/tests/fleet.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-fleet:001",
+        "map:crates-rmm-api-tests-fleet:002",
+        "map:crates-rmm-api-tests-fleet:003"
+      ]
+    },
+    {
+      "name": "recording.rs",
+      "path": "crates/rmm-api/tests/recording.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-recording:001",
+        "map:crates-rmm-api-tests-recording:002"
+      ]
+    },
+    {
       "name": "shell.rs",
       "path": "crates/rmm-api/tests/shell.rs",
       "kind": "test",
@@ -2908,7 +3064,9 @@
         "map:crates-rmm-api-tests-shell:004",
         "map:crates-rmm-api-tests-shell:005",
         "map:crates-rmm-api-tests-shell:006",
-        "map:crates-rmm-api-tests-shell:007"
+        "map:crates-rmm-api-tests-shell:007",
+        "map:crates-rmm-api-tests-shell:008",
+        "map:crates-rmm-api-tests-shell:009"
       ]
     },
     {
@@ -2958,6 +3116,16 @@
         "map:crates-rmm-db-tests-shell:001",
         "map:crates-rmm-db-tests-shell:002",
         "map:crates-rmm-db-tests-shell:003"
+      ]
+    },
+    {
+      "name": "telemetry.rs",
+      "path": "crates/rmm-db/tests/telemetry.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-telemetry:001",
+        "map:crates-rmm-db-tests-telemetry:002"
       ]
     },
     {
@@ -3037,7 +3205,8 @@
         "map:crates-rmm-server-tests-ingest:002",
         "map:crates-rmm-server-tests-ingest:003",
         "map:crates-rmm-server-tests-ingest:004",
-        "map:crates-rmm-server-tests-ingest:005"
+        "map:crates-rmm-server-tests-ingest:005",
+        "map:crates-rmm-server-tests-ingest:006"
       ]
     },
     {
@@ -3048,6 +3217,16 @@
       "related_chunks": [
         "map:crates-rmm-server-tests-natsjwt:001",
         "map:crates-rmm-server-tests-natsjwt:002"
+      ]
+    },
+    {
+      "name": "profile.rs",
+      "path": "crates/rmm-server/tests/profile.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-server-tests-profile:001",
+        "map:crates-rmm-server-tests-profile:002"
       ]
     },
     {
@@ -3156,7 +3335,8 @@
       "related_chunks": [
         "map:crates-rmm-watchdog-tests-apply:001",
         "map:crates-rmm-watchdog-tests-apply:002",
-        "map:crates-rmm-watchdog-tests-apply:003"
+        "map:crates-rmm-watchdog-tests-apply:003",
+        "map:crates-rmm-watchdog-tests-apply:004"
       ]
     },
     {
@@ -3183,6 +3363,13 @@
     {
       "name": "agent-silent.sh",
       "path": "crates/rmm-watchdog/tests/fixtures/agent-silent.sh",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": []
+    },
+    {
+      "name": "manifest-old.env",
+      "path": "crates/rmm-watchdog/tests/fixtures/manifest-old.env",
       "kind": "test",
       "summary": "test file",
       "related_chunks": []
@@ -3216,6 +3403,13 @@
       "related_chunks": []
     },
     {
+      "name": "release-revoked-key.env",
+      "path": "crates/rmm-watchdog/tests/fixtures/release-revoked-key.env",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": []
+    },
+    {
       "name": "release-silent.env",
       "path": "crates/rmm-watchdog/tests/fixtures/release-silent.env",
       "kind": "test",
@@ -3237,6 +3431,41 @@
       "related_chunks": []
     },
     {
+      "name": "revocations-artifact.env",
+      "path": "crates/rmm-watchdog/tests/fixtures/revocations-artifact.env",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": []
+    },
+    {
+      "name": "revocations-envelope.env",
+      "path": "crates/rmm-watchdog/tests/fixtures/revocations-envelope.env",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": []
+    },
+    {
+      "name": "revocations-expired.env",
+      "path": "crates/rmm-watchdog/tests/fixtures/revocations-expired.env",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": []
+    },
+    {
+      "name": "revocations-old.env",
+      "path": "crates/rmm-watchdog/tests/fixtures/revocations-old.env",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": []
+    },
+    {
+      "name": "revocations.env",
+      "path": "crates/rmm-watchdog/tests/fixtures/revocations.env",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": []
+    },
+    {
       "name": "root.pub.hex",
       "path": "crates/rmm-watchdog/tests/fixtures/root.pub.hex",
       "kind": "test",
@@ -3250,7 +3479,8 @@
       "summary": "test file",
       "related_chunks": [
         "map:crates-rmm-watchdog-tests-supervisor:001",
-        "map:crates-rmm-watchdog-tests-supervisor:002"
+        "map:crates-rmm-watchdog-tests-supervisor:002",
+        "map:crates-rmm-watchdog-tests-supervisor:003"
       ]
     }
   ],
@@ -3265,6 +3495,13 @@
     {
       "name": ".env.example",
       "path": "deploy/.env.example",
+      "kind": "config",
+      "summary": "configuration file",
+      "related_chunks": []
+    },
+    {
+      "name": ".env.production.example",
+      "path": "deploy/.env.production.example",
       "kind": "config",
       "summary": "configuration file",
       "related_chunks": []
@@ -3343,6 +3580,13 @@
     },
     {
       "name": "::windows::core::w",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "Ordering::",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -3895,7 +4139,21 @@
       "related_chunks": []
     },
     {
-      "name": "crate::recording::Recorder",
+      "name": "crate::recording::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "crate::recording_crypto::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "crate::recording_crypto::RecordingKeys",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -3972,13 +4230,6 @@
       "related_chunks": []
     },
     {
-      "name": "crate::state::State",
-      "path": "",
-      "kind": "external",
-      "summary": "external import",
-      "related_chunks": []
-    },
-    {
       "name": "crate::store::",
       "path": "",
       "kind": "external",
@@ -4028,7 +4279,21 @@
       "related_chunks": []
     },
     {
+      "name": "futures_util::Stream",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "futures_util::StreamExt",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "futures_util::TryStreamExt",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4162,6 +4427,13 @@
     },
     {
       "name": "portable_pty::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "profile::",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4329,7 +4601,28 @@
       "related_chunks": []
     },
     {
+      "name": "rmm_api::recording::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "rmm_api::recording::Recorder",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_api::recording_crypto::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_api::recording_crypto::RecordingKeys",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4358,6 +4651,13 @@
     },
     {
       "name": "rmm_db::actions::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::fleet::",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -5211,6 +5511,13 @@
       "related_chunks": []
     },
     {
+      "name": "std::io",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "std::io::",
       "path": "",
       "kind": "external",
@@ -5610,6 +5917,13 @@
       "related_chunks": []
     },
     {
+      "name": "tokio::time::timeout",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "tokio_util::sync::CancellationToken",
       "path": "",
       "kind": "external",
@@ -5876,7 +6190,7 @@
       "name": "xtask/src/action_fixtures.rs",
       "path": "xtask/src/action_fixtures.rs",
       "kind": "untested",
-      "summary": "untested, fan-in 0, risk 7.4",
+      "summary": "untested, fan-in 0, risk 7.9",
       "related_chunks": [
         "map:xtask-src-action-fixtures:001",
         "map:xtask-src-action-fixtures:002",
@@ -6172,7 +6486,7 @@
       "name": "ShellReject",
       "path": "crates/rmm-agent-core/src/shell_verify.rs",
       "kind": "enum",
-      "line": 40,
+      "line": 41,
       "summary": "enum ShellReject",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-shell-verify:001"
@@ -6182,7 +6496,7 @@
       "name": "VerifiedGrant",
       "path": "crates/rmm-agent-core/src/shell_verify.rs",
       "kind": "struct",
-      "line": 113,
+      "line": 114,
       "summary": "struct VerifiedGrant",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-shell-verify:002"
@@ -6282,7 +6596,7 @@
       "name": "UpdateCtx",
       "path": "crates/rmm-agent-core/src/update.rs",
       "kind": "struct",
-      "line": 61,
+      "line": 63,
       "summary": "struct UpdateCtx",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-update:002"
@@ -6292,7 +6606,7 @@
       "name": "UpdateOutcome",
       "path": "crates/rmm-agent-core/src/update.rs",
       "kind": "enum",
-      "line": 76,
+      "line": 78,
       "summary": "enum UpdateOutcome",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-update:002"
@@ -6302,7 +6616,7 @@
       "name": "Updater",
       "path": "crates/rmm-agent-core/src/update.rs",
       "kind": "struct",
-      "line": 308,
+      "line": 316,
       "summary": "struct Updater",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-update:003"
@@ -6432,7 +6746,7 @@
       "name": "AuthConfig",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 143,
+      "line": 159,
       "summary": "struct AuthConfig",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:003"
@@ -6442,7 +6756,7 @@
       "name": "Authenticator",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 177,
+      "line": 193,
       "summary": "struct Authenticator",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:003"
@@ -6452,7 +6766,7 @@
       "name": "RoleName",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "trait",
-      "line": 403,
+      "line": 419,
       "summary": "trait RoleName",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:004"
@@ -6462,7 +6776,7 @@
       "name": "Admin",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 410,
+      "line": 426,
       "summary": "struct Admin",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:004"
@@ -6472,7 +6786,7 @@
       "name": "RequireRole",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 418,
+      "line": 434,
       "summary": "struct RequireRole",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:004"
@@ -6489,10 +6803,70 @@
       ]
     },
     {
+      "name": "AgentsQuery",
+      "path": "crates/rmm-api/src/fleet.rs",
+      "kind": "struct",
+      "line": 27,
+      "summary": "struct AgentsQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-fleet:001"
+      ]
+    },
+    {
+      "name": "AgentRow",
+      "path": "crates/rmm-api/src/fleet.rs",
+      "kind": "struct",
+      "line": 43,
+      "summary": "struct AgentRow",
+      "related_chunks": [
+        "map:crates-rmm-api-src-fleet:001"
+      ]
+    },
+    {
+      "name": "AgentList",
+      "path": "crates/rmm-api/src/fleet.rs",
+      "kind": "struct",
+      "line": 67,
+      "summary": "struct AgentList",
+      "related_chunks": [
+        "map:crates-rmm-api-src-fleet:002"
+      ]
+    },
+    {
+      "name": "LatestRelease",
+      "path": "crates/rmm-api/src/fleet.rs",
+      "kind": "struct",
+      "line": 76,
+      "summary": "struct LatestRelease",
+      "related_chunks": [
+        "map:crates-rmm-api-src-fleet:002"
+      ]
+    },
+    {
+      "name": "VersionCount",
+      "path": "crates/rmm-api/src/fleet.rs",
+      "kind": "struct",
+      "line": 85,
+      "summary": "struct VersionCount",
+      "related_chunks": [
+        "map:crates-rmm-api-src-fleet:002"
+      ]
+    },
+    {
+      "name": "Rollout",
+      "path": "crates/rmm-api/src/fleet.rs",
+      "kind": "struct",
+      "line": 94,
+      "summary": "struct Rollout",
+      "related_chunks": [
+        "map:crates-rmm-api-src-fleet:002"
+      ]
+    },
+    {
       "name": "Health",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "struct",
-      "line": 29,
+      "line": 31,
       "summary": "struct Health",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001"
@@ -6502,7 +6876,7 @@
       "name": "ErrorBody",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "struct",
-      "line": 36,
+      "line": 38,
       "summary": "struct ErrorBody",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001"
@@ -6512,7 +6886,7 @@
       "name": "ApiError",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "enum",
-      "line": 43,
+      "line": 45,
       "summary": "enum ApiError",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001"
@@ -6522,7 +6896,7 @@
       "name": "ApiDoc",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "struct",
-      "line": 184,
+      "line": 193,
       "summary": "struct ApiDoc",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:002"
@@ -6532,7 +6906,7 @@
       "name": "Finished",
       "path": "crates/rmm-api/src/recording.rs",
       "kind": "struct",
-      "line": 38,
+      "line": 42,
       "summary": "struct Finished",
       "related_chunks": [
         "map:crates-rmm-api-src-recording:001"
@@ -6542,10 +6916,40 @@
       "name": "Recorder",
       "path": "crates/rmm-api/src/recording.rs",
       "kind": "struct",
-      "line": 49,
+      "line": 61,
       "summary": "struct Recorder",
       "related_chunks": [
-        "map:crates-rmm-api-src-recording:001"
+        "map:crates-rmm-api-src-recording:002"
+      ]
+    },
+    {
+      "name": "CryptoError",
+      "path": "crates/rmm-api/src/recording_crypto.rs",
+      "kind": "enum",
+      "line": 40,
+      "summary": "enum CryptoError",
+      "related_chunks": [
+        "map:crates-rmm-api-src-recording-crypto:001"
+      ]
+    },
+    {
+      "name": "RecordingKeys",
+      "path": "crates/rmm-api/src/recording_crypto.rs",
+      "kind": "struct",
+      "line": 76,
+      "summary": "struct RecordingKeys",
+      "related_chunks": [
+        "map:crates-rmm-api-src-recording-crypto:002"
+      ]
+    },
+    {
+      "name": "EncWriter",
+      "path": "crates/rmm-api/src/recording_crypto.rs",
+      "kind": "struct",
+      "line": 169,
+      "summary": "struct EncWriter",
+      "related_chunks": [
+        "map:crates-rmm-api-src-recording-crypto:003"
       ]
     },
     {
@@ -6562,7 +6966,7 @@
       "name": "GrantRequest",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 154,
+      "line": 147,
       "summary": "struct GrantRequest",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:002"
@@ -6572,7 +6976,7 @@
       "name": "GrantResponse",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 168,
+      "line": 161,
       "summary": "struct GrantResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:002"
@@ -6582,7 +6986,7 @@
       "name": "OpenRequest",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 322,
+      "line": 315,
       "summary": "struct OpenRequest",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:003"
@@ -6592,7 +6996,7 @@
       "name": "OpenResponse",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 335,
+      "line": 328,
       "summary": "struct OpenResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:003"
@@ -6602,7 +7006,7 @@
       "name": "Opened",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 346,
+      "line": 339,
       "summary": "struct Opened",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:003"
@@ -6612,7 +7016,7 @@
       "name": "TrustRoots",
       "path": "crates/rmm-api/src/state.rs",
       "kind": "struct",
-      "line": 17,
+      "line": 18,
       "summary": "struct TrustRoots",
       "related_chunks": [
         "map:crates-rmm-api-src-state:001"
@@ -6622,7 +7026,7 @@
       "name": "IpLimiter",
       "path": "crates/rmm-api/src/state.rs",
       "kind": "struct",
-      "line": 92,
+      "line": 93,
       "summary": "struct IpLimiter",
       "related_chunks": [
         "map:crates-rmm-api-src-state:002"
@@ -6632,7 +7036,7 @@
       "name": "AppState",
       "path": "crates/rmm-api/src/state.rs",
       "kind": "struct",
-      "line": 129,
+      "line": 130,
       "summary": "struct AppState",
       "related_chunks": [
         "map:crates-rmm-api-src-state:002"
@@ -6642,7 +7046,7 @@
       "name": "AuthenticatorSelection",
       "path": "crates/rmm-api/src/technicians.rs",
       "kind": "struct",
-      "line": 125,
+      "line": 118,
       "summary": "struct AuthenticatorSelection",
       "related_chunks": [
         "map:crates-rmm-api-src-technicians:002"
@@ -6652,7 +7056,7 @@
       "name": "RegisterBeginResponse",
       "path": "crates/rmm-api/src/technicians.rs",
       "kind": "struct",
-      "line": 134,
+      "line": 127,
       "summary": "struct RegisterBeginResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-technicians:002"
@@ -6662,7 +7066,7 @@
       "name": "RegisterFinishRequest",
       "path": "crates/rmm-api/src/technicians.rs",
       "kind": "struct",
-      "line": 217,
+      "line": 210,
       "summary": "struct RegisterFinishRequest",
       "related_chunks": [
         "map:crates-rmm-api-src-technicians:003"
@@ -6672,7 +7076,7 @@
       "name": "RegisterFinishResponse",
       "path": "crates/rmm-api/src/technicians.rs",
       "kind": "struct",
-      "line": 229,
+      "line": 222,
       "summary": "struct RegisterFinishResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-technicians:003"
@@ -6719,10 +7123,30 @@
       ]
     },
     {
+      "name": "AgentFilter",
+      "path": "crates/rmm-db/src/fleet.rs",
+      "kind": "struct",
+      "line": 20,
+      "summary": "struct AgentFilter",
+      "related_chunks": [
+        "map:crates-rmm-db-src-fleet:001"
+      ]
+    },
+    {
+      "name": "AgentRow",
+      "path": "crates/rmm-db/src/fleet.rs",
+      "kind": "struct",
+      "line": 35,
+      "summary": "struct AgentRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-fleet:001"
+      ]
+    },
+    {
       "name": "DbError",
       "path": "crates/rmm-db/src/lib.rs",
       "kind": "enum",
-      "line": 23,
+      "line": 24,
       "summary": "enum DbError",
       "related_chunks": [
         "map:crates-rmm-db-src-lib:001"
@@ -6812,7 +7236,7 @@
       "name": "Approval",
       "path": "crates/rmm-db/src/repo.rs",
       "kind": "struct",
-      "line": 331,
+      "line": 333,
       "summary": "struct Approval",
       "related_chunks": [
         "map:crates-rmm-db-src-repo:003"
@@ -6852,7 +7276,7 @@
       "name": "TechnicianEntry",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 214,
+      "line": 218,
       "summary": "struct TechnicianEntry",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:003"
@@ -6862,7 +7286,7 @@
       "name": "NewShellSession",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 256,
+      "line": 260,
       "summary": "struct NewShellSession",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:003"
@@ -6872,7 +7296,7 @@
       "name": "ShellSessionRow",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 277,
+      "line": 281,
       "summary": "struct ShellSessionRow",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:004"
@@ -6882,7 +7306,7 @@
       "name": "OldRecording",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 457,
+      "line": 461,
       "summary": "struct OldRecording",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:005"
@@ -6924,6 +7348,16 @@
       "kind": "struct",
       "line": 63,
       "summary": "struct DeviceEventRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-telemetry:002"
+      ]
+    },
+    {
+      "name": "VersionChange",
+      "path": "crates/rmm-db/src/telemetry.rs",
+      "kind": "struct",
+      "line": 109,
+      "summary": "struct VersionChange",
       "related_chunks": [
         "map:crates-rmm-db-src-telemetry:002"
       ]
@@ -7442,7 +7876,7 @@
       "name": "Processor",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "struct",
-      "line": 440,
+      "line": 453,
       "summary": "struct Processor",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:007"
@@ -7486,6 +7920,36 @@
       "summary": "struct AuthRequest",
       "related_chunks": [
         "map:crates-rmm-server-src-natsjwt:003"
+      ]
+    },
+    {
+      "name": "Profile",
+      "path": "crates/rmm-server/src/profile.rs",
+      "kind": "enum",
+      "line": 13,
+      "summary": "enum Profile",
+      "related_chunks": [
+        "map:crates-rmm-server-src-profile:001"
+      ]
+    },
+    {
+      "name": "Role",
+      "path": "crates/rmm-server/src/profile.rs",
+      "kind": "enum",
+      "line": 31,
+      "summary": "enum Role",
+      "related_chunks": [
+        "map:crates-rmm-server-src-profile:001"
+      ]
+    },
+    {
+      "name": "Violation",
+      "path": "crates/rmm-server/src/profile.rs",
+      "kind": "struct",
+      "line": 55,
+      "summary": "struct Violation",
+      "related_chunks": [
+        "map:crates-rmm-server-src-profile:001"
       ]
     },
     {
@@ -7932,7 +8396,7 @@
       "name": "Staged",
       "path": "crates/rmm-watchdog/src/apply.rs",
       "kind": "struct",
-      "line": 40,
+      "line": 42,
       "summary": "struct Staged",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-apply:001"
@@ -7942,7 +8406,7 @@
       "name": "ApplyReject",
       "path": "crates/rmm-watchdog/src/apply.rs",
       "kind": "enum",
-      "line": 53,
+      "line": 55,
       "summary": "enum ApplyReject",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-apply:001"
@@ -7952,7 +8416,7 @@
       "name": "Slot",
       "path": "crates/rmm-watchdog/src/state.rs",
       "kind": "enum",
-      "line": 21,
+      "line": 24,
       "summary": "enum Slot",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-state:001"
@@ -7962,7 +8426,7 @@
       "name": "Trial",
       "path": "crates/rmm-watchdog/src/state.rs",
       "kind": "struct",
-      "line": 67,
+      "line": 70,
       "summary": "struct Trial",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-state:002"
@@ -7972,8 +8436,18 @@
       "name": "State",
       "path": "crates/rmm-watchdog/src/state.rs",
       "kind": "struct",
-      "line": 83,
+      "line": 86,
       "summary": "struct State",
+      "related_chunks": [
+        "map:crates-rmm-watchdog-src-state:002"
+      ]
+    },
+    {
+      "name": "Load",
+      "path": "crates/rmm-watchdog/src/state.rs",
+      "kind": "enum",
+      "line": 109,
+      "summary": "enum Load",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-state:002"
       ]

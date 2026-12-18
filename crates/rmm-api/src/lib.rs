@@ -4,21 +4,32 @@ pub mod actions;
 pub mod admin;
 pub mod artifacts;
 pub mod attestation;
+pub mod audit;
 pub mod auth;
+pub mod bulk;
+pub mod caller;
+pub mod catalog;
+pub mod cursor;
+pub mod devices;
 pub mod distribution;
 pub mod enroll;
 pub mod fleet;
+pub mod history;
+pub mod integration;
+pub mod metrics;
 pub mod recording;
 pub mod recording_crypto;
 pub mod relay;
+pub mod scan;
 pub mod shell;
 pub mod state;
 pub mod technicians;
+pub mod webhooks;
 
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
@@ -55,6 +66,8 @@ pub enum ApiError {
     Conflict(String),
     /// 410.
     Gone(String),
+    /// 412.
+    PreconditionFailed(String),
     /// 422.
     Unprocessable(String),
     /// 413.
@@ -95,6 +108,7 @@ impl IntoResponse for ApiError {
             Self::NotFound(m) => (StatusCode::NOT_FOUND, m),
             Self::Conflict(m) => (StatusCode::CONFLICT, m),
             Self::Gone(m) => (StatusCode::GONE, m),
+            Self::PreconditionFailed(m) => (StatusCode::PRECONDITION_FAILED, m),
             Self::PayloadTooLarge(m) => (StatusCode::PAYLOAD_TOO_LARGE, m),
             Self::Unprocessable(m) => (StatusCode::UNPROCESSABLE_ENTITY, m),
             Self::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
@@ -154,15 +168,36 @@ impl Modify for BearerAuth {
         artifacts::upload_artifact,
         artifacts::download_artifact,
         actions::put_catalog,
+        catalog::list_catalog,
         actions::issue_action,
         actions::get_action_run,
+        bulk::preview,
+        bulk::execute,
         technicians::register_begin,
         technicians::register_finish,
         technicians::techlist_draft,
         shell::create_grant,
         shell::open_shell,
         relay::shell_ws,
-        recording::get_recording
+        recording::get_recording,
+        integration::put_client,
+        integration::put_site,
+        integration::offboard_client,
+        audit::list_audit,
+        devices::list_devices,
+        devices::get_device,
+        history::list_device_events,
+        metrics::get_metrics,
+        scan::inventory_scan,
+        history::list_action_runs,
+        history::list_enrollment_tokens,
+        history::revoke_enrollment_token,
+        webhooks::create_webhook,
+        webhooks::list_webhooks,
+        webhooks::rotate_webhook,
+        webhooks::delete_webhook,
+        webhooks::list_dead_letters,
+        webhooks::replay_delivery
     ),
     components(schemas(
         Health,
@@ -176,9 +211,15 @@ impl Modify for BearerAuth {
         fleet::Rollout,
         artifacts::UploadResponse,
         actions::CatalogEntry,
+        catalog::CatalogItem,
         actions::IssueRequest,
         actions::IssueResponse,
         actions::ActionRunResponse,
+        bulk::BulkRequest,
+        bulk::ExecuteRequest,
+        bulk::PreviewDevice,
+        bulk::PreviewResponse,
+        bulk::ExecuteResponse,
         technicians::AuthenticatorSelection,
         technicians::RegisterBeginResponse,
         technicians::RegisterFinishRequest,
@@ -186,7 +227,32 @@ impl Modify for BearerAuth {
         shell::GrantRequest,
         shell::GrantResponse,
         shell::OpenRequest,
-        shell::OpenResponse
+        shell::OpenResponse,
+        integration::ClientBody,
+        integration::SiteBody,
+        integration::ClientResponse,
+        integration::SiteResponse,
+        integration::OffboardResponse,
+        audit::AuditItem,
+        audit::AuditPage,
+        devices::AgentBody,
+        devices::DeviceItem,
+        devices::DevicePage,
+        devices::DeviceDetailBody,
+        metrics::PointBody,
+        metrics::MetricsBody,
+        history::EventItem,
+        history::EventPage,
+        history::RunItem,
+        history::RunPage,
+        history::TokenItem,
+        history::TokenPage,
+        webhooks::CreateWebhookRequest,
+        webhooks::CreateWebhookResponse,
+        webhooks::RotateWebhookResponse,
+        webhooks::WebhookItem,
+        webhooks::DeadLetterItem,
+        webhooks::DeadLetterPage
     )),
     modifiers(&BearerAuth)
 )]
@@ -204,12 +270,32 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/enroll", post(enroll::enroll))
         .route(
             "/api/v1/enrollment-tokens",
-            post(admin::create_enrollment_token),
+            post(admin::create_enrollment_token).get(history::list_enrollment_tokens),
         )
+        .route(
+            "/api/v1/enrollment-tokens/{token_id}/revoke",
+            post(history::revoke_enrollment_token),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/events",
+            get(history::list_device_events),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/metrics",
+            get(metrics::get_metrics),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/inventory-scan",
+            post(scan::inventory_scan),
+        )
+        .route("/api/v1/action-runs", get(history::list_action_runs))
         .route(
             "/api/v1/agents/{agent_id}/revoke",
             post(admin::revoke_agent),
         )
+        .route("/api/v1/audit", get(audit::list_audit))
+        .route("/api/v1/devices", get(devices::list_devices))
+        .route("/api/v1/devices/{device_id}", get(devices::get_device))
         .route(
             "/api/v1/devices/{device_id}/approve",
             post(admin::approve_device),
@@ -229,12 +315,17 @@ pub fn router(state: AppState) -> Router {
             "/v1/artifacts/{sha256_hex}",
             get(artifacts::download_artifact),
         )
-        .route("/api/v1/catalog", put(actions::put_catalog))
+        .route(
+            "/api/v1/catalog",
+            put(actions::put_catalog).get(catalog::list_catalog),
+        )
         .route(
             "/api/v1/agents/{agent_id}/actions",
             post(actions::issue_action),
         )
         .route("/api/v1/action-runs/{cmd_id}", get(actions::get_action_run))
+        .route("/api/v1/bulk-actions/preview", post(bulk::preview))
+        .route("/api/v1/bulk-actions", post(bulk::execute))
         .route(
             "/api/v1/technicians/me/credentials/register/begin",
             post(technicians::register_begin),
@@ -260,6 +351,35 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/shell-sessions/{session_id}/recording",
             get(recording::get_recording),
         )
+        .route(
+            "/api/v1/integration/clients/{psa_company_id}",
+            put(integration::put_client),
+        )
+        .route(
+            "/api/v1/integration/clients/{psa_company_id}/sites/{psa_site_id}",
+            put(integration::put_site),
+        )
+        .route(
+            "/api/v1/integration/clients/{psa_company_id}/offboard",
+            post(integration::offboard_client),
+        )
+        .route(
+            "/api/v1/webhooks",
+            post(webhooks::create_webhook).get(webhooks::list_webhooks),
+        )
+        .route(
+            "/api/v1/webhooks/{id}/rotate",
+            post(webhooks::rotate_webhook),
+        )
+        .route("/api/v1/webhooks/{id}", delete(webhooks::delete_webhook))
+        .route(
+            "/api/v1/webhooks/{id}/dead-letters",
+            get(webhooks::list_dead_letters),
+        )
+        .route(
+            "/api/v1/webhooks/deliveries/{delivery_id}/replay",
+            post(webhooks::replay_delivery),
+        )
         .with_state(state)
 }
 
@@ -282,6 +402,14 @@ mod tests {
             "/v1/enroll",
             "/api/v1/enrollment-tokens",
             "/api/v1/agents/{agent_id}/revoke",
+            "/api/v1/audit",
+            "/api/v1/devices",
+            "/api/v1/devices/{device_id}",
+            "/api/v1/devices/{device_id}/events",
+            "/api/v1/devices/{device_id}/metrics",
+            "/api/v1/devices/{device_id}/inventory-scan",
+            "/api/v1/action-runs",
+            "/api/v1/enrollment-tokens/{token_id}/revoke",
             "/api/v1/devices/{device_id}/approve",
             "/api/v1/devices/{device_id}/reject",
             "/api/v1/trust/{kind}",
@@ -292,6 +420,8 @@ mod tests {
             "/api/v1/catalog",
             "/api/v1/agents/{agent_id}/actions",
             "/api/v1/action-runs/{cmd_id}",
+            "/api/v1/bulk-actions/preview",
+            "/api/v1/bulk-actions",
             "/api/v1/technicians/me/credentials/register/begin",
             "/api/v1/technicians/me/credentials/register/finish",
             "/api/v1/admin/techlist-draft",
@@ -299,6 +429,14 @@ mod tests {
             "/api/v1/shell-sessions/{grant_id}/open",
             "/api/v1/shell-sessions/{session_id}/ws",
             "/api/v1/shell-sessions/{session_id}/recording",
+            "/api/v1/integration/clients/{psa_company_id}",
+            "/api/v1/integration/clients/{psa_company_id}/sites/{psa_site_id}",
+            "/api/v1/integration/clients/{psa_company_id}/offboard",
+            "/api/v1/webhooks",
+            "/api/v1/webhooks/{id}/rotate",
+            "/api/v1/webhooks/{id}",
+            "/api/v1/webhooks/{id}/dead-letters",
+            "/api/v1/webhooks/deliveries/{delivery_id}/replay",
         ] {
             assert!(doc.paths.paths.contains_key(p), "missing {p}");
         }

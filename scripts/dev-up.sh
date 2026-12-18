@@ -68,20 +68,22 @@ if [[ ! -f $auth/dev-key.pem || ! -f $auth/dev-pub.pem ]]; then
   echo "generated dev token issuer key in $auth"
 fi
 
-# Dev recording key (64 hex chars, mode 0600, throwaway). Created once and kept
-# on reruns: a new key would make earlier dev recordings unreadable. The API
-# container runs as uid 10001, so hand the file to it (root or passwordless sudo).
-key=deploy/dev/recording.key
-if [[ ! -f $key ]]; then
+# Dev recording and webhook keys (64 hex chars, mode 0600, throwaway). Created
+# once and kept on reruns: a new key would make earlier dev recordings and
+# webhook secrets unreadable. The containers run as uid 10001, so hand each file
+# to it (root or passwordless sudo).
+for name in recording webhook; do
+  key=deploy/dev/$name.key
+  [[ -f $key ]] && continue
   (umask 077 && head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$key")
   chmod 600 "$key"
   if [[ $(id -u) -eq 0 ]]; then
     chown 10001:10001 "$key"
   elif ! sudo -n chown 10001:10001 "$key" 2>/dev/null; then
-    echo "warning: cannot chown $key to uid 10001; the API cannot read it and shell recording stays unavailable" >&2
+    echo "warning: cannot chown $key to uid 10001; the containers cannot read it ($name feature stays unavailable)" >&2
   fi
-  echo "generated dev recording key in $key"
-fi
+  echo "generated dev $name key in $key"
+done
 
 # Dev trust chain: keys, signed manifest, revocations and spooler definition.
 roots=$(scripts/dev-trust.sh | sed -n 's/^ROOT_PUBKEYS=//p')

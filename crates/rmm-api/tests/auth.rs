@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 
 const AUD: &str = "api://rmm-test";
+const TENANT: &str = "test-tenant";
 const ISS: &str = "https://login.test/tenant/v2.0";
 
 #[derive(Clone)]
@@ -71,6 +72,7 @@ fn claims(iss: &str, aud: &str, exp: u64, nbf: Option<u64>) -> Value {
     let mut c = json!({
         "iss": iss, "aud": aud, "exp": exp, "sub": "s1", "oid": "o1",
         "name": "Tech One", "roles": ["RMM.Admin"],
+        "ver": "2.0", "tid": TENANT, "scp": "access_as_user",
     });
     if let Some(n) = nbf {
         c["nbf"] = json!(n);
@@ -91,7 +93,7 @@ fn good(kid: &str) -> String {
 
 fn cfg(allow_dev: bool) -> AuthConfig {
     AuthConfig {
-        tenant_id: None,
+        tenant_id: Some(TENANT.into()),
         audience: AUD.into(),
         allow_dev,
         dev_pubkey_pem: Some(KEY_A_PUB_SPKI.as_bytes().to_vec()),

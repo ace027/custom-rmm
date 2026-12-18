@@ -185,9 +185,9 @@ struct Current {
     inventory_hash: Option<Vec<u8>>,
 }
 
-/// Apply an inventory. Returns `None` when the hash is unchanged (or the device
-/// is not visible), else the names of the changed typed fields; one
-/// `inventory.changed` event is written.
+/// Apply an inventory. Returns `None` when the hash is unchanged (only
+/// `inventory_at` moves) or the device is not visible, else the names of the
+/// changed typed fields; one `inventory.changed` event is written.
 pub async fn apply_inventory(
     tx: &mut Tx<'_>,
     client_id: Uuid,
@@ -208,6 +208,14 @@ pub async fn apply_inventory(
         return Ok(None);
     };
     if cur.inventory_hash.as_deref() == Some(&inv.inventory_hash[..]) {
+        // Unchanged: only record that the inventory was confirmed at `at`, so
+        // an on-demand scan of an unchanged device is visible via inventory_at.
+        // No event; the device.updated webhook keys on the hash, not this.
+        sqlx::query("update tenant.device set inventory_at = $2 where id = $1")
+            .bind(device_id)
+            .bind(at)
+            .execute(&mut **tx)
+            .await?;
         return Ok(None);
     }
 

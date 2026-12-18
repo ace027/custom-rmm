@@ -4,6 +4,16 @@ secrets:
   extra_ca:
     file: ${RMM_EXTRA_CA_FILE:-./dev/empty-ca.pem}
 
+networks:
+  # backend has no route out. Only api (Entra OIDC/JWKS, a documented exception)
+  # and notify (webhook delivery) join egress; scripts/check-egress.sh enforces it.
+  backend:
+    internal: true
+  egress:
+  edge:
+  # Dev only: lets timescale and nats publish their 127.0.0.1 ports.
+  devports:
+
 volumes:
   pgdata:
   natsdata:
@@ -37,6 +47,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend, devports]
 
   nats:
     image: nats:2.11-alpine
@@ -59,6 +70,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend, devports]
 
   migrate:
     image: rmm-server:dev
@@ -79,6 +91,7 @@ services:
     depends_on:
       timescale:
         condition: service_healthy
+    networks: [backend]
 
   api:
     <<: *server
@@ -113,8 +126,13 @@ services:
       RMM_RECORDING_KEY_FILE: /run/rmm-recording.key
       RMM_RECORDING_OLD_KEY_FILES: ${RMM_RECORDING_OLD_KEY_FILES:-}
       RMM_RECORDING_MAX_BYTES: ${RMM_RECORDING_MAX_BYTES:-67108864}
+      RMM_BULK_DEVICE_CAP: ${RMM_BULK_DEVICE_CAP:-50}
       # Release artifacts, stored under their SHA-256 (served at /v1/artifacts/).
       RMM_ARTIFACT_DIR: /var/lib/rmm/artifacts
+      # Webhook secrets are sealed with this key; scripts/dev-up.sh creates the dev key.
+      RMM_WEBHOOK_KEY_FILE: /run/rmm-webhook.key
+      # Entra app ids of PSA integrations allowed to present app tokens.
+      RMM_INTEGRATION_APP_IDS: ${RMM_INTEGRATION_APP_IDS:-}
     # Loopback only: the dev end-to-end script talks to the relay directly.
     ports:
       - "127.0.0.1:${RMM_API_PORT:-8080}:8080"
@@ -126,6 +144,7 @@ services:
       - ./dev/artifacts:/var/lib/rmm/artifacts
       - ./dev/auth:/run/rmm-auth:ro
       - ./dev/recording.key:/run/rmm-recording.key:ro
+      - ./dev/webhook.key:/run/rmm-webhook.key:ro
       - ./dev/trust:/run/rmm-trust:ro
       - ./dev/webauthn:/run/rmm-webauthn:ro
     healthcheck:
@@ -133,6 +152,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend, egress]
 
   ingest:
     <<: *server
@@ -154,6 +174,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend]
 
   authd:
     <<: *server
@@ -173,6 +194,24 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend]
+
+  # The only server process with general outbound access (webhook delivery).
+  notify:
+    <<: *server
+    command: ["notify"]
+    environment:
+      RMM_PROFILE: dev
+      RMM_DATABASE_URL: ${RMM_DATABASE_URL:?set in deploy/.env}
+      RMM_WEBHOOK_KEY_FILE: /run/rmm-webhook.key
+      RMM_WEBHOOK_HOST_ALLOWLIST: ${RMM_WEBHOOK_HOST_ALLOWLIST:-}
+      # Dev only: named hosts that may be http and private (see docs/dev-environment.md).
+      RMM_NOTIFY_DEV_RECEIVER_HOSTS: ${RMM_NOTIFY_DEV_RECEIVER_HOSTS:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./dev/webhook.key:/run/rmm-webhook.key:ro
+    networks: [backend, egress]
 
   nginx:
     image: nginx:1.27-alpine
@@ -189,3 +228,4 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend, edge]
