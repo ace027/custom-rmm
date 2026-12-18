@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 13 of 14 (planned)
-- **Status**: Phase 13 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 13 planning (2026-12-18)
+- **Phase**: 13 of 14 (executing)
+- **Status**: Phase 13 executing — Plan 13-01 complete
+- **Last Activity**: Plan 13-01 execution (2026-12-18)
 
 ## Progress
 ```
-[#################...] 87% — 27/31 plans complete
+[##################..] 90% — 28/31 plans complete
 ```
 
 ## Recent Decisions
@@ -94,3 +94,7 @@ Run `/triad:build` to execute Phase 13: Agent resource-budget check in CI
 - Plan 12-01 (Wave 1): Bulk action dry run, confirmation token and staggered dispatch — Complete
 - Plan 12-02 (Wave 2): Device cap setting and bulk-action runbook — PARTIAL: RMM_BULK_DEVICE_CAP is read at startup and passed to `AppState::with_bulk_cap`. The default is 50. A value that is not a number or is below 1 stops startup. The runbook and the env example are written
 - Plan 12-02 (Wave 2): Device cap setting and bulk-action runbook — Complete
+
+## Phase 13 Results
+(build started 2026-12-18)
+- Plan 13-01 (Wave 1): Agent budget measurement script and baseline — Complete
