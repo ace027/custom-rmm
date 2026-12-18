@@ -241,6 +241,32 @@ async fn replace_adds_and_removes(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn replace_keeps_grants_on_unlinked_clients(pool: PgPool) {
+    let ctx = setup(pool).await;
+    client(&ctx, "a").await;
+    let unlinked = Uuid::new_v4();
+    sqlx::query("insert into tenant.client (id, name) values ($1, 'manual')")
+        .bind(unlinked)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    set(&ctx, &["a"]).await;
+    sqlx::query("insert into msp.technician_client (tech_id, client_id) values ($1, $2)")
+        .bind(TECH)
+        .bind(unlinked)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let (s, v) = set(&ctx, &[]).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["removed"].as_u64(), Some(1));
+    assert_eq!(
+        count(&ctx.pool, "select count(*) from msp.technician_client").await,
+        1
+    );
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn empty_list_clears(pool: PgPool) {
     let ctx = setup(pool).await;
     client(&ctx, "a").await;

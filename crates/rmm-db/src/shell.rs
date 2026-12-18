@@ -71,7 +71,8 @@ pub async fn active_clients_by_psa(
         .collect())
 }
 
-/// Make `client_ids` exactly the clients the technician may act on; returns
+/// Make `client_ids` exactly the PSA-linked clients the technician may act on;
+/// grants on clients without a `psa_company_id` are left alone. Returns
 /// `(added, removed)`.
 pub async fn set_technician_clients(
     tx: &mut Tx<'_>,
@@ -79,7 +80,9 @@ pub async fn set_technician_clients(
     client_ids: &[Uuid],
 ) -> Result<(u64, u64)> {
     let removed = sqlx::query(
-        "delete from msp.technician_client where tech_id = $1 and client_id <> all($2)",
+        "delete from msp.technician_client tc using tenant.client c
+         where tc.client_id = c.id and c.psa_company_id is not null
+           and tc.tech_id = $1 and tc.client_id <> all($2)",
     )
     .bind(tech_id)
     .bind(client_ids)
