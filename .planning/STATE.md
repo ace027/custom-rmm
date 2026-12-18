@@ -105,3 +105,6 @@ All phases complete — project review finished!
 - Plan 14-01 (Wave 1): OpenAPI additive-only contract check — Complete
 - Plan 14-02 (Wave 1): Dev tokens for PSA callers and a dev-only webhook receiver path — Complete
 - Plan 14-03 (Wave 2): End-to-end PSA simulator — Complete
+
+## Milestones
+- Milestone 1: PSA-ready API — Complete (2026-12-18)
