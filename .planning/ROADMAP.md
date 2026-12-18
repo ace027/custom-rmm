@@ -14,7 +14,7 @@
 - [x] Phase 10: Audit read API and ticket-request events (2 plans)
 - [x] Phase 11: On-demand inventory scan (3 plans)
 - [x] Phase 12: Bulk actions with dry run and confirmation (2 plans)
-- [ ] Phase 13: Agent resource-budget check in CI (2 plans)
+- [x] Phase 13: Agent resource-budget check in CI (2 plans)
 - [ ] Phase 14: API contract check and end-to-end PSA simulator (2 plans)
 
 ## Phase Details
@@ -173,5 +173,5 @@
 | 10 | 2 | 2 | Complete |
 | 11 | 3 | 3 | Complete |
 | 12 | 2 | 2 | Complete |
-| 13 | 2 | 2 | Executed |
+| 13 | 2 | 2 | Complete |
 | 14 | 2 | 0 | Pending |

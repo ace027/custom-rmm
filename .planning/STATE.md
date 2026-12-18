@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 13 of 14 (executed, pending review)
-- **Status**: Phase 13 complete — all plans executed successfully
-- **Last Activity**: Plan 13-02 execution (2026-12-18)
+- **Phase**: 13 of 14 (complete)
+- **Status**: Phase 13 complete — review passed (1 cycle(s))
+- **Last Activity**: Phase 13 review (2026-12-18)
 
 ## Progress
 ```
@@ -21,7 +21,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:review` to verify Phase 13: Agent resource-budget check in CI
+Run `/triad:plan 14` to plan Phase 14: API contract check and end-to-end PSA simulator
 
 ## Phase 1 Results
 (build started 2026-12-17)
