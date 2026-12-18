@@ -84,7 +84,7 @@ q() {
 }
 curl_api() { curl -sS --noproxy '*' --max-time 20 --cacert "$CA" "$@"; }
 jget() { python3 -I -c 'import json,sys; v=json.load(sys.stdin)
-for k in sys.argv[1:]: v=v[k]
+for k in sys.argv[1:]: v=v[int(k)] if isinstance(v,list) else v[k]
 print(v if v is not None else "")' "$@"; }
 
 # --- Receiver on a free port: one JSON line per request (headers, body). ---
