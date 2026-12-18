@@ -312,9 +312,15 @@ async fn repeated_request_is_idempotent_and_audited(pool: PgPool) {
 async fn non_integration_callers_are_forbidden(pool: PgPool) {
     let ctx = setup(pool).await;
     let no_role = bearer(json!({"idtyp": "app", "azp": APP_ID, "roles": []}));
-    for tok in [admin_token(), tech_token(), no_role] {
+    // User tokens are authenticated but lack the role (403); an app token
+    // without RMM.Integration is rejected at authentication (401, auth.rs).
+    for (tok, want) in [
+        (admin_token(), StatusCode::FORBIDDEN),
+        (tech_token(), StatusCode::FORBIDDEN),
+        (no_role, StatusCode::UNAUTHORIZED),
+    ] {
         let (s, _, _) = send(&ctx, "PUT", PATH, tok, None, json!({"psa_company_ids": []})).await;
-        assert_eq!(s, StatusCode::FORBIDDEN);
+        assert_eq!(s, want);
     }
     assert_eq!(
         count(&ctx.pool, "select count(*) from msp.technician").await,
