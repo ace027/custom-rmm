@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 14 of 14 (planned)
-- **Status**: Phase 14 planned -- 3 plans across 2 waves
-- **Last Activity**: Phase 14 planning (2026-12-18)
+- **Phase**: 14 of 14 (executing)
+- **Status**: Phase 14 executing — Plan 14-02 complete
+- **Last Activity**: Plan 14-02 execution (2026-12-18)
 
 ## Progress
 ```
-[##################..] 93% — 29/31 plans complete
+[###################.] 96% — 31/32 plans complete
 ```
 
 ## Recent Decisions
@@ -99,3 +99,8 @@ Run `/triad:build` to execute Phase 14: API contract check and end-to-end PSA si
 (build started 2026-12-18)
 - Plan 13-01 (Wave 1): Agent budget measurement script and baseline — Complete
 - Plan 13-02 (Wave 2): CI job and budget runbook — Complete
+
+## Phase 14 Results
+(build started 2026-12-18)
+- Plan 14-01 (Wave 1): OpenAPI additive-only contract check — Complete
+- Plan 14-02 (Wave 1): Dev tokens for PSA callers and a dev-only webhook receiver path — Complete
