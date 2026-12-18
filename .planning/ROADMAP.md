@@ -174,4 +174,4 @@
 | 11 | 3 | 3 | Complete |
 | 12 | 2 | 2 | Complete |
 | 13 | 2 | 2 | Complete |
-| 14 | 3 | 3 | Complete |
+| 14 | 3 | 3 | Shipped |
