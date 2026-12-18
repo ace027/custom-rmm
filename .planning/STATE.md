@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 15 of 15 (planned)
-- **Status**: Phase 15 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 15 planning (2026-12-18)
+- **Phase**: 15 of 15 (executing)
+- **Status**: Phase 15 executing — Plan 15-01 failed
+- **Last Activity**: Plan 15-01 execution (2026-12-18)
 
 ## Progress
 ```
@@ -109,3 +109,7 @@ Run `/triad:build` to execute Phase 15: PSA integration prerequisites
 
 ## GitHub
 - Phase 15 issue: #8
+
+## Phase 15 Results
+(build started 2026-12-18)
+- Plan 15-01 (Wave 1): App read of single action runs and PSA token-shape tests — PARTIAL: get_action_run now admits App callers, and the PSA token-shape and action-run tests are added. Everything compiles. The auth_classification tests pass, including the 3 new ones. The 3 new obo_actions 
