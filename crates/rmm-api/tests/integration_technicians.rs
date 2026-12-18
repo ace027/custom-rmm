@@ -374,6 +374,91 @@ async fn invalid_tech_id_is_422(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn audit_records_added_and_removed_ids(pool: PgPool) {
+    let ctx = setup(pool).await;
+    for p in ["a", "b", "c"] {
+        client(&ctx, p).await;
+    }
+    set(&ctx, &["a", "b"]).await;
+    let (s, v) = set(&ctx, &["b", "c"]).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["added"], 1);
+    let detail: Value = sqlx::query_scalar(
+        "select detail from msp.audit_event
+         where action = 'integration.technician_clients.set' order by id desc limit 1",
+    )
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!(detail["psa_company_ids"], json!(["b", "c"]));
+    assert_eq!(detail["added_ids"], json!(["c"]));
+    assert_eq!(detail["removed_ids"], json!(["a"]));
+    assert_eq!(
+        (detail["added"].as_u64(), detail["removed"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert!(detail.get("display_name_changed").is_none());
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn invalid_tech_id_characters_are_422(pool: PgPool) {
+    let ctx = setup(pool).await;
+    for id in ["a%2Fb", "tech%07", "%C3%BC-tech", &"x".repeat(129)] {
+        let (s, _) = put_to(
+            &ctx,
+            &format!("/api/v1/integration/technicians/{id}/clients"),
+            json!({"psa_company_ids": []}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{id}");
+    }
+    for id in [Uuid::new_v4().to_string(), "psa-tech-1".to_string()] {
+        let (s, _) = put_to(
+            &ctx,
+            &format!("/api/v1/integration/technicians/{id}/clients"),
+            json!({"psa_company_ids": []}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{id}");
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn display_name_with_control_chars_is_422(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (s, _) = put_to(
+        &ctx,
+        PATH,
+        json!({"psa_company_ids": [], "display_name": "Te\u{0007}ss"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        count(&ctx.pool, "select count(*) from msp.technician").await,
+        0
+    );
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn concurrent_replaces_serialize(pool: PgPool) {
+    let ctx = setup(pool).await;
+    for p in ["a", "b", "c", "d"] {
+        client(&ctx, p).await;
+    }
+    let ((s1, _), (s2, _)) = tokio::join!(set(&ctx, &["a", "b"]), set(&ctx, &["c", "d"]));
+    assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK));
+    let rows: Vec<String> = sqlx::query_scalar(
+        "select c.psa_company_id from msp.technician_client tc
+         join tenant.client c on c.id = tc.client_id
+         where tc.tech_id = 'tech-1' order by 1",
+    )
+    .fetch_all(&ctx.pool)
+    .await
+    .unwrap();
+    assert!(rows == ["a", "b"] || rows == ["c", "d"], "{rows:?}");
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn scoped_technician_sees_only_assigned_clients(pool: PgPool) {
     let ctx = setup(pool).await;
     let a = client(&ctx, "a").await;

@@ -116,3 +116,6 @@ All phases complete — project review finished!
 - Plan 15-01 (Wave 1): App read of single action runs and PSA token-shape tests — Complete
 - Plan 15-02 (Wave 2): Integration-only technician scoping endpoint — PARTIAL: The PUT /api/v1/integration/technicians/{tech_id}/clients endpoint is built, routed, audited and in OpenAPI. All required verification commands pass. The 8 new DB tests compile, but I could not run th
 - Plan 15-02 (Wave 2): Integration-only technician scoping endpoint — Complete
+
+## Quick Tasks
+- 2026-12-18: phase 15 security LOW findings fixed: scoping audit lists added/removed company ids, tech_id limited to [A-Za-z0-9._-]{1,128}, per-technician advisory lock and active-client re-check on insert

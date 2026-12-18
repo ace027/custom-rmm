@@ -429,18 +429,23 @@ pub async fn put_technician_clients(
     Path(tech_id): Path<String>,
     Json(body): Json<TechnicianClientsBody>,
 ) -> Result<Json<TechnicianClientsResponse>, ApiError> {
-    if tech_id.is_empty() || tech_id.len() > 128 || tech_id.chars().any(char::is_whitespace) {
+    if tech_id.is_empty()
+        || tech_id.len() > 128
+        || !tech_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    {
         return Err(ApiError::Unprocessable(
-            "tech_id must be 1..128 characters without whitespace".into(),
+            "tech_id must be 1..128 characters of A-Z a-z 0-9 . _ -".into(),
         ));
     }
     if body
         .display_name
         .as_deref()
-        .is_some_and(|n| n.chars().count() > 200)
+        .is_some_and(|n| n.chars().count() > 200 || n.chars().any(char::is_control))
     {
         return Err(ApiError::Unprocessable(
-            "display_name must be at most 200 characters".into(),
+            "display_name must be at most 200 characters without control characters".into(),
         ));
     }
     let wanted: std::collections::BTreeSet<String> = body.psa_company_ids.into_iter().collect();
@@ -453,6 +458,7 @@ pub async fn put_technician_clients(
         &actor,
     )
     .await?;
+    shell::lock_technician(&mut tx, &tech_id).await?;
     let found = shell::active_clients_by_psa(&mut tx, &wanted).await?;
     let bad: Vec<&String> = wanted
         .iter()
@@ -467,26 +473,52 @@ pub async fn put_technician_clients(
                 .join(", ")
         )));
     }
+    let old_name = shell::technician_display_name(&mut tx, &tech_id).await?;
     match body.display_name.as_deref() {
         Some(n) => shell::upsert_technician(&mut tx, &tech_id, n).await?,
         None => shell::ensure_technician(&mut tx, &tech_id).await?,
     }
     let ids: Vec<Uuid> = found.iter().map(|(_, id)| *id).collect();
-    let (added, removed) = shell::set_technician_clients(&mut tx, &tech_id, &ids).await?;
+    let Some((added_ids, removed_ids)) =
+        shell::set_technician_clients(&mut tx, &tech_id, &ids).await?
+    else {
+        return Err(ApiError::Unprocessable(
+            "a client was offboarded or unlinked during the request; nothing changed".into(),
+        ));
+    };
+    let added_psa = shell::psa_company_ids(&mut tx, &added_ids).await?;
+    let removed_psa = shell::psa_company_ids(&mut tx, &removed_ids).await?;
+    let mut detail = serde_json::json!({
+        "tech_id": tech_id,
+        "psa_company_ids": wanted,
+        "added": added_psa.len(),
+        "removed": removed_psa.len(),
+        "added_ids": added_psa,
+        "removed_ids": removed_psa,
+    });
+    if let Some(new) = body
+        .display_name
+        .as_deref()
+        .filter(|n| old_name.as_deref() != Some(n))
+    {
+        detail["display_name_changed"] = true.into();
+        detail["display_name_old"] = old_name.into();
+        detail["display_name_new"] = new.into();
+    }
     repo::insert_audit(
         &mut tx,
         &actor,
         "integration.technician_clients.set",
         None,
         &format!("technician:{tech_id}"),
-        &serde_json::json!({"tech_id": tech_id, "added": added, "removed": removed}),
+        &detail,
     )
     .await?;
     tx.commit().await?;
     Ok(Json(TechnicianClientsResponse {
         tech_id,
         psa_company_ids: wanted,
-        added,
-        removed,
+        added: added_psa.len() as u64,
+        removed: removed_psa.len() as u64,
     }))
 }
