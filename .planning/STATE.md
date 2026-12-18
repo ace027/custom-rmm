@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 15 of 15 (partial — 1 plan(s) failed)
-- **Status**: Phase 15 partial — 15-02 failed, stopped after wave 2, review needed
+- **Phase**: 15 of 15 (executing)
+- **Status**: Phase 15 executing — Plan 15-02 complete
 - **Last Activity**: Plan 15-02 execution (2026-12-18)
 
 ## Progress
 ```
-[###################.] 97% — 33/34 plans complete
+[####################] 100% — 34/34 plans complete
 ```
 
 ## Recent Decisions
@@ -115,3 +115,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 - Plan 15-01 (Wave 1): App read of single action runs and PSA token-shape tests — PARTIAL: get_action_run now admits App callers, and the PSA token-shape and action-run tests are added. Everything compiles. The auth_classification tests pass, including the 3 new ones. The 3 new obo_actions 
 - Plan 15-01 (Wave 1): App read of single action runs and PSA token-shape tests — Complete
 - Plan 15-02 (Wave 2): Integration-only technician scoping endpoint — PARTIAL: The PUT /api/v1/integration/technicians/{tech_id}/clients endpoint is built, routed, audited and in OpenAPI. All required verification commands pass. The 8 new DB tests compile, but I could not run th
+- Plan 15-02 (Wave 2): Integration-only technician scoping endpoint — Complete

@@ -188,4 +188,4 @@
 | 12 | 2 | 2 | Complete |
 | 13 | 2 | 2 | Complete |
 | 14 | 3 | 3 | Shipped |
-| 15 | 2 | 1 | Partial |
+| 15 | 2 | 2 | Executed |
