@@ -1,0 +1,42 @@
+name: Deploy dev
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: [self-hosted, linux, dev-server]
+    env:
+      COMPOSE_PROJECT_NAME: rmm-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          clean: false # keep the gitignored deploy/dev certs and keys between deploys
+      - name: Check server env file
+        run: test -f /srv/rmm/.env || { echo "::error::/srv/rmm/.env is missing; see docs/dev-server.md"; exit 1; }
+      # scripts/dev-up.sh is the stack's bring-up (image build, certs, trust, `up -d --wait`).
+      # It reads deploy/.env and writes generated keys back, so sync that file both ways.
+      - name: Up
+        run: |
+          install -m 600 /srv/rmm/.env deploy/.env
+          scripts/dev-up.sh
+          install -m 600 deploy/.env /srv/rmm/.env
+      - name: Status
+        if: always()
+        run: |
+          docker compose -f deploy/compose.yaml ps
+          docker image prune -f
+      - name: Summary
+        run: echo "Deployed ${{ github.event.workflow_run.head_sha }} to rmm-dev" >> "$GITHUB_STEP_SUMMARY"
