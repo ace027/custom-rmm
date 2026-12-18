@@ -1,7 +1,7 @@
 # custom-rmm
 
 ## What This Is
-Security-first RMM backend as a Rust Cargo workspace with a Windows agent, watchdog/updater, session helper, server (API, ingest, NATS auth callout, results, migrations) and a YubiKey signing CLI. Milestone 1 (v1 backend, 13 phases) is complete and archived (.planning/milestones/MILESTONE-1.md). Milestone 2 makes the backend PSA-ready: the user's own PSA becomes the technician interface through Entra-authenticated APIs, on-behalf-of actions and signed webhooks, plus the dev-test follow-ups (on-demand scan, bulk actions, agent resource budget). Design: .planning/explorations/2026-12-17-psa-ready-api-design.md.
+Security-first RMM backend as a Rust Cargo workspace with a Windows agent, watchdog/updater, session helper, server (API, ingest, NATS auth callout, results, migrations) and a YubiKey signing CLI. Milestone 1 (v1 backend, 13 phases) is complete and archived (.planning/milestones/MILESTONE-v1-backend.md). Milestone 2 makes the backend PSA-ready: the user's own PSA becomes the technician interface through Entra-authenticated APIs, on-behalf-of actions and signed webhooks, plus the dev-test follow-ups (on-demand scan, bulk actions, agent resource budget). Design: .planning/explorations/2026-12-17-psa-ready-api-design.md.
 
 ## Core Value
 One technician interface (the PSA) on a backend where everything that executes on an endpoint still traces to an offline root key and a YubiKey touch, or, for remote shells, to the technician's own hardware key.
@@ -67,7 +67,7 @@ The user's own PSA (integration identity and technician-facing interface), techn
 | Change notification by HMAC-signed webhooks from an isolated notify process | Near real-time for the PSA; egress confined to one role with SSRF guards; thin payloads keep authorization on the API | Pending |
 | Ticket requests are webhook events, not RMM calls into the PSA | RMM stores no PSA credentials and the PSA stays the source of truth | Pending |
 | Token classification and technician scoping come before any new endpoint | Today RMM.Technician is unchecked and shell grant/open accept any valid token | Pending |
-| Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign | Milestone 1 architecture and non-negotiables; see .planning/milestones/MILESTONE-1.md | Pending |
+| Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign | Milestone 1 architecture and non-negotiables; see .planning/milestones/MILESTONE-v1-backend.md | Pending |
 
 ## Architecture Influences
 Shared crates (proto <- trust <- recipe) used by agent and server; agent core behind a Platform trait; server binary with api/ingest/authd/results/migrate roles as separate processes and DB roles, plus a new notify role for webhook egress. RLS scoping through begin_scoped (rmm.client_ids or service bypass). New: token classification in rmm-api auth, Integration/Technician/Admin scopes mapped to client lists, an outbox written in source transactions, cursor-paginated read APIs, and the agent's Collect command for on-demand inventory. OpenAPI (utoipa) is the PSA's contract.

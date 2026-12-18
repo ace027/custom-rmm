@@ -265,5 +265,5 @@ A security-first RMM backend and Windows agent: signed catalog actions and scrip
 - xtask/src/msi.rs
 
 ## Archive Location
-.planning/archive/milestone-1/
+.planning/archive/v1-backend/
 Archived on 2026-12-17

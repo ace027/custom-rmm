@@ -157,6 +157,14 @@
 - [ ] The simulator syncs a client and site, enrolls an agent, reads device data, runs an OBO action and verifies a signed webhook end to end
 **Plans**: 2
 
+## Milestones
+
+### Milestone 1: PSA-ready API
+- **Phases**: 1-14
+- **Goal**: A PSA can sync, read, act on behalf of technicians and receive signed webhooks through a stable, contract-checked API.
+- **Status**: Complete
+- **Completed**: 2026-12-18
+
 ## Progress
 
 | Phase | Plans | Completed | Status |
