@@ -172,6 +172,6 @@
 | 9 | 4 | 4 | Complete |
 | 10 | 2 | 2 | Complete |
 | 11 | 3 | 3 | Complete |
-| 12 | 2 | 1 | Partial |
+| 12 | 2 | 2 | Executed |
 | 13 | 2 | 0 | Pending |
 | 14 | 2 | 0 | Pending |
