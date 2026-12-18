@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 15 of 15 (partial — 1 plan(s) failed)
-- **Status**: Phase 15 partial — 15-01 failed, stopped after wave 1, review needed
+- **Phase**: 15 of 15 (executing)
+- **Status**: Phase 15 executing — Plan 15-01 complete
 - **Last Activity**: Plan 15-01 execution (2026-12-18)
 
 ## Progress
 ```
-[##################..] 94% — 32/34 plans complete
+[###################.] 97% — 33/34 plans complete
 ```
 
 ## Recent Decisions
@@ -113,3 +113,4 @@ Fix the failed plans and run `/triad:build` again (completed plans are kept), or
 ## Phase 15 Results
 (build started 2026-12-18)
 - Plan 15-01 (Wave 1): App read of single action runs and PSA token-shape tests — PARTIAL: get_action_run now admits App callers, and the PSA token-shape and action-run tests are added. Everything compiles. The auth_classification tests pass, including the 3 new ones. The 3 new obo_actions 
+- Plan 15-01 (Wave 1): App read of single action runs and PSA token-shape tests — Complete
