@@ -34,6 +34,7 @@ ed25519-dalek.workspace = true
 
 [dev-dependencies]
 tower.workspace = true
+sqlx.workspace = true
 
 [lints]
 workspace = true

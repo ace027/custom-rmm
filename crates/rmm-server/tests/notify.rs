@@ -1,10 +1,12 @@
 //! Notify worker end to end: signed thin payloads, rotation, retry, ordering
 //! and refusal against a local receiver.
 //!
-//! The package has no library target and no direct sqlx dependency, so the
-//! module is compiled in directly and the tests run against the database named
-//! by `DATABASE_URL` (skipped when unset), like the ingest tests. Tests share
-//! that database and its single fan-out cursor, so they run one at a time.
+//! The package has no library target, so the module is compiled in directly.
+//! The tests run against a fresh database created once per run on the server
+//! named by `DATABASE_URL` (skipped when unset), so subscriptions and outbox
+//! rows left in the shared dev database by other tests, end-to-end scripts or
+//! a running notify container never reach this worker. Tests share that fresh
+//! database and its single fan-out cursor, so they run one at a time.
 //! State beyond what `rmm_db` exposes (attempts, `next_attempt_at`) is not
 //! readable from here; dead letters and the receiver's view are.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -39,12 +41,50 @@ use notify::worker::{Db, Worker};
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 const KEY: [u8; 32] = [9; 32];
 
-fn database_url() -> Option<String> {
-    let url = std::env::var("DATABASE_URL").ok();
-    if url.is_none() {
+static TEST_DB: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+const TEST_DB_PREFIX: &str = "notify_test_";
+
+/// URL of this run's own database, created (and migrated) on first use on the
+/// server named by `DATABASE_URL`; `None` when that is unset. Databases left by
+/// earlier runs are dropped first (one still in use by a concurrent run is
+/// left alone).
+async fn database_url() -> Option<String> {
+    let Ok(base) = std::env::var("DATABASE_URL") else {
         eprintln!("DATABASE_URL not set; skipping database test");
-    }
-    url
+        return None;
+    };
+    let url = TEST_DB
+        .get_or_init(|| async move {
+            let admin = rmm_db::connect(&base).await.unwrap();
+            let stale: Vec<String> = sqlx::query_scalar(
+                "select datname from pg_database where starts_with(datname, $1)",
+            )
+            .bind(TEST_DB_PREFIX)
+            .fetch_all(&admin)
+            .await
+            .unwrap();
+            for name in stale {
+                let drop = format!("drop database if exists \"{name}\"");
+                // Audited: `name` comes from pg_database and is quoted.
+                let _ = sqlx::query(sqlx::AssertSqlSafe(drop)).execute(&admin).await;
+            }
+            let name = format!("{TEST_DB_PREFIX}{}", Uuid::new_v4().simple());
+            let create = format!("create database \"{name}\"");
+            // Audited: `name` is the constant prefix and a hex uuid.
+            sqlx::query(sqlx::AssertSqlSafe(create))
+                .execute(&admin)
+                .await
+                .unwrap();
+            admin.close().await;
+            let (server, _) = base.rsplit_once('/').unwrap();
+            let url = format!("{server}/{name}");
+            rmm_db::migrate(&rmm_db::connect(&url).await.unwrap())
+                .await
+                .unwrap();
+            url
+        })
+        .await;
+    Some(url.clone())
 }
 
 async fn admin_tx(url: &str) -> Tx<'static> {
@@ -262,7 +302,7 @@ fn header(h: &HeaderMap, name: &str) -> String {
 
 #[tokio::test]
 async fn delivers_thin_signed_payload() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     let secret = [3u8; 32];
@@ -295,7 +335,7 @@ async fn delivers_thin_signed_payload() {
 
 #[tokio::test]
 async fn rotation_signs_with_both_secrets() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     let (old, new) = ([3u8; 32], [4u8; 32]);
@@ -320,7 +360,7 @@ async fn rotation_signs_with_both_secrets() {
 
 #[tokio::test]
 async fn failure_is_retried_later_not_at_once() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(500).await;
     let s = seed(&db, &url, &key(), &[3; 32]).await;
@@ -335,7 +375,7 @@ async fn failure_is_retried_later_not_at_once() {
 
 #[tokio::test]
 async fn old_delivery_dies_on_failure() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(500).await;
     let s = seed(&db, &url, &key(), &[3; 32]).await;
@@ -351,7 +391,7 @@ async fn old_delivery_dies_on_failure() {
 
 #[tokio::test]
 async fn same_resource_events_are_ordered() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(500).await;
     let s = seed(&db, &url, &key(), &[3; 32]).await;
@@ -373,7 +413,7 @@ async fn same_resource_events_are_ordered() {
 
 #[tokio::test]
 async fn production_guard_refuses_loopback_http() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     let s = seed(&db, &url, &key(), &[3; 32]).await;
@@ -389,7 +429,7 @@ async fn production_guard_refuses_loopback_http() {
 
 #[tokio::test]
 async fn redirects_are_not_followed() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     recv.redirect.store(true, Ordering::Relaxed);
@@ -404,7 +444,7 @@ async fn redirects_are_not_followed() {
 
 #[tokio::test]
 async fn undecryptable_secret_fails_generically() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     // Sealed under another key than the worker's.
@@ -418,7 +458,7 @@ async fn undecryptable_secret_fails_generically() {
 
 #[tokio::test]
 async fn slow_receiver_times_out_after_five_seconds() {
-    let Some(db) = database_url() else { return };
+    let Some(db) = database_url().await else { return };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     recv.delay_ms.store(8000, Ordering::Relaxed);
