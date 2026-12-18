@@ -78,8 +78,20 @@ class Checker:
                     where = f"enum {bname} value {v}" if bname else f"{loc} enum value {v}"
                     self.report(where, "enum value removed")
         for kw in ("oneOf", "anyOf"):
-            if kw in bs and len(hs.get(kw, [])) < len(bs[kw]):
+            if kw not in bs:
+                continue
+            hv = hs.get(kw, [])
+            if len(hv) < len(bs[kw]):
                 self.report(loc, f"{kw} variant removed")
+            # pair variants by $ref name, else by type, else by index; recurse into each pair
+            vkey = lambda v, i: v.get("$ref") or json.dumps(v.get("type")) if isinstance(v, dict) and (v.get("$ref") or v.get("type")) else i
+            hmap = {vkey(v, i): v for i, v in enumerate(hv)}
+            for i, bv in enumerate(bs[kw]):
+                k = vkey(bv, i)
+                if k in hmap:
+                    self.schema(bv, hmap[k], f"{loc}<{kw}:{k}>", mode)
+                else:
+                    self.report(loc, f"{kw} variant {k} removed or changed")
         bp, hp = bs.get("properties", {}), hs.get("properties", {})
         breq, hreq = set(bs.get("required", [])), set(hs.get("required", []))
         for p, sub in bp.items():

@@ -56,8 +56,28 @@ mutate add_path 'd["paths"]["/api/v1/zz-new"] = {"get": {"responses": {"200": {"
 mutate add_response_prop '
 s = d["components"]["schemas"]["DeviceItem"]
 s["properties"]["zz_new_field"] = {"type": "string"}'
+mutate remove_method '
+p = d["paths"]["/api/v1/action-runs"]
+del p["get"]'
+mutate remove_param '
+d["paths"]["/api/v1/action-runs"]["get"]["parameters"].pop(0)'
+mutate remove_response_code '
+del d["paths"]["/api/v1/action-runs"]["get"]["responses"]["200"]'
+mutate type_change '
+d["components"]["schemas"]["AgentBody"]["properties"]["version"]["type"] = "integer"'
+mutate remove_oneof_prop '
+del d["components"]["schemas"]["AgentBody"]["properties"]["version"]'
+mutate rename_prop '
+s = d["components"]["schemas"]["AgentBody"]["properties"]
+s["version_renamed"] = s.pop("version")'
 
 expect remove_path 1
+expect remove_method 1
+expect remove_param 1
+expect remove_response_code 1
+expect type_change 1
+expect remove_oneof_prop 1
+expect rename_prop 1
 expect remove_response_prop 1
 expect response_prop_optional 1
 expect request_prop_required 1
