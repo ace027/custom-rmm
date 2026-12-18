@@ -115,7 +115,7 @@ done
 grep -q 'nats connected' "$LOG" || fail "agent did not connect: $(tail -n 20 "$LOG")"
 
 
-inventory_at() { curl_api -f "$SERVER/api/v1/devices/$DEV" -H "Authorization: Bearer $ADMIN" | jget inventory_at; }
+inventory_at() { curl_api -f "$SERVER/api/v1/devices/$DEV" -H "Authorization: Bearer $ADMIN" | jget inventory_at || true; }
 # newer <a> <b>: exit 0 when timestamp a is later than b.
 newer() { python3 -I -c '
 import sys

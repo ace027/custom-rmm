@@ -124,17 +124,6 @@ jobs:
         env:
           RMM_HTTPS_PORT: "8443"
         run: scripts/e2e-scan.sh
-      - name: Agent resource budget (idle memory, idle CPU, scan CPU)
-        env:
-          RMM_HTTPS_PORT: "8443"
-          RMM_BUDGET_OUT: target/agent-budget.json
-        run: scripts/agent-budget.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: agent-budget
-          path: target/agent-budget.json
-          if-no-files-found: warn
       - name: End-to-end co-signed shell (grant, hardware co-sign, relay, backpressure, timeouts, lockout, recording)
         env:
           RMM_HTTPS_PORT: "8443"
@@ -150,6 +139,18 @@ jobs:
           pw=$(sed -n 's/^RMM_PG_PASSWORD=//p' deploy/.env.example)
           export DATABASE_URL="postgres://rmm:${pw}@localhost:5432/rmm"
           cargo sqlx prepare --workspace --check
+      # Last, so a budget regression does not hide the e2e results above.
+      - name: Agent resource budget (idle memory, idle CPU, scan CPU)
+        env:
+          RMM_HTTPS_PORT: "8443"
+          RMM_BUDGET_OUT: target/agent-budget.json
+        run: scripts/agent-budget.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-budget
+          path: target/agent-budget.json
+          if-no-files-found: warn
       - name: Compose logs
         if: failure()
         run: |
