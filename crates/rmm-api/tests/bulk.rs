@@ -382,6 +382,25 @@ async fn execute_needs_a_valid_current_token(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn token_is_single_use(pool: PgPool) {
+    let ctx = setup(pool, None).await;
+    let (_, v) = preview(&ctx, request(&ctx)).await;
+    let token = v["confirmation_token"].as_str().unwrap();
+    let (s, _) = execute(&ctx, request(&ctx), token).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let (s, _) = execute(&ctx, request(&ctx), token).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(
+        count(
+            &ctx.pool,
+            "select count(*) from msp.audit_event where action = 'action.bulk'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn cap_and_client_rules(pool: PgPool) {
     let ctx = setup(pool, Some(2)).await;
     let (s, _) = preview(&ctx, request(&ctx)).await;

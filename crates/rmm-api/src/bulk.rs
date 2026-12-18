@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use data_encoding::BASE64URL_NOPAD;
+use data_encoding::{BASE64URL_NOPAD, HEXLOWER};
 use rmm_db::actions::{self as db_actions, BulkTarget};
 use rmm_db::repo::{self, Tx};
 use rmm_db::scope::begin_scoped;
@@ -326,7 +326,7 @@ pub async fn preview(
         (status = 401, description = "Not authenticated", body = ErrorBody),
         (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
         (status = 404, description = "Unknown client or outside the caller's client scope", body = ErrorBody),
-        (status = 409, description = "Client disabled, or request or device set changed since the dry run", body = ErrorBody),
+        (status = 409, description = "Client disabled, token already used, or request or device set changed since the dry run", body = ErrorBody),
         (status = 422, description = "Invalid request or malformed or expired token", body = ErrorBody),
         (status = 503, description = "Command key missing", body = ErrorBody)
     )
@@ -363,6 +363,28 @@ pub async fn execute(
     .check(&req.confirmation_token, Utc::now().timestamp())?;
     command_key(&state)?;
 
+    // Single use: the audit row of a run records the token id. The advisory
+    // lock serializes concurrent replays, which then see the committed row.
+    // shortcut: no spent-token table; audit_event is scanned by action, fine
+    // while bulk runs are rare, add an indexed table if they are not.
+    let token_id = HEXLOWER.encode(&Sha256::digest(req.confirmation_token.as_bytes()));
+    sqlx::query("select pg_advisory_xact_lock(hashtext($1))")
+        .bind(&token_id)
+        .execute(&mut *tx)
+        .await?;
+    let spent: bool = sqlx::query_scalar(
+        "select exists (select 1 from msp.audit_event \
+         where action = 'action.bulk' and detail->>'token_id' = $1)",
+    )
+    .bind(&token_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if spent {
+        return Err(ApiError::Conflict(
+            "confirmation token already used; run the dry run again".into(),
+        ));
+    }
+
     let bulk_id = Uuid::new_v4();
     repo::insert_audit(
         &mut tx,
@@ -372,6 +394,7 @@ pub async fn execute(
         &format!("client:{}", req.client_id),
         &serde_json::json!({
             "bulk_id": bulk_id,
+            "token_id": token_id,
             "client_id": req.client_id,
             "definition_content_id": req.definition_content_id,
             "agent_ids": agent_ids,
