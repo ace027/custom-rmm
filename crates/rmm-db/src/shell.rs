@@ -43,6 +43,61 @@ pub async fn add_technician_client(
     Ok(res.rows_affected() == 1)
 }
 
+/// Create the technician with an empty display name if missing; never renames.
+pub async fn ensure_technician(tx: &mut Tx<'_>, tech_id: &str) -> Result<()> {
+    sqlx::query("insert into msp.technician (tech_id) values ($1) on conflict do nothing")
+        .bind(tech_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Active clients linked to the given PSA company ids, as `(psa_company_id, id)`
+/// (call under a service scope).
+pub async fn active_clients_by_psa(
+    tx: &mut Tx<'_>,
+    psa_company_ids: &[String],
+) -> Result<Vec<(String, Uuid)>> {
+    let rows = sqlx::query(
+        "select psa_company_id, id from tenant.client
+         where psa_company_id = any($1) and status = 'active'",
+    )
+    .bind(psa_company_ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| (r.get("psa_company_id"), r.get("id")))
+        .collect())
+}
+
+/// Make `client_ids` exactly the clients the technician may act on; returns
+/// `(added, removed)`.
+pub async fn set_technician_clients(
+    tx: &mut Tx<'_>,
+    tech_id: &str,
+    client_ids: &[Uuid],
+) -> Result<(u64, u64)> {
+    let removed = sqlx::query(
+        "delete from msp.technician_client where tech_id = $1 and client_id <> all($2)",
+    )
+    .bind(tech_id)
+    .bind(client_ids)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    let added = sqlx::query(
+        "insert into msp.technician_client (tech_id, client_id)
+         select $1, c from unnest($2::uuid[]) as c on conflict do nothing",
+    )
+    .bind(tech_id)
+    .bind(client_ids)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    Ok((added, removed))
+}
+
 /// Store a fresh challenge valid for `ttl_secs` (database clock); returns its id.
 pub async fn insert_challenge(
     tx: &mut Tx<'_>,

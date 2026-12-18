@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end PSA simulator against the dev stack. Plays a PSA (an Entra app
 # listed in RMM_INTEGRATION_APP_IDS) from first sync to a signed webhook:
-#   (1) the app token PUTs a client and a site by PSA id and reads them back
+#   (1) the app token PUTs a client and a site by PSA id and reads them back, then
+#       scopes a technician to the client (PUT integration/technicians/.../clients)
 #   (2) an admin creates a webhook subscription (device.updated, ticket.requested)
 #       to a local receiver and keeps the one-time secret
 #   (3) an agent (test platform, same harness as scripts/e2e-scan.sh) enrolls
@@ -160,6 +161,13 @@ code=$(curl_api -o "$WORK/s2.out" -w '%{http_code}' -X PUT \
 [[ $code == 200 && $(jget id <"$WORK/s2.out") == "$S1" && $(jget client_id <"$WORK/s2.out") == "$C1" ]] \
   || fail "(1) site read back HTTP $code: $(cat "$WORK/s2.out")"
 pass "(1) app token synced client $C1 and site $S1 by PSA id; read back unchanged"
+TECH_ID=psa-tech-$tag
+code=$(curl_api -o "$WORK/t.out" -w '%{http_code}' -X PUT "$SERVER/api/v1/integration/technicians/$TECH_ID/clients" \
+  -H "Authorization: Bearer $APPTOK" -H 'Content-Type: application/json' \
+  -d "{\"display_name\":\"e2e tech\",\"psa_company_ids\":[\"$PSA_CO\"]}")
+[[ $code == 200 && $(jget tech_id <"$WORK/t.out") == "$TECH_ID" && $(jget psa_company_ids 0 <"$WORK/t.out") == "$PSA_CO" ]] \
+  || fail "(1) scope technician HTTP $code: $(cat "$WORK/t.out")"
+pass "(1) app token scoped technician $TECH_ID to $PSA_CO"
 
 # (2) Webhook subscription to the receiver.
 code=$(curl_api -o "$WORK/w.out" -w '%{http_code}' -X POST "$SERVER/api/v1/webhooks" \

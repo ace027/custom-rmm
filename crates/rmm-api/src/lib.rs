@@ -183,6 +183,7 @@ impl Modify for BearerAuth {
         integration::put_client,
         integration::put_site,
         integration::offboard_client,
+        integration::put_technician_clients,
         audit::list_audit,
         devices::list_devices,
         devices::get_device,
@@ -233,6 +234,8 @@ impl Modify for BearerAuth {
         integration::ClientResponse,
         integration::SiteResponse,
         integration::OffboardResponse,
+        integration::TechnicianClientsBody,
+        integration::TechnicianClientsResponse,
         audit::AuditItem,
         audit::AuditPage,
         devices::AgentBody,
@@ -364,6 +367,10 @@ pub fn router(state: AppState) -> Router {
             post(integration::offboard_client),
         )
         .route(
+            "/api/v1/integration/technicians/{tech_id}/clients",
+            put(integration::put_technician_clients),
+        )
+        .route(
             "/api/v1/webhooks",
             post(webhooks::create_webhook).get(webhooks::list_webhooks),
         )
@@ -432,6 +439,7 @@ mod tests {
             "/api/v1/integration/clients/{psa_company_id}",
             "/api/v1/integration/clients/{psa_company_id}/sites/{psa_site_id}",
             "/api/v1/integration/clients/{psa_company_id}/offboard",
+            "/api/v1/integration/technicians/{tech_id}/clients",
             "/api/v1/webhooks",
             "/api/v1/webhooks/{id}/rotate",
             "/api/v1/webhooks/{id}",
