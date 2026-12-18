@@ -221,3 +221,5 @@ agent: ship-pipeline
 result: success
 pr: N/A
 verification: 8/8 passed
+| O-173 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | 15 | 15-01 | engineering-security-engineer | implementation | failed | 5 | psa-integration-prerequisites, engineering | App read of single action runs and PSA token-shape tests: Partial |
+| O-174 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | 15 | 15-01 | engineering-security-engineer | implementation | success | 2 | psa-integration-prerequisites, engineering | App read of single action runs and PSA token-shape tests: Complete |
