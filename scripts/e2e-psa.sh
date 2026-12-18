@@ -259,15 +259,21 @@ key = base64.b64decode(secret.removeprefix("whsec_"))
 deadline = time.time() + budget
 seen = []
 while time.time() < deadline:
-    for line in open(path):
-        r = json.loads(line)
-        h = {k.lower(): v for k, v in r["headers"].items()}
-        msg = f'{h["webhook-id"]}.{h["webhook-timestamp"]}.{r["body"]}'.encode()
-        want = base64.b64encode(hmac.new(key, msg, hashlib.sha256).digest()).decode()
-        sigs = [s.split(",", 1)[1] for s in h["webhook-signature"].split() if s.startswith("v1,")]
-        b = json.loads(r["body"])
+    with open(path) as f:
+        lines = f.readlines()
+    for line in lines:
+        # The receiver appends concurrently: skip half-written or malformed records.
+        try:
+            r = json.loads(line)
+            h = {k.lower(): v for k, v in r["headers"].items()}
+            msg = f'{h["webhook-id"]}.{h["webhook-timestamp"]}.{r["body"]}'.encode()
+            want = base64.b64encode(hmac.new(key, msg, hashlib.sha256).digest()).decode()
+            sigs = [s.split(",", 1)[1] for s in h["webhook-signature"].split() if s.startswith("v1,")]
+            b = json.loads(r["body"])
+        except (ValueError, KeyError, AttributeError):
+            continue
         seen.append((b.get("type"), b.get("data", {}).get("id"), want in sigs))
-        if b["type"] == "device.updated" and b["data"]["id"] == dev and want in sigs and b["id"] == h["webhook-id"]:
+        if b.get("type") == "device.updated" and b["data"]["id"] == dev and want in sigs and b["id"] == h["webhook-id"]:
             print("verified", h["webhook-id"])
             sys.exit(0)
     time.sleep(1)

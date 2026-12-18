@@ -272,8 +272,9 @@ curl --cacert deploy/dev/certs/ca.pem -H "Authorization: Bearer $TOKEN" \
   https://localhost:${RMM_HTTPS_PORT:-443}/api/v1/enrollment-tokens
 ```
 
-PSA callers: `dev-token --app <APP_ID> [--role RMM.Integration]` mints an app
-token (`idtyp` app, `azp` APP_ID, no `scp`); `--azp <APP_ID> --scp access_as_user`
+PSA callers: `dev-token --app <APP_ID> --role RMM.Integration` mints an app
+token (`idtyp` app, `azp` APP_ID, no `scp`); `--role` is required in practice,
+because it defaults to `RMM.Admin`; `--azp <APP_ID> --scp access_as_user`
 mints an on-behalf-of user token; `--scp` alone is a plain delegated user token.
 `--app` conflicts with `--azp` and `--scp`. The api accepts app tokens, and
 records `via`, only for ids in `RMM_INTEGRATION_APP_IDS` (comma-separated, set in

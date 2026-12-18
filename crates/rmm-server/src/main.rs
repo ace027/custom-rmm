@@ -42,9 +42,9 @@ enum Command {
     Openapi,
     /// Print a development JWT (needs RMM_AUTH_DEV_KEY_FILE and RMM_ENTRA_AUDIENCE).
     DevToken {
-        /// App role to grant.
-        #[arg(long, default_value = "RMM.Admin")]
-        role: String,
+        /// App role to grant (default RMM.Admin, or RMM.Integration with --app).
+        #[arg(long)]
+        role: Option<String>,
         /// Token subject.
         #[arg(long, default_value = "dev-admin")]
         sub: String,
@@ -230,6 +230,9 @@ async fn main() -> Result<()> {
             scp,
         } => {
             profile::require_dev("dev-token")?;
+            let role = role.unwrap_or_else(|| {
+                if app.is_some() { "RMM.Integration" } else { "RMM.Admin" }.to_string()
+            });
             let shape = dev_token::Shape { app, azp, scp };
             println!("{}", dev_token::run(&role, &sub, ttl, &shape)?);
         }
@@ -297,7 +300,7 @@ mod tests {
         assert_eq!(
             cli.command,
             Command::DevToken {
-                role: "X".to_string(),
+                role: Some("X".to_string()),
                 sub: "dev-admin".to_string(),
                 ttl: 60,
                 app: None,

@@ -67,6 +67,9 @@ mutate type_change '
 d["components"]["schemas"]["AgentBody"]["properties"]["version"]["type"] = "integer"'
 mutate remove_oneof_prop '
 del d["components"]["schemas"]["AgentBody"]["properties"]["version"]'
+mutate remove_latest_release_prop '
+s = d["components"]["schemas"]["LatestRelease"]["properties"]
+del s["seq"]'
 mutate rename_prop '
 s = d["components"]["schemas"]["AgentBody"]["properties"]
 s["version_renamed"] = s.pop("version")'
@@ -78,6 +81,7 @@ expect remove_response_code 1
 expect type_change 1
 expect remove_oneof_prop 1
 expect rename_prop 1
+expect remove_latest_release_prop 1
 expect remove_response_prop 1
 expect response_prop_optional 1
 expect request_prop_required 1

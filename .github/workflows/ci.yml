@@ -40,19 +40,25 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
           bash scripts/test-openapi-compat.sh
           if [ "$EVENT" = pull_request ]; then
             git fetch origin "$BASE_REF"
             base=$(git merge-base HEAD "origin/$BASE_REF")
+          elif [ -n "$BEFORE" ] && [ "${BEFORE#*[!0]}" != "$BEFORE" ]; then
+            base=$BEFORE
           else
+            # new branch or no before-sha (e.g. manual run)
             base=HEAD^
           fi
+          git cat-file -e "$base^{commit}"
           tmp=$(mktemp)
-          if ! git show "$base:docs/openapi.json" > "$tmp"; then
+          if ! git cat-file -e "$base:docs/openapi.json" 2>/dev/null; then
             echo "no docs/openapi.json at $base; skipping compatibility check"
             exit 0
           fi
+          git show "$base:docs/openapi.json" > "$tmp"
           python3 -I scripts/check-openapi-compat.py "$tmp" docs/openapi.json
       - uses: actions/upload-artifact@v4
         with:
