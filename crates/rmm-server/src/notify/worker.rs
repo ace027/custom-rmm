@@ -62,7 +62,9 @@ impl Db {
         Ok(Self {
             begin: Box::new(move || {
                 let pool = pool.clone();
-                Box::pin(async move { begin_scoped(&pool, &Scope::Service("notify"), "notify").await })
+                Box::pin(
+                    async move { begin_scoped(&pool, &Scope::Service("notify"), "notify").await },
+                )
             }),
         })
     }
@@ -146,10 +148,15 @@ fn fail<T>(msg: impl Into<String>) -> Result<T, (Option<i32>, String)> {
 /// Sign and send one delivery.
 async fn attempt(key: &Key, guard: &GuardConfig, c: &Claimed) -> Attempt {
     let open = |ct: &[u8], nonce: &[u8]| {
-        open_secret(key, c.subscription_id, ct, nonce).or_else(|_| fail("signing secret unavailable"))
+        open_secret(key, c.subscription_id, ct, nonce)
+            .or_else(|_| fail("signing secret unavailable"))
     };
     let current = open(&c.secret_ct, &c.secret_nonce)?;
-    let previous = c.prev_secret.as_ref().map(|(ct, n)| open(ct, n)).transpose()?;
+    let previous = c
+        .prev_secret
+        .as_ref()
+        .map(|(ct, n)| open(ct, n))
+        .transpose()?;
     let secrets: Vec<&[u8]> = std::iter::once(current.as_slice())
         .chain(previous.as_ref().map(|p| p.as_slice()))
         .collect();
@@ -162,7 +169,11 @@ async fn attempt(key: &Key, guard: &GuardConfig, c: &Claimed) -> Attempt {
         .await
         .or_else(|r| fail(format!("refused: {r:?}")))?;
     // Connect by the host the guard approved, not the raw URL host.
-    let host_for_url = if host.contains(':') { format!("[{host}]") } else { host.clone() };
+    let host_for_url = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.clone()
+    };
     if url.set_host(Some(&host_for_url)).is_err() {
         return fail("invalid url");
     }
@@ -214,15 +225,9 @@ async fn record(db: &Db, c: &Claimed, outcome: Attempt, now: SystemTime) -> Resu
     match outcome {
         Ok(status) => delivery::mark_delivered(&mut tx, c.delivery_id, status).await?,
         Err((status, msg)) => {
-            let dead = delivery::mark_failed(
-                &mut tx,
-                c.delivery_id,
-                status,
-                &msg,
-                now.into(),
-                jitter(),
-            )
-            .await?;
+            let dead =
+                delivery::mark_failed(&mut tx, c.delivery_id, status, &msg, now.into(), jitter())
+                    .await?;
             tracing::info!(delivery = c.delivery_id, dead, error = %msg, "delivery failed");
         }
     }
@@ -230,9 +235,31 @@ async fn record(db: &Db, c: &Claimed, outcome: Attempt, now: SystemTime) -> Resu
     Ok(())
 }
 
+/// Guard from the allowlist; `RMM_NOTIFY_DEV_RECEIVER_HOSTS` applies only when
+/// `RMM_PROFILE=dev` (the tests include this file without the profile module).
+fn guard_from_vars(vars: &std::collections::BTreeMap<String, String>) -> GuardConfig {
+    let get = |k: &str| vars.get(k).map_or("", String::as_str);
+    let guard = GuardConfig::from_allowlist(get("RMM_WEBHOOK_HOST_ALLOWLIST"));
+    let dev_hosts = get("RMM_NOTIFY_DEV_RECEIVER_HOSTS");
+    if dev_hosts.trim().is_empty() {
+        return guard;
+    }
+    if get("RMM_PROFILE") == "dev" {
+        tracing::warn!(
+            hosts = dev_hosts,
+            "dev receiver hosts bypass the egress address guard"
+        );
+        guard.with_dev_receiver_hosts(dev_hosts)
+    } else {
+        tracing::warn!("RMM_NOTIFY_DEV_RECEIVER_HOSTS ignored outside the dev profile");
+        guard
+    }
+}
+
 /// Run until `shutdown` completes; in-flight deliveries finish first.
 pub async fn run(shutdown: impl Future<Output = ()>) -> Result<()> {
-    let key_path = std::env::var("RMM_WEBHOOK_KEY_FILE").context("RMM_WEBHOOK_KEY_FILE is not set")?;
+    let key_path =
+        std::env::var("RMM_WEBHOOK_KEY_FILE").context("RMM_WEBHOOK_KEY_FILE is not set")?;
     let key = load_key(Path::new(&key_path)).map_err(|e| anyhow!("webhook key: {e}"))?;
     let allowlist = std::env::var("RMM_WEBHOOK_HOST_ALLOWLIST").unwrap_or_default();
     if allowlist.trim().is_empty() {
@@ -240,7 +267,9 @@ pub async fn run(shutdown: impl Future<Output = ()>) -> Result<()> {
     }
     let url = std::env::var("RMM_DATABASE_URL").context("RMM_DATABASE_URL is not set")?;
     let db = Db::connect(&url).await.context("connect database")?;
-    let worker = Worker::new(db, key, GuardConfig::from_allowlist(&allowlist));
+    let vars: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let guard = guard_from_vars(&vars);
+    let worker = Worker::new(db, key, guard);
     tracing::info!("notify worker started");
 
     let mut shutdown = std::pin::pin!(shutdown);
@@ -260,4 +289,39 @@ pub async fn run(shutdown: impl Future<Output = ()>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod guard_env_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn vars(profile: Option<&str>) -> BTreeMap<String, String> {
+        let mut v = BTreeMap::from([
+            (
+                "RMM_WEBHOOK_HOST_ALLOWLIST".to_string(),
+                "host.docker.internal".to_string(),
+            ),
+            (
+                "RMM_NOTIFY_DEV_RECEIVER_HOSTS".to_string(),
+                "host.docker.internal".to_string(),
+            ),
+        ]);
+        if let Some(p) = profile {
+            v.insert("RMM_PROFILE".into(), p.into());
+        }
+        v
+    }
+
+    fn http_ok(g: &GuardConfig) -> bool {
+        let u = reqwest::Url::parse("http://host.docker.internal:9000/").expect("url");
+        check_url(g, &u).is_ok()
+    }
+
+    #[test]
+    fn dev_hosts_apply_only_in_dev_profile() {
+        assert!(http_ok(&guard_from_vars(&vars(Some("dev")))));
+        assert!(!http_ok(&guard_from_vars(&vars(None))));
+        assert!(!http_ok(&guard_from_vars(&vars(Some("production")))));
+    }
 }

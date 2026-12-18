@@ -5,6 +5,17 @@ use anyhow::{Context, Result, anyhow};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rmm_api::auth::{DEV_ISSUER, rsa_private_der_from_pem};
 
+/// Caller shape beyond the default technician token.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Shape {
+    /// Mint an app token for this application id (`idtyp` app, no `scp`).
+    pub app: Option<String>,
+    /// `azp` of a user token (the app acting on behalf of the user).
+    pub azp: Option<String>,
+    /// Space-separated `scp` of a user token.
+    pub scp: Option<String>,
+}
+
 /// Sign a development token for `sub` holding `role`, valid for `ttl_secs`.
 pub fn mint(
     key_pem: &[u8],
@@ -13,9 +24,10 @@ pub fn mint(
     sub: &str,
     ttl_secs: u64,
     now: u64,
+    shape: &Shape,
 ) -> Result<String> {
     let der = rsa_private_der_from_pem(key_pem).map_err(|e| anyhow!("dev key: {e}"))?;
-    let claims = serde_json::json!({
+    let mut claims = serde_json::json!({
         "iss": DEV_ISSUER,
         "aud": audience,
         "sub": sub,
@@ -26,6 +38,17 @@ pub fn mint(
         "nbf": now,
         "exp": now.saturating_add(ttl_secs),
     });
+    if let Some(app) = &shape.app {
+        claims["idtyp"] = "app".into();
+        claims["azp"] = app.as_str().into();
+    } else {
+        if let Some(azp) = &shape.azp {
+            claims["azp"] = azp.as_str().into();
+        }
+        if let Some(scp) = &shape.scp {
+            claims["scp"] = scp.as_str().into();
+        }
+    }
     encode(
         &Header::new(Algorithm::RS256),
         &claims,
@@ -35,7 +58,7 @@ pub fn mint(
 }
 
 /// Mint using `RMM_AUTH_DEV_KEY_FILE` and `RMM_ENTRA_AUDIENCE`.
-pub fn run(role: &str, sub: &str, ttl_secs: u64) -> Result<String> {
+pub fn run(role: &str, sub: &str, ttl_secs: u64, shape: &Shape) -> Result<String> {
     let path =
         std::env::var("RMM_AUTH_DEV_KEY_FILE").context("RMM_AUTH_DEV_KEY_FILE is not set")?;
     let audience = std::env::var("RMM_ENTRA_AUDIENCE").context("RMM_ENTRA_AUDIENCE is not set")?;
@@ -44,7 +67,7 @@ pub fn run(role: &str, sub: &str, ttl_secs: u64) -> Result<String> {
         .duration_since(std::time::UNIX_EPOCH)
         .context("system clock")?
         .as_secs();
-    mint(&pem, &audience, role, sub, ttl_secs, now)
+    mint(&pem, &audience, role, sub, ttl_secs, now, shape)
 }
 
 #[cfg(test)]
@@ -119,6 +142,7 @@ XwIDAQAB
             "dev-admin",
             3600,
             now(),
+            &Shape::default(),
         )
         .unwrap();
         let c = auth(true).verify(&t).await.unwrap();
@@ -136,6 +160,7 @@ XwIDAQAB
             "x",
             3600,
             now(),
+            &Shape::default(),
         )
         .unwrap();
         assert!(auth(true).verify(&t).await.is_err());
@@ -146,8 +171,82 @@ XwIDAQAB
             "x",
             10,
             now() - 7200,
+            &Shape::default(),
         )
         .unwrap();
         assert!(auth(true).verify(&t).await.is_err());
+    }
+
+    fn claims_of(t: &str) -> serde_json::Value {
+        jsonwebtoken::dangerous::insecure_decode::<serde_json::Value>(t)
+            .unwrap()
+            .claims
+    }
+
+    fn shaped(role: &str, shape: &Shape) -> String {
+        mint(
+            KEY_A_PEM.as_bytes(),
+            "api://rmm",
+            role,
+            "psa",
+            3600,
+            now(),
+            shape,
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn app_obo_and_plain_user_shapes_classify() {
+        use rmm_api::auth::{CallerKind, ROLE_INTEGRATION};
+        let a = auth(true).with_integration_app_ids(["psa-app"]);
+
+        let t = shaped(
+            ROLE_INTEGRATION,
+            &Shape {
+                app: Some("psa-app".into()),
+                ..Shape::default()
+            },
+        );
+        let c = claims_of(&t);
+        assert_eq!(
+            (c["idtyp"].as_str(), c["azp"].as_str()),
+            (Some("app"), Some("psa-app"))
+        );
+        assert_eq!(c["oid"], c["sub"]);
+        assert!(c.get("scp").is_none());
+        let v = a.verify_full(&t).await.unwrap();
+        assert_eq!((v.kind, v.azp.as_str()), (CallerKind::App, "psa-app"));
+
+        let t = shaped(
+            "RMM.Admin",
+            &Shape {
+                azp: Some("psa-app".into()),
+                scp: Some("access_as_user x".into()),
+                ..Shape::default()
+            },
+        );
+        let c = claims_of(&t);
+        assert_eq!(
+            (c["azp"].as_str(), c["scp"].as_str()),
+            (Some("psa-app"), Some("access_as_user x"))
+        );
+        assert!(c.get("idtyp").is_none());
+        let v = a.verify_full(&t).await.unwrap();
+        assert_eq!(v.kind, CallerKind::User);
+        assert!(a.is_integration_app(&v.azp));
+
+        let t = shaped(
+            "RMM.Admin",
+            &Shape {
+                scp: Some("access_as_user".into()),
+                ..Shape::default()
+            },
+        );
+        let c = claims_of(&t);
+        assert!(c.get("azp").is_none());
+        let v = a.verify_full(&t).await.unwrap();
+        assert_eq!(v.kind, CallerKind::User);
+        assert!(!a.is_integration_app(&v.azp));
     }
 }

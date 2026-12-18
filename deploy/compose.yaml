@@ -131,6 +131,8 @@ services:
       RMM_ARTIFACT_DIR: /var/lib/rmm/artifacts
       # Webhook secrets are sealed with this key; scripts/dev-up.sh creates the dev key.
       RMM_WEBHOOK_KEY_FILE: /run/rmm-webhook.key
+      # Entra app ids of PSA integrations allowed to present app tokens.
+      RMM_INTEGRATION_APP_IDS: ${RMM_INTEGRATION_APP_IDS:-}
     # Loopback only: the dev end-to-end script talks to the relay directly.
     ports:
       - "127.0.0.1:${RMM_API_PORT:-8080}:8080"
@@ -203,6 +205,10 @@ services:
       RMM_DATABASE_URL: ${RMM_DATABASE_URL:?set in deploy/.env}
       RMM_WEBHOOK_KEY_FILE: /run/rmm-webhook.key
       RMM_WEBHOOK_HOST_ALLOWLIST: ${RMM_WEBHOOK_HOST_ALLOWLIST:-}
+      # Dev only: named hosts that may be http and private (see docs/dev-environment.md).
+      RMM_NOTIFY_DEV_RECEIVER_HOSTS: ${RMM_NOTIFY_DEV_RECEIVER_HOSTS:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./dev/webhook.key:/run/rmm-webhook.key:ro
     networks: [backend, egress]

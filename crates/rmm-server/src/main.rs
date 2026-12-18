@@ -51,6 +51,15 @@ enum Command {
         /// Lifetime in seconds.
         #[arg(long, default_value_t = 3600)]
         ttl: u64,
+        /// Mint an app token for this PSA application id (needs the integration role).
+        #[arg(long, value_name = "APP_ID", conflicts_with_all = ["azp", "scp"])]
+        app: Option<String>,
+        /// Mint a user token whose `azp` is this application id (on-behalf-of).
+        #[arg(long, value_name = "APP_ID")]
+        azp: Option<String>,
+        /// Space-separated `scp` of a user token.
+        #[arg(long, value_name = "SCOPE")]
+        scp: Option<String>,
     },
     /// Print a new NATS nkey pair as `seed=` and `public=` lines.
     GenNkey {
@@ -212,9 +221,17 @@ async fn main() -> Result<()> {
             }
         }
         Command::CheckConfig { role } => profile::enforce(role)?,
-        Command::DevToken { role, sub, ttl } => {
+        Command::DevToken {
+            role,
+            sub,
+            ttl,
+            app,
+            azp,
+            scp,
+        } => {
             profile::require_dev("dev-token")?;
-            println!("{}", dev_token::run(&role, &sub, ttl)?);
+            let shape = dev_token::Shape { app, azp, scp };
+            println!("{}", dev_token::run(&role, &sub, ttl, &shape)?);
         }
         Command::Api => {
             profile::enforce(profile::Role::Api)?;
@@ -282,9 +299,24 @@ mod tests {
             Command::DevToken {
                 role: "X".to_string(),
                 sub: "dev-admin".to_string(),
-                ttl: 60
+                ttl: 60,
+                app: None,
+                azp: None,
+                scp: None,
             }
         );
+        let cli = Cli::try_parse_from(["rmm-server", "dev-token", "--app", "a1"]).expect("app");
+        assert!(matches!(
+            cli.command,
+            Command::DevToken { app: Some(_), .. }
+        ));
+        assert!(
+            Cli::try_parse_from(["rmm-server", "dev-token", "--app", "a", "--azp", "b"]).is_err()
+        );
+        assert!(
+            Cli::try_parse_from(["rmm-server", "dev-token", "--app", "a", "--scp", "s"]).is_err()
+        );
+        assert!(Cli::try_parse_from(["rmm-server", "dev-token", "--scp", "s"]).is_ok());
         let cli =
             Cli::try_parse_from(["rmm-server", "gen-nkey", "--type", "account"]).expect("gen");
         assert_eq!(

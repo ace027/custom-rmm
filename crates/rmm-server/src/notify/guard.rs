@@ -16,8 +16,9 @@ enum HostRule {
 #[derive(Debug, Clone)]
 pub struct GuardConfig {
     allowlist: Vec<HostRule>,
-    /// Test-only: permits http and loopback addresses, nothing else.
-    allow_loopback_http: bool,
+    /// Dev-profile receivers: for these host names (still subject to the
+    /// allowlist) http and private, loopback and link-local addresses pass.
+    dev_receiver_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,17 +50,30 @@ impl GuardConfig {
             .collect();
         Self {
             allowlist,
-            allow_loopback_http: false,
+            dev_receiver_hosts: Vec::new(),
         }
+    }
+
+    /// Name dev receiver hosts from a comma-separated list. Callers must only
+    /// pass a non-empty list in the dev profile.
+    #[must_use]
+    pub fn with_dev_receiver_hosts(mut self, hosts: &str) -> Self {
+        self.dev_receiver_hosts = hosts
+            .split(',')
+            .map(normalize)
+            .filter(|h| !h.is_empty())
+            .collect();
+        self
     }
 
     /// Test-only constructor; never reachable from env or config.
     #[doc(hidden)]
     pub fn for_tests_allow_loopback(allowlist: &str) -> Self {
-        Self {
-            allow_loopback_http: true,
-            ..Self::from_allowlist(allowlist)
-        }
+        Self::from_allowlist(allowlist).with_dev_receiver_hosts("127.0.0.1")
+    }
+
+    fn is_dev_receiver(&self, host: &str) -> bool {
+        self.dev_receiver_hosts.iter().any(|h| h == host)
     }
 
     fn host_allowed(&self, host: &str, is_ip: bool) -> bool {
@@ -74,20 +88,23 @@ impl GuardConfig {
 /// Validate scheme, userinfo and allowlist. Returns the normalised host and
 /// port. Callers must connect using this host, not the raw URL host.
 pub fn check_url(cfg: &GuardConfig, url: &Url) -> Result<(String, u16), Refusal> {
-    match url.scheme() {
-        "https" => {}
-        "http" if cfg.allow_loopback_http => {}
-        _ => return Err(Refusal::Scheme),
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(Refusal::BadUrl);
-    }
-    let raw = url.host_str().ok_or(Refusal::BadUrl)?;
+    let raw = url.host_str().unwrap_or("");
     let raw = raw.trim_start_matches('[').trim_end_matches(']');
     let (host, is_ip) = match raw.parse::<IpAddr>() {
         Ok(ip) => (ip.to_string(), true),
         Err(_) => (normalize(raw), false),
     };
+    match url.scheme() {
+        "https" => {}
+        "http" if cfg.is_dev_receiver(&host) => {}
+        _ => return Err(Refusal::Scheme),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(Refusal::BadUrl);
+    }
+    if url.host_str().is_none() {
+        return Err(Refusal::BadUrl);
+    }
     let port = url.port_or_known_default().ok_or(Refusal::BadUrl)?;
     if host.is_empty() || !cfg.host_allowed(&host, is_ip) {
         return Err(Refusal::HostNotAllowed);
@@ -127,7 +144,8 @@ fn forbidden_v6(ip: Ipv6Addr) -> bool {
     }
     if s[..6] == [0, 0, 0, 0, 0, 0xffff] // IPv4-mapped
         || s[..6] == [0, 0, 0, 0, 0, 0] // IPv4-compatible
-        || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] // NAT64 well-known prefix
+        || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0]
+    // NAT64 well-known prefix
     {
         return embedded(s[6], s[7]);
     }
@@ -153,7 +171,7 @@ pub async fn resolve_checked(
         .collect();
     for a in &addrs {
         let ip = a.ip();
-        if is_forbidden(ip) && !(cfg.allow_loopback_http && ip.is_loopback()) {
+        if is_forbidden(ip) && !cfg.is_dev_receiver(&normalize(host)) {
             return Err(Refusal::ForbiddenAddress(ip));
         }
     }
@@ -191,22 +209,63 @@ mod tests {
     #[test]
     fn forbidden_table() {
         let refused = [
-            "0.0.0.0", "0.1.2.3", "10.0.0.1", "10.255.255.255", "127.0.0.1", "127.255.255.254",
-            "100.64.0.0", "100.127.255.255", "169.254.0.1", "169.254.169.254", "172.16.0.0",
-            "172.31.255.255", "192.168.0.1", "192.168.255.255", "224.0.0.1", "239.255.255.255",
-            "240.0.0.1", "255.255.255.255", "::", "::1", "fc00::1", "fd12:3456::1", "fe80::1",
-            "febf::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:10.1.2.3", "::ffff:169.254.169.254",
-            "::127.0.0.1", "::10.0.0.1", "64:ff9b::a00:1", "64:ff9b::7f00:1", "2002:a00:1::1",
+            "0.0.0.0",
+            "0.1.2.3",
+            "10.0.0.1",
+            "10.255.255.255",
+            "127.0.0.1",
+            "127.255.255.254",
+            "100.64.0.0",
+            "100.127.255.255",
+            "169.254.0.1",
+            "169.254.169.254",
+            "172.16.0.0",
+            "172.31.255.255",
+            "192.168.0.1",
+            "192.168.255.255",
+            "224.0.0.1",
+            "239.255.255.255",
+            "240.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "febf::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.1.2.3",
+            "::ffff:169.254.169.254",
+            "::127.0.0.1",
+            "::10.0.0.1",
+            "64:ff9b::a00:1",
+            "64:ff9b::7f00:1",
+            "2002:a00:1::1",
             "fec0::1",
         ];
         for s in refused {
             assert!(is_forbidden(ip(s)), "{s} should be refused");
         }
         let allowed = [
-            "8.8.8.8", "1.1.1.1", "172.15.255.255", "172.32.0.0", "100.63.255.255", "100.128.0.0",
-            "169.253.255.255", "169.255.0.0", "192.167.255.255", "192.169.0.0", "223.255.255.255",
-            "9.255.255.255", "11.0.0.0", "::ffff:8.8.8.8", "64:ff9b::808:808",
-            "2606:4700:4700::1111", "2001:4860:4860::8888", "2002:808:808::1",
+            "8.8.8.8",
+            "1.1.1.1",
+            "172.15.255.255",
+            "172.32.0.0",
+            "100.63.255.255",
+            "100.128.0.0",
+            "169.253.255.255",
+            "169.255.0.0",
+            "192.167.255.255",
+            "192.169.0.0",
+            "223.255.255.255",
+            "9.255.255.255",
+            "11.0.0.0",
+            "::ffff:8.8.8.8",
+            "64:ff9b::808:808",
+            "2606:4700:4700::1111",
+            "2001:4860:4860::8888",
+            "2002:808:808::1",
         ];
         for s in allowed {
             assert!(!is_forbidden(ip(s)), "{s} should be allowed");
@@ -218,8 +277,14 @@ mod tests {
         let cfg = GuardConfig::from_allowlist(" Example.com. , *.Hooks.Example.org,, *. ,*");
         let ok = |u: &str| check_url(&cfg, &url(u));
         assert_eq!(ok("https://example.com/x"), Ok(("example.com".into(), 443)));
-        assert_eq!(ok("https://EXAMPLE.COM./x"), Ok(("example.com".into(), 443)));
-        assert_eq!(ok("https://a.hooks.example.org:8443/"), Ok(("a.hooks.example.org".into(), 8443)));
+        assert_eq!(
+            ok("https://EXAMPLE.COM./x"),
+            Ok(("example.com".into(), 443))
+        );
+        assert_eq!(
+            ok("https://a.hooks.example.org:8443/"),
+            Ok(("a.hooks.example.org".into(), 8443))
+        );
         assert_eq!(ok("https://x.y.hooks.example.org/").map(|r| r.1), Ok(443));
         for bad in [
             "https://hooks.example.org/",
@@ -244,17 +309,35 @@ mod tests {
     #[test]
     fn empty_allowlist_allows_nothing() {
         let cfg = GuardConfig::from_allowlist("");
-        assert_eq!(check_url(&cfg, &url("https://example.com/")), Err(Refusal::HostNotAllowed));
+        assert_eq!(
+            check_url(&cfg, &url("https://example.com/")),
+            Err(Refusal::HostNotAllowed)
+        );
     }
 
     #[test]
     fn scheme_and_userinfo_refused() {
         let cfg = GuardConfig::from_allowlist("example.com");
-        assert_eq!(check_url(&cfg, &url("http://example.com/")), Err(Refusal::Scheme));
-        assert_eq!(check_url(&cfg, &url("ftp://example.com/")), Err(Refusal::Scheme));
-        assert_eq!(check_url(&cfg, &url("https://u@example.com/")), Err(Refusal::BadUrl));
-        assert_eq!(check_url(&cfg, &url("https://u:p@example.com/")), Err(Refusal::BadUrl));
-        assert_eq!(check_url(&cfg, &url("https://:p@example.com/")), Err(Refusal::BadUrl));
+        assert_eq!(
+            check_url(&cfg, &url("http://example.com/")),
+            Err(Refusal::Scheme)
+        );
+        assert_eq!(
+            check_url(&cfg, &url("ftp://example.com/")),
+            Err(Refusal::Scheme)
+        );
+        assert_eq!(
+            check_url(&cfg, &url("https://u@example.com/")),
+            Err(Refusal::BadUrl)
+        );
+        assert_eq!(
+            check_url(&cfg, &url("https://u:p@example.com/")),
+            Err(Refusal::BadUrl)
+        );
+        assert_eq!(
+            check_url(&cfg, &url("https://:p@example.com/")),
+            Err(Refusal::BadUrl)
+        );
     }
 
     #[test]
@@ -262,16 +345,28 @@ mod tests {
         let cfg = GuardConfig::from_allowlist("*.0.0.1,8.8.8.8,[::1]");
         assert!(check_url(&cfg, &url("https://127.0.0.1/")).is_err());
         assert!(check_url(&cfg, &url("https://8.8.4.4/")).is_err());
-        assert_eq!(check_url(&cfg, &url("https://8.8.8.8/")), Ok(("8.8.8.8".into(), 443)));
+        assert_eq!(
+            check_url(&cfg, &url("https://8.8.8.8/")),
+            Ok(("8.8.8.8".into(), 443))
+        );
     }
 
     #[test]
     fn loopback_http_only_with_test_flag() {
         let prod = GuardConfig::from_allowlist("127.0.0.1");
-        assert_eq!(check_url(&prod, &url("http://127.0.0.1:9/")), Err(Refusal::Scheme));
+        assert_eq!(
+            check_url(&prod, &url("http://127.0.0.1:9/")),
+            Err(Refusal::Scheme)
+        );
         let t = GuardConfig::for_tests_allow_loopback("127.0.0.1");
-        assert_eq!(check_url(&t, &url("http://127.0.0.1:9/")), Ok(("127.0.0.1".into(), 9)));
-        assert_eq!(check_url(&t, &url("ftp://127.0.0.1/")), Err(Refusal::Scheme));
+        assert_eq!(
+            check_url(&t, &url("http://127.0.0.1:9/")),
+            Ok(("127.0.0.1".into(), 9))
+        );
+        assert_eq!(
+            check_url(&t, &url("ftp://127.0.0.1/")),
+            Err(Refusal::Scheme)
+        );
     }
 
     #[tokio::test]
@@ -290,8 +385,37 @@ mod tests {
             resolve_checked(&t, "127.0.0.1", 80).await,
             Ok("127.0.0.1:80".parse().expect("addr"))
         );
-        // Even in test mode, non-loopback forbidden ranges stay refused.
+        // Hosts not named as dev receivers stay refused.
         assert!(resolve_checked(&t, "10.0.0.1", 80).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn named_dev_host_gets_http_and_private_ip_others_do_not() {
+        let cfg = GuardConfig::from_allowlist("10.0.0.5,192.168.1.9")
+            .with_dev_receiver_hosts(" 10.0.0.5 ,");
+        assert_eq!(
+            check_url(&cfg, &url("http://10.0.0.5:9/")),
+            Ok(("10.0.0.5".into(), 9))
+        );
+        assert_eq!(
+            resolve_checked(&cfg, "10.0.0.5", 9).await,
+            Ok("10.0.0.5:9".parse().expect("addr"))
+        );
+        // Allowlisted but not named: http and the private address stay refused.
+        assert_eq!(
+            check_url(&cfg, &url("http://192.168.1.9/")),
+            Err(Refusal::Scheme)
+        );
+        assert_eq!(
+            resolve_checked(&cfg, "192.168.1.9", 443).await,
+            Err(Refusal::ForbiddenAddress(ip("192.168.1.9")))
+        );
+        // Named but not allowlisted: still refused.
+        let cfg = GuardConfig::from_allowlist("example.com").with_dev_receiver_hosts("10.0.0.5");
+        assert_eq!(
+            check_url(&cfg, &url("http://10.0.0.5/")),
+            Err(Refusal::HostNotAllowed)
+        );
     }
 
     #[tokio::test]

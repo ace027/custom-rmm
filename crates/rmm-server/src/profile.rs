@@ -149,6 +149,12 @@ fn check_serving(role: Role, vars: &BTreeMap<String, String>, out: &mut Vec<Viol
         ));
     }
     if role == Role::Notify {
+        if !get("RMM_NOTIFY_DEV_RECEIVER_HOSTS").is_empty() {
+            out.push(unsafe_setting(
+                "RMM_NOTIFY_DEV_RECEIVER_HOSTS",
+                "dev receiver hosts must not be set (dev profile only)",
+            ));
+        }
         for var in ["RMM_WEBHOOK_KEY_FILE", "RMM_WEBHOOK_HOST_ALLOWLIST"] {
             if get(var).is_empty() {
                 out.push(unsafe_setting(var, "must be set"));
@@ -203,5 +209,37 @@ pub fn require_dev(command: &str) -> anyhow::Result<()> {
             anyhow::bail!("{command} is disabled in the production profile (set RMM_PROFILE=dev)")
         }
         Err(e) => anyhow::bail!("{e}"),
+    }
+}
+
+#[cfg(test)]
+mod dev_receiver_tests {
+    use super::*;
+
+    fn notify_vars(profile: Option<&str>) -> BTreeMap<String, String> {
+        let mut v: BTreeMap<String, String> = [
+            ("RMM_WEBHOOK_KEY_FILE", "/k"),
+            ("RMM_WEBHOOK_HOST_ALLOWLIST", "example.com"),
+            ("RMM_NOTIFY_DEV_RECEIVER_HOSTS", "host.docker.internal"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        if let Some(p) = profile {
+            v.insert("RMM_PROFILE".into(), p.into());
+        }
+        v
+    }
+
+    #[test]
+    fn dev_receiver_hosts_flagged_outside_dev_only() {
+        for p in [None, Some("production")] {
+            let got: Vec<_> = check(Role::Notify, &notify_vars(p))
+                .iter()
+                .map(|v| v.var)
+                .collect();
+            assert_eq!(got, ["RMM_NOTIFY_DEV_RECEIVER_HOSTS"]);
+        }
+        assert!(check(Role::Notify, &notify_vars(Some("dev"))).is_empty());
     }
 }
