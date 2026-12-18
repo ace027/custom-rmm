@@ -2,12 +2,12 @@
 
 ## Current Position
 - **Phase**: 13 of 14 (executing)
-- **Status**: Phase 13 executing — Plan 13-01 complete
-- **Last Activity**: Plan 13-01 execution (2026-12-18)
+- **Status**: Phase 13 executing — Plan 13-02 complete
+- **Last Activity**: Plan 13-02 execution (2026-12-18)
 
 ## Progress
 ```
-[##################..] 90% — 28/31 plans complete
+[##################..] 93% — 29/31 plans complete
 ```
 
 ## Recent Decisions
@@ -98,3 +98,4 @@ Run `/triad:build` to execute Phase 13: Agent resource-budget check in CI
 ## Phase 13 Results
 (build started 2026-12-18)
 - Plan 13-01 (Wave 1): Agent budget measurement script and baseline — Complete
+- Plan 13-02 (Wave 2): CI job and budget runbook — Complete
