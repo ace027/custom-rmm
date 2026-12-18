@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 15 of 15 (not started)
-- **Status**: Phase 15 (PSA integration prerequisites) added 2026-12-18
-- **Last Activity**: Phase 15 added for the PSA RMM tab integration (2026-12-18)
+- **Phase**: 15 of 15 (planned)
+- **Status**: Phase 15 planned -- 2 plans across 2 waves
+- **Last Activity**: Phase 15 planning (2026-12-18)
 
 ## Progress
 ```
@@ -22,7 +22,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-`/triad:plan 15 --repo rmm`
+Run `/triad:build` to execute Phase 15: PSA integration prerequisites
 
 ## Phase 1 Results
 (build started 2026-12-17)
@@ -106,3 +106,6 @@
 - Plan 14-01 (Wave 1): OpenAPI additive-only contract check — Complete
 - Plan 14-02 (Wave 1): Dev tokens for PSA callers and a dev-only webhook receiver path — Complete
 - Plan 14-03 (Wave 2): End-to-end PSA simulator — Complete
+
+## GitHub
+- Phase 15 issue: #8

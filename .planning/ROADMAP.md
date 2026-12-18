@@ -166,8 +166,8 @@
 **Success Criteria**:
 - [ ] `GET /api/v1/action-runs/{id}` accepts an app token with RMM.Integration for runs on linked, active clients (matching `list_action_runs`), and still refuses runs on other clients
 - [ ] A new Integration-only endpoint sets a technician's client list (replace semantics, add and remove) using `msp.technician_client`; it is audited, scoped to linked clients, and rejects unknown clients
-- [ ] Tests prove the token shapes the PSA will send are accepted: app-only (RMM.Integration, allowlisted azp) and on-behalf-of user tokens (Technician/Admin, `scp`, `idtyp`, v2) issued to the PSA app; wrong azp, tenant or version are refused
-- [ ] `docs/openapi.json` regenerated (additive only), `.sqlx/` prepared, and the PSA simulator covers the new endpoint
+- [ ] Tests prove the token shapes the PSA will send are accepted: app-only (RMM.Integration, allowlisted azp) and on-behalf-of user tokens (Technician/Admin, `scp`, `idtyp`, v2) issued to the PSA app; app tokens with a wrong azp, tenant or version are refused (user tokens are not azp-allowlisted: owner decision)
+- [ ] `docs/openapi.json` regenerated (additive only) and the PSA simulator covers the new endpoint
 **Plans**: 2
 
 ## Progress
@@ -188,4 +188,4 @@
 | 12 | 2 | 2 | Complete |
 | 13 | 2 | 2 | Complete |
 | 14 | 3 | 3 | Shipped |
-| 15 | 2 | 0 | Not started |
+| 15 | 2 | 0 | Planned |
