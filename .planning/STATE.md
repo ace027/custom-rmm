@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 15 of 15 (executed, pending review)
-- **Status**: Phase 15 complete — all plans executed successfully
-- **Last Activity**: Plan 15-02 execution (2026-12-18)
+- **Phase**: 15 of 15 (complete)
+- **Status**: Phase 15 complete — review passed (1 cycle(s))
+- **Last Activity**: Phase 15 review (2026-12-18)
 
 ## Progress
 ```
@@ -22,7 +22,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:review` to verify Phase 15: PSA integration prerequisites
+All phases complete — project review finished!
 
 ## Phase 1 Results
 (build started 2026-12-17)

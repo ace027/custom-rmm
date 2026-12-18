@@ -16,7 +16,7 @@
 - [x] Phase 12: Bulk actions with dry run and confirmation (2 plans)
 - [x] Phase 13: Agent resource-budget check in CI (2 plans)
 - [x] Phase 14: API contract check and end-to-end PSA simulator (2 plans)
-- [ ] Phase 15: PSA integration prerequisites (2 plans)
+- [x] Phase 15: PSA integration prerequisites (2 plans)
 
 ## Phase Details
 
@@ -188,4 +188,4 @@
 | 12 | 2 | 2 | Complete |
 | 13 | 2 | 2 | Complete |
 | 14 | 3 | 3 | Shipped |
-| 15 | 2 | 2 | Executed |
+| 15 | 2 | 2 | Complete |
