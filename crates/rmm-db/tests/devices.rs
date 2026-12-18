@@ -320,7 +320,11 @@ async fn late_commit_never_lands_behind_the_cursor(pool: PgPool) {
     // Plain listing has no horizon: Y's committed change is visible at once.
     let plain = devices::list_devices(&mut tx, &filter()).await.unwrap();
     assert_eq!(plain.len(), 5);
-    assert!(plain.iter().any(|d| d.id == uid(0x105) && d.hostname == "renamed"));
+    assert!(
+        plain
+            .iter()
+            .any(|d| d.id == uid(0x105) && d.hostname == "renamed")
+    );
     drop(tx);
 
     t1.commit().await.unwrap();

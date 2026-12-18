@@ -231,7 +231,12 @@ async fn main() -> Result<()> {
         } => {
             profile::require_dev("dev-token")?;
             let role = role.unwrap_or_else(|| {
-                if app.is_some() { "RMM.Integration" } else { "RMM.Admin" }.to_string()
+                if app.is_some() {
+                    "RMM.Integration"
+                } else {
+                    "RMM.Admin"
+                }
+                .to_string()
             });
             let shape = dev_token::Shape { app, azp, scp };
             println!("{}", dev_token::run(&role, &sub, ttl, &shape)?);

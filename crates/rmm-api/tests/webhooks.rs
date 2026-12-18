@@ -298,7 +298,10 @@ async fn dead_letters_list_and_replay(pool: PgPool) {
     let (st, page) = send(&app, "GET", &list, admin(), Value::Null).await;
     assert_eq!(st, StatusCode::OK);
     let items = page["items"].as_array().unwrap();
-    let got: Vec<i64> = items.iter().map(|i| i["delivery_id"].as_i64().unwrap()).collect();
+    let got: Vec<i64> = items
+        .iter()
+        .map(|i| i["delivery_id"].as_i64().unwrap())
+        .collect();
     assert_eq!(got, [ids[2], ids[1], ids[0]]);
     assert_eq!(items[0]["attempts"], 12);
     assert_eq!(items[0]["last_status"], 500);
@@ -307,11 +310,25 @@ async fn dead_letters_list_and_replay(pool: PgPool) {
     assert!(page["next_before"].is_null());
 
     // Cursor paging.
-    let (_, p1) = send(&app, "GET", &format!("{list}?limit=2"), admin(), Value::Null).await;
+    let (_, p1) = send(
+        &app,
+        "GET",
+        &format!("{list}?limit=2"),
+        admin(),
+        Value::Null,
+    )
+    .await;
     assert_eq!(p1["items"].as_array().unwrap().len(), 2);
     let before = p1["next_before"].as_i64().unwrap();
     assert_eq!(before, ids[1]);
-    let (_, p2) = send(&app, "GET", &format!("{list}?limit=2&before={before}"), admin(), Value::Null).await;
+    let (_, p2) = send(
+        &app,
+        "GET",
+        &format!("{list}?limit=2&before={before}"),
+        admin(),
+        Value::Null,
+    )
+    .await;
     assert_eq!(p2["items"][0]["delivery_id"], ids[0]);
     for bad in ["limit=0", "limit=201"] {
         let (st, _) = send(&app, "GET", &format!("{list}?{bad}"), admin(), Value::Null).await;
@@ -321,9 +338,20 @@ async fn dead_letters_list_and_replay(pool: PgPool) {
     // Replay.
     let replay = format!("/api/v1/webhooks/deliveries/{}/replay", ids[2]);
     let tech = bearer(json!({"name": "T", "roles": ["RMM.Technician"]}));
-    assert_eq!(send(&app, "POST", &replay, tech.clone(), Value::Null).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(send(&app, "GET", &list, tech, Value::Null).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(send(&app, "POST", &replay, admin(), Value::Null).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&app, "POST", &replay, tech.clone(), Value::Null)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&app, "GET", &list, tech, Value::Null).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&app, "POST", &replay, admin(), Value::Null).await.0,
+        StatusCode::NO_CONTENT
+    );
     let (status, attempts): (String, i32) =
         sqlx::query_as("select status, attempts from msp.webhook_delivery where id = $1")
             .bind(ids[2])
@@ -331,9 +359,15 @@ async fn dead_letters_list_and_replay(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!((status.as_str(), attempts), ("pending", 0));
-    assert_eq!(send(&app, "POST", &replay, admin(), Value::Null).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        send(&app, "POST", &replay, admin(), Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
     let unknown = "/api/v1/webhooks/deliveries/999999999/replay";
-    assert_eq!(send(&app, "POST", unknown, admin(), Value::Null).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        send(&app, "POST", unknown, admin(), Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
     assert_eq!(audits(&pool, "webhook.replay").await.len(), 1);
     let (_, after) = send(&app, "GET", &list, admin(), Value::Null).await;
     assert_eq!(after["items"].as_array().unwrap().len(), 2);

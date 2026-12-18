@@ -19,12 +19,12 @@ use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use axum::Router;
 use rmm_api::recording_crypto::Key;
 use rmm_api::webhooks::seal_secret;
 use rmm_db::delivery::{self, DeadLetterRow};
@@ -175,7 +175,13 @@ fn key() -> Key {
     Key::new(KEY)
 }
 
-fn subscription(id: Uuid, client: Uuid, url: &str, key: &Key, secret: &[u8; 32]) -> NewSubscription {
+fn subscription(
+    id: Uuid,
+    client: Uuid,
+    url: &str,
+    key: &Key,
+    secret: &[u8; 32],
+) -> NewSubscription {
     let (secret_ct, secret_nonce) = seal_secret(key, id, secret).unwrap();
     NewSubscription {
         id,
@@ -200,11 +206,16 @@ async fn seed(db_url: &str, endpoint: &str, sealing_key: &Key, secret: &[u8; 32]
     let client = repo::create_client(&mut tx, &format!("notify-{}", Uuid::new_v4()))
         .await
         .unwrap();
-    let site = repo::create_site(&mut tx, client, "main", "UTC").await.unwrap();
-    let sub = Uuid::new_v4();
-    webhooks::insert_subscription(&mut tx, subscription(sub, client, endpoint, sealing_key, secret))
+    let site = repo::create_site(&mut tx, client, "main", "UTC")
         .await
         .unwrap();
+    let sub = Uuid::new_v4();
+    webhooks::insert_subscription(
+        &mut tx,
+        subscription(sub, client, endpoint, sealing_key, secret),
+    )
+    .await
+    .unwrap();
     let device = repo::insert_device(
         &mut tx,
         NewDevice {
@@ -230,7 +241,10 @@ async fn seed(db_url: &str, endpoint: &str, sealing_key: &Key, secret: &[u8; 32]
 /// A second event (`device.updated`) for the seeded device.
 async fn approve(db_url: &str, device: Uuid) {
     let mut tx = admin_tx(db_url).await;
-    repo::approve_device(&mut tx, device).await.unwrap().unwrap();
+    repo::approve_device(&mut tx, device)
+        .await
+        .unwrap()
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -242,7 +256,9 @@ async fn finish(db_url: &str, sub: Uuid) {
 
 async fn dead(db_url: &str, sub: Uuid) -> Vec<DeadLetterRow> {
     let mut tx = admin_tx(db_url).await;
-    delivery::dead_letters(&mut tx, sub, None, 50).await.unwrap()
+    delivery::dead_letters(&mut tx, sub, None, 50)
+        .await
+        .unwrap()
 }
 
 // --- worker driving ---------------------------------------------------------
@@ -302,7 +318,9 @@ fn header(h: &HeaderMap, name: &str) -> String {
 
 #[tokio::test]
 async fn delivers_thin_signed_payload() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     let secret = [3u8; 32];
@@ -312,11 +330,21 @@ async fn delivers_thin_signed_payload() {
 
     let hit = recv.first();
     let body = payload(&hit.body);
-    let mut top: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
+    let mut top: Vec<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     top.sort_unstable();
     assert_eq!(top, ["data", "id", "type"]);
     assert_eq!(body["type"], "device.created");
-    let mut data: Vec<&str> = body["data"].as_object().unwrap().keys().map(String::as_str).collect();
+    let mut data: Vec<&str> = body["data"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
     data.sort_unstable();
     assert_eq!(data, ["id", "url"]);
     assert_eq!(body["data"]["id"], s.device.to_string());
@@ -335,14 +363,20 @@ async fn delivers_thin_signed_payload() {
 
 #[tokio::test]
 async fn rotation_signs_with_both_secrets() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     let (old, new) = ([3u8; 32], [4u8; 32]);
     let s = seed(&db, &url, &key(), &old).await;
     let (ct, nonce) = seal_secret(&key(), s.sub, &new).unwrap();
     let mut tx = admin_tx(&db).await;
-    assert!(webhooks::rotate_secret(&mut tx, s.sub, ct, nonce, 3600).await.unwrap());
+    assert!(
+        webhooks::rotate_secret(&mut tx, s.sub, ct, nonce, 3600)
+            .await
+            .unwrap()
+    );
     tx.commit().await.unwrap();
 
     let w = worker(&db, loopback()).await;
@@ -360,7 +394,9 @@ async fn rotation_signs_with_both_secrets() {
 
 #[tokio::test]
 async fn failure_is_retried_later_not_at_once() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(500).await;
     let s = seed(&db, &url, &key(), &[3; 32]).await;
@@ -375,7 +411,9 @@ async fn failure_is_retried_later_not_at_once() {
 
 #[tokio::test]
 async fn old_delivery_dies_on_failure() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(500).await;
     let s = seed(&db, &url, &key(), &[3; 32]).await;
@@ -391,7 +429,9 @@ async fn old_delivery_dies_on_failure() {
 
 #[tokio::test]
 async fn same_resource_events_are_ordered() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(500).await;
     let s = seed(&db, &url, &key(), &[3; 32]).await;
@@ -413,7 +453,9 @@ async fn same_resource_events_are_ordered() {
 
 #[tokio::test]
 async fn production_guard_refuses_loopback_http() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     let s = seed(&db, &url, &key(), &[3; 32]).await;
@@ -422,14 +464,22 @@ async fn production_guard_refuses_loopback_http() {
         .with_clock(in_25h);
     let letters = drive_dead(&w, &db, s.sub).await;
     assert_eq!(letters[0].last_status, None);
-    assert!(letters[0].last_error.as_deref().unwrap().starts_with("refused"));
+    assert!(
+        letters[0]
+            .last_error
+            .as_deref()
+            .unwrap()
+            .starts_with("refused")
+    );
     assert_eq!(recv.count(), 0);
     finish(&db, s.sub).await;
 }
 
 #[tokio::test]
 async fn redirects_are_not_followed() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     recv.redirect.store(true, Ordering::Relaxed);
@@ -444,21 +494,28 @@ async fn redirects_are_not_followed() {
 
 #[tokio::test]
 async fn undecryptable_secret_fails_generically() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     // Sealed under another key than the worker's.
     let s = seed(&db, &url, &Key::new([1; 32]), &[3; 32]).await;
     let w = worker(&db, loopback()).await.with_clock(in_25h);
     let letters = drive_dead(&w, &db, s.sub).await;
-    assert_eq!(letters[0].last_error.as_deref(), Some("signing secret unavailable"));
+    assert_eq!(
+        letters[0].last_error.as_deref(),
+        Some("signing secret unavailable")
+    );
     assert_eq!(recv.count(), 0);
     finish(&db, s.sub).await;
 }
 
 #[tokio::test]
 async fn slow_receiver_times_out_after_five_seconds() {
-    let Some(db) = database_url().await else { return };
+    let Some(db) = database_url().await else {
+        return;
+    };
     let _g = LOCK.lock().await;
     let (recv, url) = receiver(200).await;
     recv.delay_ms.store(8000, Ordering::Relaxed);

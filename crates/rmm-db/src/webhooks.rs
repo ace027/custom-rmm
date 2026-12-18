@@ -1,8 +1,8 @@
 //! Webhook subscriptions and the read side of the transactional outbox.
 
 use sqlx::postgres::PgRow;
-use sqlx::types::{JsonValue, Uuid};
 use sqlx::types::chrono::{DateTime, Utc};
+use sqlx::types::{JsonValue, Uuid};
 use sqlx::{Row, query};
 
 use crate::repo::{Result, Tx};
@@ -208,7 +208,11 @@ pub fn event_payload(row: &OutboxRow) -> JsonValue {
     let mut data = Default::default();
     let mut top = Default::default();
     insert(&mut data, "id", text(row.resource_id.clone()));
-    insert(&mut data, "url", text(resource_url(&row.resource_type, &row.resource_id)));
+    insert(
+        &mut data,
+        "url",
+        text(resource_url(&row.resource_type, &row.resource_id)),
+    );
     insert(&mut top, "id", text(row.event_id.to_string()));
     insert(&mut top, "type", text(row.event_type.clone()));
     insert(&mut top, "data", JsonValue::Object(data));
@@ -239,14 +243,23 @@ mod tests {
     fn urls() {
         assert_eq!(resource_url("device", "d"), "/api/v1/devices/d");
         assert_eq!(resource_url("action_run", "a"), "/api/v1/action-runs/a");
-        assert_eq!(resource_url("enrollment_token", "t"), "/api/v1/enrollment-tokens/t");
-        assert_eq!(resource_url("client", "C1"), "/api/v1/integration/clients/C1");
+        assert_eq!(
+            resource_url("enrollment_token", "t"),
+            "/api/v1/enrollment-tokens/t"
+        );
+        assert_eq!(
+            resource_url("client", "C1"),
+            "/api/v1/integration/clients/C1"
+        );
     }
 
     #[test]
     fn payload_has_only_thin_keys() {
         let p = event_payload(&row());
-        let mut keys: Vec<_> = p.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+        let mut keys: Vec<_> = p
+            .as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default();
         keys.sort();
         assert_eq!(keys, ["data", "id", "type"]);
         assert_eq!(p["data"]["url"], "/api/v1/integration/clients/C1");

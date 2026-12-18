@@ -154,7 +154,11 @@ pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<Devic
             "d.change_xid, d.id",
         )
     } else {
-        ("($7::uuid is null or d.id > $7::uuid or $6::bigint is null)", "", "d.id")
+        (
+            "($7::uuid is null or d.id > $7::uuid or $6::bigint is null)",
+            "",
+            "d.id",
+        )
     };
     let sql = format!(
         "{SELECT}

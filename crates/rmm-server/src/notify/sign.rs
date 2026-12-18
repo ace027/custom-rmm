@@ -14,7 +14,10 @@ pub fn signature_header(msg_id: &str, ts: i64, body: &[u8], secrets: &[&[u8]]) -
             let mut mac = Hmac::<Sha256>::new_from_slice(secret).ok()?;
             mac.update(format!("{msg_id}.{ts}.").as_bytes());
             mac.update(body);
-            Some(format!("v1,{}", BASE64.encode(&mac.finalize().into_bytes())))
+            Some(format!(
+                "v1,{}",
+                BASE64.encode(&mac.finalize().into_bytes())
+            ))
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -49,7 +52,10 @@ mod tests {
         let parts: Vec<&str> = both.split(' ').collect();
         assert_eq!(parts.len(), 2);
         assert_eq!(parts[0], signature_header(ID, 1_614_265_330, BODY, &[&cur]));
-        assert_eq!(parts[1], signature_header(ID, 1_614_265_330, BODY, &[&prev]));
+        assert_eq!(
+            parts[1],
+            signature_header(ID, 1_614_265_330, BODY, &[&prev])
+        );
     }
 
     #[test]

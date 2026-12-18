@@ -278,7 +278,9 @@ pub async fn replay(tx: &mut Tx<'_>, delivery_id: i64) -> Result<Option<Uuid>> {
     .bind(delivery_id)
     .fetch_optional(&mut **tx)
     .await?;
-    row.map(|r| r.try_get("subscription_id")).transpose().map_err(Into::into)
+    row.map(|r| r.try_get("subscription_id"))
+        .transpose()
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

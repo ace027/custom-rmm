@@ -938,7 +938,7 @@
             }
           },
           "409": {
-            "description": "Client disabled, or request or device set changed since the dry run",
+            "description": "Client disabled, token already used, or request or device set changed since the dry run",
             "content": {
               "application/json": {
                 "schema": {

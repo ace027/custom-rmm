@@ -50,7 +50,11 @@ pub struct AuditRow {
 }
 
 /// Audit rows newest first (`id DESC`) within `scope` and matching `f`.
-pub async fn list_audit(tx: &mut Tx<'_>, scope: &AuditScope, f: &AuditFilter) -> Result<Vec<AuditRow>> {
+pub async fn list_audit(
+    tx: &mut Tx<'_>,
+    scope: &AuditScope,
+    f: &AuditFilter,
+) -> Result<Vec<AuditRow>> {
     let clients: Option<&[Uuid]> = match scope {
         AuditScope::All => None,
         AuditScope::Clients(c) => Some(c),

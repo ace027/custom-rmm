@@ -12,7 +12,9 @@ use sqlx::types::{JsonValue, Uuid};
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 async fn tx_as(pool: &PgPool, role: &str) -> Tx {
-    let mut tx = begin_scoped(pool, &Scope::Service("test"), "test").await.unwrap();
+    let mut tx = begin_scoped(pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
     sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE {role}"))) // test-only: fixed role names
         .execute(&mut *tx)
         .await
@@ -29,7 +31,9 @@ struct Seed {
 async fn seed(pool: &PgPool) -> Seed {
     let mut tx = tx_as(pool, "rmm_api").await;
     let client = repo::create_client(&mut tx, "A").await.unwrap();
-    let site = repo::create_site(&mut tx, client, "main", "UTC").await.unwrap();
+    let site = repo::create_site(&mut tx, client, "main", "UTC")
+        .await
+        .unwrap();
     let device = repo::insert_device(
         &mut tx,
         NewDevice {
@@ -61,7 +65,11 @@ async fn seed(pool: &PgPool) -> Seed {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    Seed { client, device, agent }
+    Seed {
+        client,
+        device,
+        agent,
+    }
 }
 
 async fn events(pool: &PgPool) -> Vec<(String, String, String)> {
@@ -76,12 +84,14 @@ async fn events(pool: &PgPool) -> Vec<(String, String, String)> {
 
 async fn set_last_seen(pool: &PgPool, agent: Uuid, secs_ago: i32) {
     let mut tx = tx_as(pool, "rmm_ingest").await;
-    sqlx::query("update tenant.agent set last_seen = now() - make_interval(secs => $2) where id = $1")
-        .bind(agent)
-        .bind(f64::from(secs_ago))
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "update tenant.agent set last_seen = now() - make_interval(secs => $2) where id = $1",
+    )
+    .bind(agent)
+    .bind(f64::from(secs_ago))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -110,11 +120,13 @@ async fn offline_sweep_hysteresis(pool: PgPool) {
     assert_eq!(sweep(&pool).await, (0, 1));
     assert_eq!(events(&pool).await.len(), 3);
     let mut tx = tx_as(&pool, "rmm_api").await;
-    let n: i64 = sqlx::query_scalar("select count(*) from tenant.device where id = $1 and offline_since is null")
-        .bind(s.device)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let n: i64 = sqlx::query_scalar(
+        "select count(*) from tenant.device where id = $1 and offline_since is null",
+    )
+    .bind(s.device)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     assert_eq!(n, 1);
 }
 
@@ -176,9 +188,17 @@ async fn action_run_ticket_events(pool: PgPool) {
     let mut tx = tx_as(&pool, "rmm_ingest").await;
     let stages = JsonValue::Array(vec![]);
     for (n, status) in [(500u128, "failed"), (501, "succeeded")] {
-        actions::finish_action_run(&mut tx, Uuid::from_u128(n), status, None, &stages, b"r", Utc::now())
-            .await
-            .unwrap();
+        actions::finish_action_run(
+            &mut tx,
+            Uuid::from_u128(n),
+            status,
+            None,
+            &stages,
+            b"r",
+            Utc::now(),
+        )
+        .await
+        .unwrap();
     }
     tx.commit().await.unwrap();
     let got: Vec<_> = events(&pool).await.into_iter().skip(3).collect();

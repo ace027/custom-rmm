@@ -132,7 +132,11 @@ async fn device_events(pool: PgPool) {
     tx.commit().await.unwrap();
     let got = events(&pool).await;
     assert_eq!(got.len(), 4);
-    assert!(got[1..].iter().all(|e| *e == ev("device.updated", s.device)));
+    assert!(
+        got[1..]
+            .iter()
+            .all(|e| *e == ev("device.updated", s.device))
+    );
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -208,10 +212,18 @@ async fn token_and_offboard_events(pool: PgPool) {
         .execute(&mut *tx)
         .await
         .unwrap();
-    rmm_db::psa::offboard_client(&mut tx, s.client).await.unwrap();
+    rmm_db::psa::offboard_client(&mut tx, s.client)
+        .await
+        .unwrap();
     // Repeat offboard and re-disable: no second client.offboarded.
-    rmm_db::psa::offboard_client(&mut tx, s.client).await.unwrap();
-    assert!(repo::set_client_status(&mut tx, s.client, "disabled").await.unwrap());
+    rmm_db::psa::offboard_client(&mut tx, s.client)
+        .await
+        .unwrap();
+    assert!(
+        repo::set_client_status(&mut tx, s.client, "disabled")
+            .await
+            .unwrap()
+    );
     tx.commit().await.unwrap();
     assert_eq!(
         events(&pool).await[1..],
@@ -300,5 +312,10 @@ async fn subscription_lifecycle(pool: PgPool) {
             .await
             .unwrap()
     );
-    assert!(webhooks::list_subscriptions(&mut tx).await.unwrap().is_empty());
+    assert!(
+        webhooks::list_subscriptions(&mut tx)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

@@ -18,14 +18,24 @@ const CA: u128 = 0xA;
 const CB: u128 = 0xB;
 
 async fn notify_tx(pool: &PgPool) -> Tx {
-    let mut tx = begin_scoped(pool, &Scope::Service("test"), "test").await.unwrap();
-    sqlx::query("SET LOCAL ROLE rmm_notify").execute(&mut *tx).await.unwrap();
+    let mut tx = begin_scoped(pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    sqlx::query("SET LOCAL ROLE rmm_notify")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx
 }
 
 async fn api_tx(pool: &PgPool) -> Tx {
-    let mut tx = begin_scoped(pool, &Scope::Service("test"), "test").await.unwrap();
-    sqlx::query("SET LOCAL ROLE rmm_api").execute(&mut *tx).await.unwrap();
+    let mut tx = begin_scoped(pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    sqlx::query("SET LOCAL ROLE rmm_api")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx
 }
 
@@ -175,7 +185,10 @@ async fn claim_orders_per_resource(pool: PgPool) {
     fan(&pool).await;
 
     let first = claim(&pool, 10).await;
-    let res: Vec<_> = first.iter().map(|c| (c.outbox.resource_id.as_str(), c.outbox.event_type.as_str())).collect();
+    let res: Vec<_> = first
+        .iter()
+        .map(|c| (c.outbox.resource_id.as_str(), c.outbox.event_type.as_str()))
+        .collect();
     assert_eq!(res, [("d1", "device.created"), ("d2", "device.created")]);
     assert_eq!(first[0].subscription_id, sub);
     assert_eq!(first[0].url, "https://hooks.example/1");
@@ -184,7 +197,9 @@ async fn claim_orders_per_resource(pool: PgPool) {
     assert!(claim(&pool, 10).await.is_empty());
 
     let mut tx = notify_tx(&pool).await;
-    delivery::mark_delivered(&mut tx, first[0].delivery_id, 204).await.unwrap();
+    delivery::mark_delivered(&mut tx, first[0].delivery_id, 204)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let next = claim(&pool, 10).await;
     assert_eq!(next.len(), 1);
@@ -230,7 +245,10 @@ async fn expired_lease_is_reclaimable_and_deleted_subscription_skipped(pool: PgP
         .unwrap();
     assert_eq!(claim(&pool, 10).await.len(), 1);
 
-    sqlx::query("update msp.webhook_delivery set lease_until = null").execute(&pool).await.unwrap();
+    sqlx::query("update msp.webhook_delivery set lease_until = null")
+        .execute(&pool)
+        .await
+        .unwrap();
     let mut tx = api_tx(&pool).await;
     webhooks::delete_subscription(&mut tx, sub).await.unwrap();
     tx.commit().await.unwrap();
@@ -250,7 +268,11 @@ async fn failure_backoff_dead_letter_and_replay(pool: PgPool) {
     let now = Utc::now();
     let mut tx = notify_tx(&pool).await;
     let long = "x".repeat(900);
-    assert!(!delivery::mark_failed(&mut tx, id, Some(500), &long, now, 0.0).await.unwrap());
+    assert!(
+        !delivery::mark_failed(&mut tx, id, Some(500), &long, now, 0.0)
+            .await
+            .unwrap()
+    );
     tx.commit().await.unwrap();
     let (attempts, status, err_len, delay): (i32, String, i32, f64) = sqlx::query_as(
         "select attempts, status, char_length(last_error),
@@ -268,21 +290,34 @@ async fn failure_backoff_dead_letter_and_replay(pool: PgPool) {
     assert!(claim(&pool, 10).await.is_empty());
 
     // Older than 24 h at the next failure: dead.
-    sqlx::query("update msp.webhook_delivery set created_at = now() - interval '25 hours' where id = $1")
-        .bind(id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "update msp.webhook_delivery set created_at = now() - interval '25 hours' where id = $1",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
     let mut tx = notify_tx(&pool).await;
-    assert!(delivery::mark_failed(&mut tx, id, None, "timeout", Utc::now(), 0.1).await.unwrap());
+    assert!(
+        delivery::mark_failed(&mut tx, id, None, "timeout", Utc::now(), 0.1)
+            .await
+            .unwrap()
+    );
     tx.commit().await.unwrap();
 
     let mut tx = api_tx(&pool).await;
-    let dead = delivery::dead_letters(&mut tx, sub, None, 10).await.unwrap();
+    let dead = delivery::dead_letters(&mut tx, sub, None, 10)
+        .await
+        .unwrap();
     assert_eq!(dead.len(), 1);
     assert_eq!((dead[0].id, dead[0].attempts), (id, 2));
     assert_eq!(dead[0].last_error.as_deref(), Some("timeout"));
-    assert!(delivery::dead_letters(&mut tx, sub, Some(id), 10).await.unwrap().is_empty());
+    assert!(
+        delivery::dead_letters(&mut tx, sub, Some(id), 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     drop(tx);
 
     // A dead delivery no longer blocks the next event of the resource.
@@ -293,7 +328,12 @@ async fn failure_backoff_dead_letter_and_replay(pool: PgPool) {
     let mut tx = api_tx(&pool).await;
     assert_eq!(delivery::replay(&mut tx, id).await.unwrap(), Some(sub));
     assert_eq!(delivery::replay(&mut tx, id).await.unwrap(), None);
-    assert_eq!(delivery::replay(&mut tx, next[0].delivery_id).await.unwrap(), None);
+    assert_eq!(
+        delivery::replay(&mut tx, next[0].delivery_id)
+            .await
+            .unwrap(),
+        None
+    );
     tx.commit().await.unwrap();
     let (attempts, status): (i32, String) =
         sqlx::query_as("select attempts, status from msp.webhook_delivery where id = $1")
@@ -308,7 +348,11 @@ async fn failure_backoff_dead_letter_and_replay(pool: PgPool) {
 async fn prev_secret_only_before_expiry(pool: PgPool) {
     let sub = subscribe(&pool, 1, &["device.*"], None).await;
     let mut tx = api_tx(&pool).await;
-    assert!(webhooks::rotate_secret(&mut tx, sub, vec![9], vec![8], 3600).await.unwrap());
+    assert!(
+        webhooks::rotate_secret(&mut tx, sub, vec![9], vec![8], 3600)
+            .await
+            .unwrap()
+    );
     tx.commit().await.unwrap();
     let mut c = pool.acquire().await.unwrap();
     emit(&mut c, CA, "device.created", "d1").await;
@@ -319,10 +363,15 @@ async fn prev_secret_only_before_expiry(pool: PgPool) {
     assert_eq!(c[0].secret_ct, vec![9]);
     assert_eq!(c[0].prev_secret, Some((vec![1, 2, 3], vec![4, 5, 6])));
 
-    sqlx::query("update msp.webhook_subscription set prev_expires_at = now() - interval '1 second'")
+    sqlx::query(
+        "update msp.webhook_subscription set prev_expires_at = now() - interval '1 second'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("update msp.webhook_delivery set lease_until = null")
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("update msp.webhook_delivery set lease_until = null").execute(&pool).await.unwrap();
     assert!(claim(&pool, 10).await[0].prev_secret.is_none());
 }

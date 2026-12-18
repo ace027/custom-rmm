@@ -8,9 +8,9 @@ use axum::http::StatusCode;
 use chacha20poly1305::aead::{Aead, Error as AeadError, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use rand::TryRng;
-use rmm_db::{delivery, repo};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::webhooks::{self as db, EVENT_TYPES, NewSubscription, SubscriptionRow};
+use rmm_db::{delivery, repo};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Uuid;
 use utoipa::ToSchema;
@@ -439,11 +439,15 @@ pub async fn list_dead_letters(
 ) -> Result<Json<DeadLetterPage>, ApiError> {
     let limit = q.limit.unwrap_or(50);
     if !(1..=200).contains(&limit) {
-        return Err(ApiError::BadRequest("limit must be between 1 and 200".into()));
+        return Err(ApiError::BadRequest(
+            "limit must be between 1 and 200".into(),
+        ));
     }
     let mut tx = begin_scoped(&state.pool, &SCOPE, &claims.actor()).await?;
     let rows = delivery::dead_letters(&mut tx, id, q.before, limit).await?;
-    let next_before = (rows.len() as i64 == limit).then(|| rows.last().map(|r| r.id)).flatten();
+    let next_before = (rows.len() as i64 == limit)
+        .then(|| rows.last().map(|r| r.id))
+        .flatten();
     let items = rows
         .into_iter()
         .map(|r| DeadLetterItem {
