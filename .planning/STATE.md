@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 15 of 15 (executing)
-- **Status**: Phase 15 executing — Plan 15-01 failed
+- **Phase**: 15 of 15 (partial — 1 plan(s) failed)
+- **Status**: Phase 15 partial — 15-01 failed, stopped after wave 1, review needed
 - **Last Activity**: Plan 15-01 execution (2026-12-18)
 
 ## Progress
@@ -22,7 +22,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:build` to execute Phase 15: PSA integration prerequisites
+Fix the failed plans and run `/triad:build` again (completed plans are kept), or run `/triad:review`
 
 ## Phase 1 Results
 (build started 2026-12-17)
