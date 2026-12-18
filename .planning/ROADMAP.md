@@ -162,24 +162,24 @@
 ### Milestone 1: PSA-ready API
 - **Phases**: 1-14
 - **Goal**: A PSA can sync, read, act on behalf of technicians and receive signed webhooks through a stable, contract-checked API.
-- **Status**: Complete
+- **Status**: Archived
 - **Completed**: 2026-12-18
 
 ## Progress
 
 | Phase | Plans | Completed | Status |
 |-------|-------|-----------|--------|
-| 1 | 2 | 2 | Complete |
-| 2 | 2 | 2 | Complete |
-| 3 | 2 | 2 | Complete |
-| 4 | 2 | 2 | Complete |
-| 5 | 2 | 2 | Complete |
-| 6 | 2 | 2 | Complete |
-| 7 | 2 | 2 | Complete |
-| 8 | 2 | 2 | Complete |
-| 9 | 4 | 4 | Complete |
-| 10 | 2 | 2 | Complete |
-| 11 | 3 | 3 | Complete |
-| 12 | 2 | 2 | Complete |
-| 13 | 2 | 2 | Complete |
-| 14 | 3 | 3 | Shipped |
+| 1 | 2 | 2 | Complete (Archived) |
+| 2 | 2 | 2 | Complete (Archived) |
+| 3 | 2 | 2 | Complete (Archived) |
+| 4 | 2 | 2 | Complete (Archived) |
+| 5 | 2 | 2 | Complete (Archived) |
+| 6 | 2 | 2 | Complete (Archived) |
+| 7 | 2 | 2 | Complete (Archived) |
+| 8 | 2 | 2 | Complete (Archived) |
+| 9 | 4 | 4 | Complete (Archived) |
+| 10 | 2 | 2 | Complete (Archived) |
+| 11 | 3 | 3 | Complete (Archived) |
+| 12 | 2 | 2 | Complete (Archived) |
+| 13 | 2 | 2 | Complete (Archived) |
+| 14 | 3 | 3 | Complete (Archived) |
