@@ -1,10 +1,10 @@
 {
   "metadata": {
     "map_schema_version": "2.0",
-    "generated_at": "2026-12-17T07:14:32Z",
-    "analyzed_commit": "27df7ac",
-    "source_file_count": 138,
-    "source_fingerprint": "23d3fcbd962b6caf",
+    "generated_at": "2026-12-18T05:18:01Z",
+    "analyzed_commit": "d6947fb",
+    "source_file_count": 184,
+    "source_fingerprint": "bd4b7579eaed2a7f",
     "scope": "project-root"
   },
   "entry_points": [],
@@ -34,7 +34,7 @@
       "name": "consumer_name",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 71,
+      "line": 72,
       "summary": "fn consumer_name",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:002"
@@ -44,7 +44,7 @@
       "name": "result_subject",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 76,
+      "line": 77,
       "summary": "fn result_subject",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:002"
@@ -54,7 +54,7 @@
       "name": "parse_roots",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 108,
+      "line": 109,
       "summary": "fn parse_roots",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:002"
@@ -64,7 +64,7 @@
       "name": "compiled_roots",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 125,
+      "line": 126,
       "summary": "fn compiled_roots",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:002"
@@ -74,7 +74,7 @@
       "name": "load_trust",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 132,
+      "line": 133,
       "summary": "fn load_trust",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:003"
@@ -84,7 +84,7 @@
       "name": "verify",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 253,
+      "line": 254,
       "summary": "fn verify",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:004"
@@ -94,7 +94,7 @@
       "name": "envelope_ids",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 336,
+      "line": 337,
       "summary": "fn envelope_ids",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:005"
@@ -104,7 +104,7 @@
       "name": "handle",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 416,
+      "line": 420,
       "summary": "fn handle",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:006"
@@ -114,7 +114,7 @@
       "name": "handle_with",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 430,
+      "line": 434,
       "summary": "fn handle_with",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:006"
@@ -124,7 +124,7 @@
       "name": "shell_detail",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 523,
+      "line": 536,
       "summary": "fn shell_detail",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:007"
@@ -134,7 +134,7 @@
       "name": "queue_result",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 660,
+      "line": 673,
       "summary": "fn queue_result",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:008"
@@ -144,7 +144,7 @@
       "name": "accept",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 676,
+      "line": 689,
       "summary": "fn accept",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:008"
@@ -154,7 +154,7 @@
       "name": "process_pending",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 684,
+      "line": 697,
       "summary": "fn process_pending",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:008"
@@ -164,7 +164,7 @@
       "name": "process_pending_with",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "fn",
-      "line": 694,
+      "line": 707,
       "summary": "fn process_pending_with",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:008"
@@ -354,60 +354,60 @@
       "name": "subject",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "fn",
-      "line": 124,
+      "line": 165,
       "summary": "fn subject",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:002"
+        "map:crates-rmm-agent-core-src-telemetry:003"
       ]
     },
     {
       "name": "jitter_with",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "fn",
-      "line": 133,
+      "line": 174,
       "summary": "fn jitter_with",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:002"
+        "map:crates-rmm-agent-core-src-telemetry:003"
       ]
     },
     {
       "name": "jitter",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "fn",
-      "line": 143,
+      "line": 184,
       "summary": "fn jitter",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:002"
+        "map:crates-rmm-agent-core-src-telemetry:003"
       ]
     },
     {
       "name": "build_heartbeat",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "fn",
-      "line": 158,
+      "line": 199,
       "summary": "fn build_heartbeat",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:002"
+        "map:crates-rmm-agent-core-src-telemetry:003"
       ]
     },
     {
       "name": "build_inventory",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "fn",
-      "line": 169,
+      "line": 210,
       "summary": "fn build_inventory",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:002"
+        "map:crates-rmm-agent-core-src-telemetry:003"
       ]
     },
     {
       "name": "build_batch",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "fn",
-      "line": 187,
+      "line": 228,
       "summary": "fn build_batch",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:003"
+        "map:crates-rmm-agent-core-src-telemetry:004"
       ]
     },
     {
@@ -454,7 +454,7 @@
       "name": "cmd_subject",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "fn",
-      "line": 51,
+      "line": 52,
       "summary": "fn cmd_subject",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:001"
@@ -464,7 +464,7 @@
       "name": "consumer_name",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "fn",
-      "line": 56,
+      "line": 57,
       "summary": "fn consumer_name",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:001"
@@ -474,7 +474,7 @@
       "name": "sign_command",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "fn",
-      "line": 291,
+      "line": 292,
       "summary": "fn sign_command",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:003"
@@ -524,17 +524,17 @@
       "name": "rsa_public_der_from_pem",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "fn",
-      "line": 60,
+      "line": 106,
       "summary": "fn rsa_public_der_from_pem",
       "related_chunks": [
-        "map:crates-rmm-api-src-auth:001"
+        "map:crates-rmm-api-src-auth:002"
       ]
     },
     {
       "name": "rsa_private_der_from_pem",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "fn",
-      "line": 78,
+      "line": 124,
       "summary": "fn rsa_private_der_from_pem",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:002"
@@ -544,10 +544,70 @@
       "name": "require_role",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "fn",
-      "line": 149,
+      "line": 195,
       "summary": "fn require_role",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:003"
+      ]
+    },
+    {
+      "name": "sign_token",
+      "path": "crates/rmm-api/src/cursor.rs",
+      "kind": "fn",
+      "line": 50,
+      "summary": "fn sign_token",
+      "related_chunks": [
+        "map:crates-rmm-api-src-cursor:001"
+      ]
+    },
+    {
+      "name": "verify_token",
+      "path": "crates/rmm-api/src/cursor.rs",
+      "kind": "fn",
+      "line": 55,
+      "summary": "fn verify_token",
+      "related_chunks": [
+        "map:crates-rmm-api-src-cursor:001"
+      ]
+    },
+    {
+      "name": "encode",
+      "path": "crates/rmm-api/src/cursor.rs",
+      "kind": "fn",
+      "line": 72,
+      "summary": "fn encode",
+      "related_chunks": [
+        "map:crates-rmm-api-src-cursor:002"
+      ]
+    },
+    {
+      "name": "encode_seq",
+      "path": "crates/rmm-api/src/cursor.rs",
+      "kind": "fn",
+      "line": 77,
+      "summary": "fn encode_seq",
+      "related_chunks": [
+        "map:crates-rmm-api-src-cursor:002"
+      ]
+    },
+    {
+      "name": "decode",
+      "path": "crates/rmm-api/src/cursor.rs",
+      "kind": "fn",
+      "line": 87,
+      "summary": "fn decode",
+      "related_chunks": [
+        "map:crates-rmm-api-src-cursor:002"
+      ]
+    },
+    {
+      "name": "decode_seq",
+      "path": "crates/rmm-api/src/cursor.rs",
+      "kind": "fn",
+      "line": 94,
+      "summary": "fn decode_seq",
+      "related_chunks": [
+        "map:crates-rmm-api-src-cursor:002"
       ]
     },
     {
@@ -584,7 +644,7 @@
       "name": "router",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "fn",
-      "line": 200,
+      "line": 266,
       "summary": "fn router",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:002"
@@ -678,6 +738,76 @@
       "summary": "fn user_handle",
       "related_chunks": [
         "map:crates-rmm-api-src-technicians:002"
+      ]
+    },
+    {
+      "name": "seal_secret",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "fn",
+      "line": 30,
+      "summary": "fn seal_secret",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:001"
+      ]
+    },
+    {
+      "name": "open_secret",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "fn",
+      "line": 51,
+      "summary": "fn open_secret",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:001"
+      ]
+    },
+    {
+      "name": "format_secret",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "fn",
+      "line": 72,
+      "summary": "fn format_secret",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:002"
+      ]
+    },
+    {
+      "name": "backoff",
+      "path": "crates/rmm-db/src/delivery.rs",
+      "kind": "fn",
+      "line": 65,
+      "summary": "fn backoff",
+      "related_chunks": [
+        "map:crates-rmm-db-src-delivery:002"
+      ]
+    },
+    {
+      "name": "pick_bucket",
+      "path": "crates/rmm-db/src/metrics.rs",
+      "kind": "fn",
+      "line": 18,
+      "summary": "fn pick_bucket",
+      "related_chunks": [
+        "map:crates-rmm-db-src-metrics:001"
+      ]
+    },
+    {
+      "name": "resource_url",
+      "path": "crates/rmm-db/src/webhooks.rs",
+      "kind": "fn",
+      "line": 195,
+      "summary": "fn resource_url",
+      "related_chunks": [
+        "map:crates-rmm-db-src-webhooks:003"
+      ]
+    },
+    {
+      "name": "event_payload",
+      "path": "crates/rmm-db/src/webhooks.rs",
+      "kind": "fn",
+      "line": 206,
+      "summary": "fn event_payload",
+      "related_chunks": [
+        "map:crates-rmm-db-src-webhooks:003"
       ]
     },
     {
@@ -1014,7 +1144,7 @@
       "name": "mint",
       "path": "crates/rmm-server/src/dev_token.rs",
       "kind": "fn",
-      "line": 9,
+      "line": 20,
       "summary": "fn mint",
       "related_chunks": [
         "map:crates-rmm-server-src-dev-token:001"
@@ -1024,17 +1154,17 @@
       "name": "run",
       "path": "crates/rmm-server/src/dev_token.rs",
       "kind": "fn",
-      "line": 38,
+      "line": 61,
       "summary": "fn run",
       "related_chunks": [
-        "map:crates-rmm-server-src-dev-token:001"
+        "map:crates-rmm-server-src-dev-token:002"
       ]
     },
     {
       "name": "parse_subject",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "fn",
-      "line": 85,
+      "line": 86,
       "summary": "fn parse_subject",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:002"
@@ -1044,7 +1174,7 @@
       "name": "inventory_update",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "fn",
-      "line": 385,
+      "line": 386,
       "summary": "fn inventory_update",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:006"
@@ -1054,7 +1184,7 @@
       "name": "metric_rows",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "fn",
-      "line": 420,
+      "line": 421,
       "summary": "fn metric_rows",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:006"
@@ -1161,10 +1291,50 @@
       ]
     },
     {
+      "name": "check_url",
+      "path": "crates/rmm-server/src/notify/guard.rs",
+      "kind": "fn",
+      "line": 90,
+      "summary": "fn check_url",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-guard:002"
+      ]
+    },
+    {
+      "name": "is_forbidden",
+      "path": "crates/rmm-server/src/notify/guard.rs",
+      "kind": "fn",
+      "line": 128,
+      "summary": "fn is_forbidden",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-guard:002"
+      ]
+    },
+    {
+      "name": "pinned_client",
+      "path": "crates/rmm-server/src/notify/guard.rs",
+      "kind": "fn",
+      "line": 185,
+      "summary": "fn pinned_client",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-guard:003"
+      ]
+    },
+    {
+      "name": "signature_header",
+      "path": "crates/rmm-server/src/notify/sign.rs",
+      "kind": "fn",
+      "line": 9,
+      "summary": "fn signature_header",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-sign:001"
+      ]
+    },
+    {
       "name": "check",
       "path": "crates/rmm-server/src/profile.rs",
       "kind": "fn",
-      "line": 87,
+      "line": 89,
       "summary": "fn check",
       "related_chunks": [
         "map:crates-rmm-server-src-profile:002"
@@ -1174,7 +1344,7 @@
       "name": "enforce",
       "path": "crates/rmm-server/src/profile.rs",
       "kind": "fn",
-      "line": 174,
+      "line": 190,
       "summary": "fn enforce",
       "related_chunks": [
         "map:crates-rmm-server-src-profile:003"
@@ -1184,7 +1354,7 @@
       "name": "require_dev",
       "path": "crates/rmm-server/src/profile.rs",
       "kind": "fn",
-      "line": 188,
+      "line": 204,
       "summary": "fn require_dev",
       "related_chunks": [
         "map:crates-rmm-server-src-profile:003"
@@ -1571,6 +1741,16 @@
       ]
     },
     {
+      "name": "main",
+      "path": "scripts/check-openapi-compat.py",
+      "kind": "def",
+      "line": 172,
+      "summary": "def main",
+      "related_chunks": [
+        "map:scripts-check-openapi-compat:002"
+      ]
+    },
+    {
       "name": "crc16_xmodem",
       "path": "scripts/nkey-seed.py",
       "kind": "def",
@@ -1667,7 +1847,7 @@
       "name": "commands.rs",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "module",
-      "summary": "Rust module, 925 lines",
+      "summary": "Rust module, 938 lines",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:001",
         "map:crates-rmm-agent-core-src-commands:002",
@@ -1787,13 +1967,14 @@
       "name": "telemetry.rs",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "module",
-      "summary": "Rust module, 545 lines",
+      "summary": "Rust module, 678 lines",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-telemetry:001",
         "map:crates-rmm-agent-core-src-telemetry:002",
         "map:crates-rmm-agent-core-src-telemetry:003",
         "map:crates-rmm-agent-core-src-telemetry:004",
-        "map:crates-rmm-agent-core-src-telemetry:005"
+        "map:crates-rmm-agent-core-src-telemetry:005",
+        "map:crates-rmm-agent-core-src-telemetry:006"
       ]
     },
     {
@@ -1820,7 +2001,7 @@
       "name": "main.rs",
       "path": "crates/rmm-agent/src/main.rs",
       "kind": "module",
-      "summary": "Rust module, 408 lines",
+      "summary": "Rust module, 413 lines",
       "related_chunks": [
         "map:crates-rmm-agent-src-main:001",
         "map:crates-rmm-agent-src-main:002",
@@ -1831,19 +2012,20 @@
       "name": "actions.rs",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "module",
-      "summary": "Rust module, 569 lines",
+      "summary": "Rust module, 682 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:001",
         "map:crates-rmm-api-src-actions:002",
         "map:crates-rmm-api-src-actions:003",
-        "map:crates-rmm-api-src-actions:004"
+        "map:crates-rmm-api-src-actions:004",
+        "map:crates-rmm-api-src-actions:005"
       ]
     },
     {
       "name": "admin.rs",
       "path": "crates/rmm-api/src/admin.rs",
       "kind": "module",
-      "summary": "Rust module, 584 lines",
+      "summary": "Rust module, 592 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-admin:001",
         "map:crates-rmm-api-src-admin:002",
@@ -1875,15 +2057,77 @@
       ]
     },
     {
+      "name": "audit.rs",
+      "path": "crates/rmm-api/src/audit.rs",
+      "kind": "module",
+      "summary": "Rust module, 194 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-audit:001",
+        "map:crates-rmm-api-src-audit:002"
+      ]
+    },
+    {
       "name": "auth.rs",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "module",
-      "summary": "Rust module, 472 lines",
+      "summary": "Rust module, 755 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:001",
         "map:crates-rmm-api-src-auth:002",
         "map:crates-rmm-api-src-auth:003",
-        "map:crates-rmm-api-src-auth:004"
+        "map:crates-rmm-api-src-auth:004",
+        "map:crates-rmm-api-src-auth:005"
+      ]
+    },
+    {
+      "name": "bulk.rs",
+      "path": "crates/rmm-api/src/bulk.rs",
+      "kind": "module",
+      "summary": "Rust module, 509 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-bulk:001",
+        "map:crates-rmm-api-src-bulk:002",
+        "map:crates-rmm-api-src-bulk:003",
+        "map:crates-rmm-api-src-bulk:004"
+      ]
+    },
+    {
+      "name": "caller.rs",
+      "path": "crates/rmm-api/src/caller.rs",
+      "kind": "module",
+      "summary": "Rust module, 102 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-caller:001"
+      ]
+    },
+    {
+      "name": "catalog.rs",
+      "path": "crates/rmm-api/src/catalog.rs",
+      "kind": "module",
+      "summary": "Rust module, 138 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-catalog:001"
+      ]
+    },
+    {
+      "name": "cursor.rs",
+      "path": "crates/rmm-api/src/cursor.rs",
+      "kind": "module",
+      "summary": "Rust module, 166 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-cursor:001",
+        "map:crates-rmm-api-src-cursor:002"
+      ]
+    },
+    {
+      "name": "devices.rs",
+      "path": "crates/rmm-api/src/devices.rs",
+      "kind": "module",
+      "summary": "Rust module, 293 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-devices:001",
+        "map:crates-rmm-api-src-devices:002",
+        "map:crates-rmm-api-src-devices:003"
       ]
     },
     {
@@ -1920,13 +2164,50 @@
       ]
     },
     {
+      "name": "history.rs",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "module",
+      "summary": "Rust module, 527 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:001",
+        "map:crates-rmm-api-src-history:002",
+        "map:crates-rmm-api-src-history:003",
+        "map:crates-rmm-api-src-history:004",
+        "map:crates-rmm-api-src-history:005"
+      ]
+    },
+    {
+      "name": "integration.rs",
+      "path": "crates/rmm-api/src/integration.rs",
+      "kind": "module",
+      "summary": "Rust module, 388 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-integration:001",
+        "map:crates-rmm-api-src-integration:002",
+        "map:crates-rmm-api-src-integration:003",
+        "map:crates-rmm-api-src-integration:004"
+      ]
+    },
+    {
       "name": "lib.rs",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "module",
-      "summary": "Rust module, 307 lines",
+      "summary": "Rust module, 445 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001",
-        "map:crates-rmm-api-src-lib:002"
+        "map:crates-rmm-api-src-lib:002",
+        "map:crates-rmm-api-src-lib:003"
+      ]
+    },
+    {
+      "name": "metrics.rs",
+      "path": "crates/rmm-api/src/metrics.rs",
+      "kind": "module",
+      "summary": "Rust module, 295 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-metrics:001",
+        "map:crates-rmm-api-src-metrics:002",
+        "map:crates-rmm-api-src-metrics:003"
       ]
     },
     {
@@ -1964,10 +2245,20 @@
       ]
     },
     {
+      "name": "scan.rs",
+      "path": "crates/rmm-api/src/scan.rs",
+      "kind": "module",
+      "summary": "Rust module, 212 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-scan:001",
+        "map:crates-rmm-api-src-scan:002"
+      ]
+    },
+    {
       "name": "shell.rs",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "module",
-      "summary": "Rust module, 553 lines",
+      "summary": "Rust module, 548 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:001",
         "map:crates-rmm-api-src-shell:002",
@@ -1979,10 +2270,11 @@
       "name": "state.rs",
       "path": "crates/rmm-api/src/state.rs",
       "kind": "module",
-      "summary": "Rust module, 238 lines",
+      "summary": "Rust module, 272 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-state:001",
-        "map:crates-rmm-api-src-state:002"
+        "map:crates-rmm-api-src-state:002",
+        "map:crates-rmm-api-src-state:003"
       ]
     },
     {
@@ -1998,13 +2290,56 @@
       ]
     },
     {
+      "name": "webhooks.rs",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "module",
+      "summary": "Rust module, 551 lines",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:001",
+        "map:crates-rmm-api-src-webhooks:002",
+        "map:crates-rmm-api-src-webhooks:003",
+        "map:crates-rmm-api-src-webhooks:004",
+        "map:crates-rmm-api-src-webhooks:005"
+      ]
+    },
+    {
       "name": "actions.rs",
       "path": "crates/rmm-db/src/actions.rs",
       "kind": "module",
-      "summary": "Rust module, 197 lines",
+      "summary": "Rust module, 252 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-actions:001",
         "map:crates-rmm-db-src-actions:002"
+      ]
+    },
+    {
+      "name": "audit.rs",
+      "path": "crates/rmm-db/src/audit.rs",
+      "kind": "module",
+      "summary": "Rust module, 93 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-audit:001"
+      ]
+    },
+    {
+      "name": "delivery.rs",
+      "path": "crates/rmm-db/src/delivery.rs",
+      "kind": "module",
+      "summary": "Rust module, 309 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-delivery:001",
+        "map:crates-rmm-db-src-delivery:002",
+        "map:crates-rmm-db-src-delivery:003"
+      ]
+    },
+    {
+      "name": "devices.rs",
+      "path": "crates/rmm-db/src/devices.rs",
+      "kind": "module",
+      "summary": "Rust module, 215 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-devices:001",
+        "map:crates-rmm-db-src-devices:002"
       ]
     },
     {
@@ -2017,12 +2352,51 @@
       ]
     },
     {
+      "name": "history.rs",
+      "path": "crates/rmm-db/src/history.rs",
+      "kind": "module",
+      "summary": "Rust module, 314 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-history:001",
+        "map:crates-rmm-db-src-history:002",
+        "map:crates-rmm-db-src-history:003"
+      ]
+    },
+    {
       "name": "lib.rs",
       "path": "crates/rmm-db/src/lib.rs",
       "kind": "module",
-      "summary": "Rust module, 87 lines",
+      "summary": "Rust module, 95 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-lib:001"
+      ]
+    },
+    {
+      "name": "metrics.rs",
+      "path": "crates/rmm-db/src/metrics.rs",
+      "kind": "module",
+      "summary": "Rust module, 97 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-metrics:001"
+      ]
+    },
+    {
+      "name": "offline.rs",
+      "path": "crates/rmm-db/src/offline.rs",
+      "kind": "module",
+      "summary": "Rust module, 42 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-offline:001"
+      ]
+    },
+    {
+      "name": "psa.rs",
+      "path": "crates/rmm-db/src/psa.rs",
+      "kind": "module",
+      "summary": "Rust module, 273 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-psa:001",
+        "map:crates-rmm-db-src-psa:002"
       ]
     },
     {
@@ -2038,7 +2412,7 @@
       "name": "repo.rs",
       "path": "crates/rmm-db/src/repo.rs",
       "kind": "module",
-      "summary": "Rust module, 538 lines",
+      "summary": "Rust module, 541 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-repo:001",
         "map:crates-rmm-db-src-repo:002",
@@ -2072,11 +2446,22 @@
       "name": "telemetry.rs",
       "path": "crates/rmm-db/src/telemetry.rs",
       "kind": "module",
-      "summary": "Rust module, 354 lines",
+      "summary": "Rust module, 362 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-telemetry:001",
         "map:crates-rmm-db-src-telemetry:002",
         "map:crates-rmm-db-src-telemetry:003"
+      ]
+    },
+    {
+      "name": "webhooks.rs",
+      "path": "crates/rmm-db/src/webhooks.rs",
+      "kind": "module",
+      "summary": "Rust module, 269 lines",
+      "related_chunks": [
+        "map:crates-rmm-db-src-webhooks:001",
+        "map:crates-rmm-db-src-webhooks:002",
+        "map:crates-rmm-db-src-webhooks:003"
       ]
     },
     {
@@ -2314,7 +2699,7 @@
       "name": "api.rs",
       "path": "crates/rmm-server/src/api.rs",
       "kind": "module",
-      "summary": "Rust module, 111 lines",
+      "summary": "Rust module, 133 lines",
       "related_chunks": [
         "map:crates-rmm-server-src-api:001"
       ]
@@ -2337,17 +2722,18 @@
       "name": "dev_token.rs",
       "path": "crates/rmm-server/src/dev_token.rs",
       "kind": "module",
-      "summary": "Rust module, 154 lines",
+      "summary": "Rust module, 253 lines",
       "related_chunks": [
         "map:crates-rmm-server-src-dev-token:001",
-        "map:crates-rmm-server-src-dev-token:002"
+        "map:crates-rmm-server-src-dev-token:002",
+        "map:crates-rmm-server-src-dev-token:003"
       ]
     },
     {
       "name": "ingest.rs",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "module",
-      "summary": "Rust module, 954 lines",
+      "summary": "Rust module, 978 lines",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:001",
         "map:crates-rmm-server-src-ingest:002",
@@ -2365,7 +2751,7 @@
       "name": "main.rs",
       "path": "crates/rmm-server/src/main.rs",
       "kind": "module",
-      "summary": "Rust module, 338 lines",
+      "summary": "Rust module, 386 lines",
       "related_chunks": [
         "map:crates-rmm-server-src-main:001",
         "map:crates-rmm-server-src-main:002",
@@ -2386,10 +2772,51 @@
       ]
     },
     {
+      "name": "guard.rs",
+      "path": "crates/rmm-server/src/notify/guard.rs",
+      "kind": "module",
+      "summary": "Rust module, 435 lines",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-guard:001",
+        "map:crates-rmm-server-src-notify-guard:002",
+        "map:crates-rmm-server-src-notify-guard:003",
+        "map:crates-rmm-server-src-notify-guard:004"
+      ]
+    },
+    {
+      "name": "mod.rs",
+      "path": "crates/rmm-server/src/notify/mod.rs",
+      "kind": "module",
+      "summary": "Rust module, 7 lines",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-mod:001"
+      ]
+    },
+    {
+      "name": "sign.rs",
+      "path": "crates/rmm-server/src/notify/sign.rs",
+      "kind": "module",
+      "summary": "Rust module, 75 lines",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-sign:001"
+      ]
+    },
+    {
+      "name": "worker.rs",
+      "path": "crates/rmm-server/src/notify/worker.rs",
+      "kind": "module",
+      "summary": "Rust module, 328 lines",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-worker:001",
+        "map:crates-rmm-server-src-notify-worker:002",
+        "map:crates-rmm-server-src-notify-worker:003"
+      ]
+    },
+    {
       "name": "profile.rs",
       "path": "crates/rmm-server/src/profile.rs",
       "kind": "module",
-      "summary": "Rust module, 198 lines",
+      "summary": "Rust module, 246 lines",
       "related_chunks": [
         "map:crates-rmm-server-src-profile:001",
         "map:crates-rmm-server-src-profile:002",
@@ -2643,6 +3070,16 @@
       ]
     },
     {
+      "name": "check-openapi-compat.py",
+      "path": "scripts/check-openapi-compat.py",
+      "kind": "module",
+      "summary": "Python module, 191 lines",
+      "related_chunks": [
+        "map:scripts-check-openapi-compat:001",
+        "map:scripts-check-openapi-compat:002"
+      ]
+    },
+    {
       "name": "nkey-seed.py",
       "path": "scripts/nkey-seed.py",
       "kind": "module",
@@ -2695,6 +3132,16 @@
     }
   ],
   "tests": [
+    {
+      "name": "collect.rs",
+      "path": "crates/rmm-agent-core/tests/collect.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-agent-core-tests-collect:001",
+        "map:crates-rmm-agent-core-tests-collect:002"
+      ]
+    },
     {
       "name": "commands.rs",
       "path": "crates/rmm-agent-core/tests/commands.rs",
@@ -2995,6 +3442,17 @@
       ]
     },
     {
+      "name": "audit.rs",
+      "path": "crates/rmm-api/tests/audit.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-audit:001",
+        "map:crates-rmm-api-tests-audit:002",
+        "map:crates-rmm-api-tests-audit:003"
+      ]
+    },
+    {
       "name": "auth.rs",
       "path": "crates/rmm-api/tests/auth.rs",
       "kind": "test",
@@ -3003,6 +3461,60 @@
         "map:crates-rmm-api-tests-auth:001",
         "map:crates-rmm-api-tests-auth:002",
         "map:crates-rmm-api-tests-auth:003"
+      ]
+    },
+    {
+      "name": "auth_classification.rs",
+      "path": "crates/rmm-api/tests/auth_classification.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-auth-classification:001",
+        "map:crates-rmm-api-tests-auth-classification:002"
+      ]
+    },
+    {
+      "name": "bulk.rs",
+      "path": "crates/rmm-api/tests/bulk.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-bulk:001",
+        "map:crates-rmm-api-tests-bulk:002",
+        "map:crates-rmm-api-tests-bulk:003",
+        "map:crates-rmm-api-tests-bulk:004"
+      ]
+    },
+    {
+      "name": "caller_scope.rs",
+      "path": "crates/rmm-api/tests/caller_scope.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-caller-scope:001",
+        "map:crates-rmm-api-tests-caller-scope:002"
+      ]
+    },
+    {
+      "name": "catalog.rs",
+      "path": "crates/rmm-api/tests/catalog.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-catalog:001",
+        "map:crates-rmm-api-tests-catalog:002"
+      ]
+    },
+    {
+      "name": "devices.rs",
+      "path": "crates/rmm-api/tests/devices.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-devices:001",
+        "map:crates-rmm-api-tests-devices:002",
+        "map:crates-rmm-api-tests-devices:003",
+        "map:crates-rmm-api-tests-devices:004"
       ]
     },
     {
@@ -3043,6 +3555,53 @@
       ]
     },
     {
+      "name": "history.rs",
+      "path": "crates/rmm-api/tests/history.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-history:001",
+        "map:crates-rmm-api-tests-history:002",
+        "map:crates-rmm-api-tests-history:003",
+        "map:crates-rmm-api-tests-history:004",
+        "map:crates-rmm-api-tests-history:005",
+        "map:crates-rmm-api-tests-history:006"
+      ]
+    },
+    {
+      "name": "integration_clients.rs",
+      "path": "crates/rmm-api/tests/integration_clients.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-integration-clients:001",
+        "map:crates-rmm-api-tests-integration-clients:002",
+        "map:crates-rmm-api-tests-integration-clients:003"
+      ]
+    },
+    {
+      "name": "metrics.rs",
+      "path": "crates/rmm-api/tests/metrics.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-metrics:001",
+        "map:crates-rmm-api-tests-metrics:002",
+        "map:crates-rmm-api-tests-metrics:003"
+      ]
+    },
+    {
+      "name": "obo_actions.rs",
+      "path": "crates/rmm-api/tests/obo_actions.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-obo-actions:001",
+        "map:crates-rmm-api-tests-obo-actions:002",
+        "map:crates-rmm-api-tests-obo-actions:003"
+      ]
+    },
+    {
       "name": "recording.rs",
       "path": "crates/rmm-api/tests/recording.rs",
       "kind": "test",
@@ -3050,6 +3609,17 @@
       "related_chunks": [
         "map:crates-rmm-api-tests-recording:001",
         "map:crates-rmm-api-tests-recording:002"
+      ]
+    },
+    {
+      "name": "scan.rs",
+      "path": "crates/rmm-api/tests/scan.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-scan:001",
+        "map:crates-rmm-api-tests-scan:002",
+        "map:crates-rmm-api-tests-scan:003"
       ]
     },
     {
@@ -3066,7 +3636,8 @@
         "map:crates-rmm-api-tests-shell:006",
         "map:crates-rmm-api-tests-shell:007",
         "map:crates-rmm-api-tests-shell:008",
-        "map:crates-rmm-api-tests-shell:009"
+        "map:crates-rmm-api-tests-shell:009",
+        "map:crates-rmm-api-tests-shell:010"
       ]
     },
     {
@@ -3087,6 +3658,17 @@
       ]
     },
     {
+      "name": "webhooks.rs",
+      "path": "crates/rmm-api/tests/webhooks.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-webhooks:001",
+        "map:crates-rmm-api-tests-webhooks:002",
+        "map:crates-rmm-api-tests-webhooks:003"
+      ]
+    },
+    {
       "name": "actions.rs",
       "path": "crates/rmm-db/tests/actions.rs",
       "kind": "test",
@@ -3094,6 +3676,48 @@
       "related_chunks": [
         "map:crates-rmm-db-tests-actions:001",
         "map:crates-rmm-db-tests-actions:002"
+      ]
+    },
+    {
+      "name": "audit.rs",
+      "path": "crates/rmm-db/tests/audit.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-audit:001"
+      ]
+    },
+    {
+      "name": "delivery.rs",
+      "path": "crates/rmm-db/tests/delivery.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-delivery:001",
+        "map:crates-rmm-db-tests-delivery:002",
+        "map:crates-rmm-db-tests-delivery:003"
+      ]
+    },
+    {
+      "name": "devices.rs",
+      "path": "crates/rmm-db/tests/devices.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-devices:001",
+        "map:crates-rmm-db-tests-devices:002",
+        "map:crates-rmm-db-tests-devices:003"
+      ]
+    },
+    {
+      "name": "history.rs",
+      "path": "crates/rmm-db/tests/history.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-history:001",
+        "map:crates-rmm-db-tests-history:002",
+        "map:crates-rmm-db-tests-history:003"
       ]
     },
     {
@@ -3105,6 +3729,26 @@
         "map:crates-rmm-db-tests-identity:001",
         "map:crates-rmm-db-tests-identity:002",
         "map:crates-rmm-db-tests-identity:003"
+      ]
+    },
+    {
+      "name": "metrics.rs",
+      "path": "crates/rmm-db/tests/metrics.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-metrics:001",
+        "map:crates-rmm-db-tests-metrics:002"
+      ]
+    },
+    {
+      "name": "psa.rs",
+      "path": "crates/rmm-db/tests/psa.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-psa:001",
+        "map:crates-rmm-db-tests-psa:002"
       ]
     },
     {
@@ -3137,6 +3781,27 @@
         "map:crates-rmm-db-tests-telemetry-rls:001",
         "map:crates-rmm-db-tests-telemetry-rls:002",
         "map:crates-rmm-db-tests-telemetry-rls:003"
+      ]
+    },
+    {
+      "name": "tickets.rs",
+      "path": "crates/rmm-db/tests/tickets.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-tickets:001",
+        "map:crates-rmm-db-tests-tickets:002"
+      ]
+    },
+    {
+      "name": "webhooks.rs",
+      "path": "crates/rmm-db/tests/webhooks.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-db-tests-webhooks:001",
+        "map:crates-rmm-db-tests-webhooks:002",
+        "map:crates-rmm-db-tests-webhooks:003"
       ]
     },
     {
@@ -3217,6 +3882,18 @@
       "related_chunks": [
         "map:crates-rmm-server-tests-natsjwt:001",
         "map:crates-rmm-server-tests-natsjwt:002"
+      ]
+    },
+    {
+      "name": "notify.rs",
+      "path": "crates/rmm-server/tests/notify.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-server-tests-notify:001",
+        "map:crates-rmm-server-tests-notify:002",
+        "map:crates-rmm-server-tests-notify:003",
+        "map:crates-rmm-server-tests-notify:004"
       ]
     },
     {
@@ -3775,6 +4452,13 @@
       "related_chunks": []
     },
     {
+      "name": "axum::http::header::ETAG",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "axum::http::request::Parts",
       "path": "",
       "kind": "external",
@@ -3804,6 +4488,13 @@
     },
     {
       "name": "axum::routing::get",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "axum::routing::post",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -3922,6 +4613,13 @@
       "related_chunks": []
     },
     {
+      "name": "crate::admin::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "crate::apply::",
       "path": "",
       "kind": "external",
@@ -3957,13 +4655,6 @@
       "related_chunks": []
     },
     {
-      "name": "crate::auth::Claims",
-      "path": "",
-      "kind": "external",
-      "summary": "external import",
-      "related_chunks": []
-    },
-    {
       "name": "crate::blocks::",
       "path": "",
       "kind": "external",
@@ -3972,6 +4663,20 @@
     },
     {
       "name": "crate::blocks::BlockRunner",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "crate::caller::Caller",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "crate::caller::technician_clients",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4007,6 +4712,13 @@
     },
     {
       "name": "crate::commands::Verified",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "crate::cursor::",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4153,7 +4865,7 @@
       "related_chunks": []
     },
     {
-      "name": "crate::recording_crypto::RecordingKeys",
+      "name": "crate::recording_crypto::Key",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4244,7 +4956,28 @@
       "related_chunks": []
     },
     {
+      "name": "crate::telemetry::InventoryTrigger",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "crate::webhooks::OutboxRow",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "data_encoding::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "data_encoding::BASE64",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4279,6 +5012,13 @@
       "related_chunks": []
     },
     {
+      "name": "futures_util::FutureExt",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "futures_util::Stream",
       "path": "",
       "kind": "external",
@@ -4300,6 +5040,13 @@
       "related_chunks": []
     },
     {
+      "name": "hmac::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "ingest::",
       "path": "",
       "kind": "external",
@@ -4308,6 +5055,13 @@
     },
     {
       "name": "ingest::results::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "json",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4357,6 +5111,27 @@
     },
     {
       "name": "nkeys::KeyPair",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "notify::guard::GuardConfig",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "notify::sign::signature_header",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "notify::worker::",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4448,6 +5223,13 @@
     },
     {
       "name": "rand::TryRng",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "reqwest::Url",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4580,6 +5362,13 @@
       "related_chunks": []
     },
     {
+      "name": "rmm_api::actions::ActorInfo",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "rmm_api::attestation::",
       "path": "",
       "kind": "external",
@@ -4595,6 +5384,20 @@
     },
     {
       "name": "rmm_api::auth::Authenticator",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_api::caller::Caller",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_api::caller::scope_for",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4622,6 +5425,13 @@
       "related_chunks": []
     },
     {
+      "name": "rmm_api::recording_crypto::Key",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "rmm_api::recording_crypto::RecordingKeys",
       "path": "",
       "kind": "external",
@@ -4629,7 +5439,35 @@
       "related_chunks": []
     },
     {
+      "name": "rmm_api::scan::issue_scan",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "rmm_api::shell::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_api::webhooks::open_secret",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_api::webhooks::seal_secret",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4657,7 +5495,63 @@
       "related_chunks": []
     },
     {
+      "name": "rmm_db::audit::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::delivery",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::delivery::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::devices",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::devices::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "rmm_db::fleet::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::history::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::metrics::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::psa::",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4713,6 +5607,13 @@
       "related_chunks": []
     },
     {
+      "name": "rmm_db::scope::begin_scoped",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "rmm_db::shell",
       "path": "",
       "kind": "external",
@@ -4735,6 +5636,20 @@
     },
     {
       "name": "rmm_db::telemetry::agent_for_telemetry",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::webhooks::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_db::webhooks::event_payload",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -4861,6 +5776,13 @@
     },
     {
       "name": "rmm_proto::canonical::encode_value",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "rmm_proto::canonical::from_canonical_slice",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -5301,6 +6223,13 @@
       "related_chunks": []
     },
     {
+      "name": "sha2::Sha256",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "similar::TextDiff",
       "path": "",
       "kind": "external",
@@ -5344,6 +6273,13 @@
     },
     {
       "name": "sqlx::postgres::PgRow",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "sqlx::query",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -5540,6 +6476,13 @@
     },
     {
       "name": "std::marker::PhantomData",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "std::net::",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -5763,7 +6706,35 @@
       "related_chunks": []
     },
     {
+      "name": "super::guard::",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "super::pick_bucket",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "super::sign::signature_header",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
       "name": "super::super::KEY_FILE",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "super::valid_id",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -5897,6 +6868,13 @@
     },
     {
       "name": "tokio::task::JoinHandle",
+      "path": "",
+      "kind": "external",
+      "summary": "external import",
+      "related_chunks": []
+    },
+    {
+      "name": "tokio::task::JoinSet",
       "path": "",
       "kind": "external",
       "summary": "external import",
@@ -6220,6 +7198,16 @@
       ]
     },
     {
+      "name": "scripts/check-openapi-compat.py",
+      "path": "scripts/check-openapi-compat.py",
+      "kind": "untested",
+      "summary": "untested, fan-in 0, risk 1.9",
+      "related_chunks": [
+        "map:scripts-check-openapi-compat:001",
+        "map:scripts-check-openapi-compat:002"
+      ]
+    },
+    {
       "name": "crates/rmm-sign/src/drafts.rs",
       "path": "crates/rmm-sign/src/drafts.rs",
       "kind": "untested",
@@ -6228,16 +7216,6 @@
         "map:crates-rmm-sign-src-drafts:001",
         "map:crates-rmm-sign-src-drafts:002",
         "map:crates-rmm-sign-src-drafts:003"
-      ]
-    },
-    {
-      "name": "crates/rmm-sign/src/file_backend.rs",
-      "path": "crates/rmm-sign/src/file_backend.rs",
-      "kind": "untested",
-      "summary": "untested, fan-in 0, risk 1.2",
-      "related_chunks": [
-        "map:crates-rmm-sign-src-file-backend:001",
-        "map:crates-rmm-sign-src-file-backend:002"
       ]
     }
   ],
@@ -6296,7 +7274,7 @@
       "name": "SystemClock",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "struct",
-      "line": 82,
+      "line": 83,
       "summary": "struct SystemClock",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:002"
@@ -6306,7 +7284,7 @@
       "name": "VerifyCtx",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "struct",
-      "line": 168,
+      "line": 169,
       "summary": "struct VerifyCtx",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:003"
@@ -6316,7 +7294,7 @@
       "name": "Verified",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "struct",
-      "line": 195,
+      "line": 196,
       "summary": "struct Verified",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:004"
@@ -6326,7 +7304,7 @@
       "name": "Agent",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "struct",
-      "line": 355,
+      "line": 356,
       "summary": "struct Agent",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:005"
@@ -6336,7 +7314,7 @@
       "name": "IntakeOptions",
       "path": "crates/rmm-agent-core/src/commands.rs",
       "kind": "struct",
-      "line": 735,
+      "line": 748,
       "summary": "struct IntakeOptions",
       "related_chunks": [
         "map:crates-rmm-agent-core-src-commands:009"
@@ -6543,33 +7521,43 @@
       ]
     },
     {
+      "name": "InventoryTrigger",
+      "path": "crates/rmm-agent-core/src/telemetry.rs",
+      "kind": "struct",
+      "line": 64,
+      "summary": "struct InventoryTrigger",
+      "related_chunks": [
+        "map:crates-rmm-agent-core-src-telemetry:002"
+      ]
+    },
+    {
       "name": "Intervals",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "struct",
-      "line": 59,
+      "line": 100,
       "summary": "struct Intervals",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:001"
+        "map:crates-rmm-agent-core-src-telemetry:002"
       ]
     },
     {
       "name": "Sink",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "trait",
-      "line": 204,
+      "line": 245,
       "summary": "trait Sink",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:003"
+        "map:crates-rmm-agent-core-src-telemetry:004"
       ]
     },
     {
       "name": "DrainOutcome",
       "path": "crates/rmm-agent-core/src/telemetry.rs",
       "kind": "struct",
-      "line": 212,
+      "line": 253,
       "summary": "struct DrainOutcome",
       "related_chunks": [
-        "map:crates-rmm-agent-core-src-telemetry:003"
+        "map:crates-rmm-agent-core-src-telemetry:004"
       ]
     },
     {
@@ -6626,7 +7614,7 @@
       "name": "CatalogEntry",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "struct",
-      "line": 175,
+      "line": 176,
       "summary": "struct CatalogEntry",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:002"
@@ -6636,7 +7624,7 @@
       "name": "IssueRequest",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "struct",
-      "line": 264,
+      "line": 265,
       "summary": "struct IssueRequest",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:003"
@@ -6646,7 +7634,7 @@
       "name": "IssueResponse",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "struct",
-      "line": 275,
+      "line": 276,
       "summary": "struct IssueResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:003"
@@ -6656,20 +7644,30 @@
       "name": "Issued",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "struct",
-      "line": 283,
+      "line": 284,
       "summary": "struct Issued",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:003"
       ]
     },
     {
+      "name": "ActorInfo",
+      "path": "crates/rmm-api/src/actions.rs",
+      "kind": "struct",
+      "line": 374,
+      "summary": "struct ActorInfo",
+      "related_chunks": [
+        "map:crates-rmm-api-src-actions:004"
+      ]
+    },
+    {
       "name": "ActionRunResponse",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "struct",
-      "line": 493,
+      "line": 605,
       "summary": "struct ActionRunResponse",
       "related_chunks": [
-        "map:crates-rmm-api-src-actions:004"
+        "map:crates-rmm-api-src-actions:005"
       ]
     },
     {
@@ -6733,10 +7731,60 @@
       ]
     },
     {
+      "name": "AuditQuery",
+      "path": "crates/rmm-api/src/audit.rs",
+      "kind": "struct",
+      "line": 26,
+      "summary": "struct AuditQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-audit:001"
+      ]
+    },
+    {
+      "name": "AuditItem",
+      "path": "crates/rmm-api/src/audit.rs",
+      "kind": "struct",
+      "line": 42,
+      "summary": "struct AuditItem",
+      "related_chunks": [
+        "map:crates-rmm-api-src-audit:001"
+      ]
+    },
+    {
+      "name": "AuditPage",
+      "path": "crates/rmm-api/src/audit.rs",
+      "kind": "struct",
+      "line": 63,
+      "summary": "struct AuditPage",
+      "related_chunks": [
+        "map:crates-rmm-api-src-audit:002"
+      ]
+    },
+    {
+      "name": "CallerKind",
+      "path": "crates/rmm-api/src/auth.rs",
+      "kind": "enum",
+      "line": 30,
+      "summary": "enum CallerKind",
+      "related_chunks": [
+        "map:crates-rmm-api-src-auth:001"
+      ]
+    },
+    {
+      "name": "Verified",
+      "path": "crates/rmm-api/src/auth.rs",
+      "kind": "struct",
+      "line": 39,
+      "summary": "struct Verified",
+      "related_chunks": [
+        "map:crates-rmm-api-src-auth:001"
+      ]
+    },
+    {
       "name": "Claims",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 102,
+      "line": 148,
       "summary": "struct Claims",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:002"
@@ -6746,7 +7794,7 @@
       "name": "AuthConfig",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 159,
+      "line": 205,
       "summary": "struct AuthConfig",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:003"
@@ -6756,7 +7804,7 @@
       "name": "Authenticator",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 193,
+      "line": 241,
       "summary": "struct Authenticator",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:003"
@@ -6766,7 +7814,7 @@
       "name": "RoleName",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "trait",
-      "line": 419,
+      "line": 553,
       "summary": "trait RoleName",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:004"
@@ -6776,8 +7824,28 @@
       "name": "Admin",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 426,
+      "line": 562,
       "summary": "struct Admin",
+      "related_chunks": [
+        "map:crates-rmm-api-src-auth:004"
+      ]
+    },
+    {
+      "name": "Technician",
+      "path": "crates/rmm-api/src/auth.rs",
+      "kind": "struct",
+      "line": 571,
+      "summary": "struct Technician",
+      "related_chunks": [
+        "map:crates-rmm-api-src-auth:004"
+      ]
+    },
+    {
+      "name": "Integration",
+      "path": "crates/rmm-api/src/auth.rs",
+      "kind": "struct",
+      "line": 580,
+      "summary": "struct Integration",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:004"
       ]
@@ -6786,10 +7854,140 @@
       "name": "RequireRole",
       "path": "crates/rmm-api/src/auth.rs",
       "kind": "struct",
-      "line": 434,
+      "line": 589,
       "summary": "struct RequireRole",
       "related_chunks": [
         "map:crates-rmm-api-src-auth:004"
+      ]
+    },
+    {
+      "name": "BulkRequest",
+      "path": "crates/rmm-api/src/bulk.rs",
+      "kind": "struct",
+      "line": 42,
+      "summary": "struct BulkRequest",
+      "related_chunks": [
+        "map:crates-rmm-api-src-bulk:001"
+      ]
+    },
+    {
+      "name": "ExecuteRequest",
+      "path": "crates/rmm-api/src/bulk.rs",
+      "kind": "struct",
+      "line": 66,
+      "summary": "struct ExecuteRequest",
+      "related_chunks": [
+        "map:crates-rmm-api-src-bulk:002"
+      ]
+    },
+    {
+      "name": "PreviewDevice",
+      "path": "crates/rmm-api/src/bulk.rs",
+      "kind": "struct",
+      "line": 88,
+      "summary": "struct PreviewDevice",
+      "related_chunks": [
+        "map:crates-rmm-api-src-bulk:002"
+      ]
+    },
+    {
+      "name": "PreviewResponse",
+      "path": "crates/rmm-api/src/bulk.rs",
+      "kind": "struct",
+      "line": 101,
+      "summary": "struct PreviewResponse",
+      "related_chunks": [
+        "map:crates-rmm-api-src-bulk:002"
+      ]
+    },
+    {
+      "name": "ExecuteResponse",
+      "path": "crates/rmm-api/src/bulk.rs",
+      "kind": "struct",
+      "line": 116,
+      "summary": "struct ExecuteResponse",
+      "related_chunks": [
+        "map:crates-rmm-api-src-bulk:002"
+      ]
+    },
+    {
+      "name": "Caller",
+      "path": "crates/rmm-api/src/caller.rs",
+      "kind": "struct",
+      "line": 20,
+      "summary": "struct Caller",
+      "related_chunks": [
+        "map:crates-rmm-api-src-caller:001"
+      ]
+    },
+    {
+      "name": "CatalogQuery",
+      "path": "crates/rmm-api/src/catalog.rs",
+      "kind": "struct",
+      "line": 24,
+      "summary": "struct CatalogQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-catalog:001"
+      ]
+    },
+    {
+      "name": "CatalogItem",
+      "path": "crates/rmm-api/src/catalog.rs",
+      "kind": "struct",
+      "line": 31,
+      "summary": "struct CatalogItem",
+      "related_chunks": [
+        "map:crates-rmm-api-src-catalog:001"
+      ]
+    },
+    {
+      "name": "DeviceQuery",
+      "path": "crates/rmm-api/src/devices.rs",
+      "kind": "struct",
+      "line": 25,
+      "summary": "struct DeviceQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-devices:001"
+      ]
+    },
+    {
+      "name": "AgentBody",
+      "path": "crates/rmm-api/src/devices.rs",
+      "kind": "struct",
+      "line": 48,
+      "summary": "struct AgentBody",
+      "related_chunks": [
+        "map:crates-rmm-api-src-devices:001"
+      ]
+    },
+    {
+      "name": "DeviceItem",
+      "path": "crates/rmm-api/src/devices.rs",
+      "kind": "struct",
+      "line": 62,
+      "summary": "struct DeviceItem",
+      "related_chunks": [
+        "map:crates-rmm-api-src-devices:002"
+      ]
+    },
+    {
+      "name": "DevicePage",
+      "path": "crates/rmm-api/src/devices.rs",
+      "kind": "struct",
+      "line": 92,
+      "summary": "struct DevicePage",
+      "related_chunks": [
+        "map:crates-rmm-api-src-devices:002"
+      ]
+    },
+    {
+      "name": "DeviceDetailBody",
+      "path": "crates/rmm-api/src/devices.rs",
+      "kind": "struct",
+      "line": 103,
+      "summary": "struct DeviceDetailBody",
+      "related_chunks": [
+        "map:crates-rmm-api-src-devices:002"
       ]
     },
     {
@@ -6863,10 +8061,150 @@
       ]
     },
     {
+      "name": "EventQuery",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 73,
+      "summary": "struct EventQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:002"
+      ]
+    },
+    {
+      "name": "EventItem",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 86,
+      "summary": "struct EventItem",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:002"
+      ]
+    },
+    {
+      "name": "EventPage",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 110,
+      "summary": "struct EventPage",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:002"
+      ]
+    },
+    {
+      "name": "RunQuery",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 191,
+      "summary": "struct RunQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:003"
+      ]
+    },
+    {
+      "name": "RunItem",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 211,
+      "summary": "struct RunItem",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:003"
+      ]
+    },
+    {
+      "name": "RunPage",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 240,
+      "summary": "struct RunPage",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:003"
+      ]
+    },
+    {
+      "name": "TokenQuery",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 335,
+      "summary": "struct TokenQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:004"
+      ]
+    },
+    {
+      "name": "TokenItem",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 352,
+      "summary": "struct TokenItem",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:004"
+      ]
+    },
+    {
+      "name": "TokenPage",
+      "path": "crates/rmm-api/src/history.rs",
+      "kind": "struct",
+      "line": 382,
+      "summary": "struct TokenPage",
+      "related_chunks": [
+        "map:crates-rmm-api-src-history:004"
+      ]
+    },
+    {
+      "name": "ClientBody",
+      "path": "crates/rmm-api/src/integration.rs",
+      "kind": "struct",
+      "line": 26,
+      "summary": "struct ClientBody",
+      "related_chunks": [
+        "map:crates-rmm-api-src-integration:001"
+      ]
+    },
+    {
+      "name": "SiteBody",
+      "path": "crates/rmm-api/src/integration.rs",
+      "kind": "struct",
+      "line": 35,
+      "summary": "struct SiteBody",
+      "related_chunks": [
+        "map:crates-rmm-api-src-integration:001"
+      ]
+    },
+    {
+      "name": "ClientResponse",
+      "path": "crates/rmm-api/src/integration.rs",
+      "kind": "struct",
+      "line": 44,
+      "summary": "struct ClientResponse",
+      "related_chunks": [
+        "map:crates-rmm-api-src-integration:001"
+      ]
+    },
+    {
+      "name": "SiteResponse",
+      "path": "crates/rmm-api/src/integration.rs",
+      "kind": "struct",
+      "line": 62,
+      "summary": "struct SiteResponse",
+      "related_chunks": [
+        "map:crates-rmm-api-src-integration:002"
+      ]
+    },
+    {
+      "name": "OffboardResponse",
+      "path": "crates/rmm-api/src/integration.rs",
+      "kind": "struct",
+      "line": 83,
+      "summary": "struct OffboardResponse",
+      "related_chunks": [
+        "map:crates-rmm-api-src-integration:002"
+      ]
+    },
+    {
       "name": "Health",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "struct",
-      "line": 31,
+      "line": 42,
       "summary": "struct Health",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001"
@@ -6876,7 +8214,7 @@
       "name": "ErrorBody",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "struct",
-      "line": 38,
+      "line": 49,
       "summary": "struct ErrorBody",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001"
@@ -6886,7 +8224,7 @@
       "name": "ApiError",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "enum",
-      "line": 45,
+      "line": 56,
       "summary": "enum ApiError",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001"
@@ -6896,10 +8234,40 @@
       "name": "ApiDoc",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "struct",
-      "line": 193,
+      "line": 259,
       "summary": "struct ApiDoc",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:002"
+      ]
+    },
+    {
+      "name": "MetricsQuery",
+      "path": "crates/rmm-api/src/metrics.rs",
+      "kind": "struct",
+      "line": 37,
+      "summary": "struct MetricsQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-metrics:001"
+      ]
+    },
+    {
+      "name": "PointBody",
+      "path": "crates/rmm-api/src/metrics.rs",
+      "kind": "struct",
+      "line": 48,
+      "summary": "struct PointBody",
+      "related_chunks": [
+        "map:crates-rmm-api-src-metrics:001"
+      ]
+    },
+    {
+      "name": "MetricsBody",
+      "path": "crates/rmm-api/src/metrics.rs",
+      "kind": "struct",
+      "line": 63,
+      "summary": "struct MetricsBody",
+      "related_chunks": [
+        "map:crates-rmm-api-src-metrics:002"
       ]
     },
     {
@@ -6966,7 +8334,7 @@
       "name": "GrantRequest",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 147,
+      "line": 137,
       "summary": "struct GrantRequest",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:002"
@@ -6976,7 +8344,7 @@
       "name": "GrantResponse",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 161,
+      "line": 151,
       "summary": "struct GrantResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:002"
@@ -6986,7 +8354,7 @@
       "name": "OpenRequest",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 315,
+      "line": 305,
       "summary": "struct OpenRequest",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:003"
@@ -6996,7 +8364,7 @@
       "name": "OpenResponse",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 328,
+      "line": 318,
       "summary": "struct OpenResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:003"
@@ -7006,7 +8374,7 @@
       "name": "Opened",
       "path": "crates/rmm-api/src/shell.rs",
       "kind": "struct",
-      "line": 339,
+      "line": 329,
       "summary": "struct Opened",
       "related_chunks": [
         "map:crates-rmm-api-src-shell:003"
@@ -7033,10 +8401,20 @@
       ]
     },
     {
-      "name": "AppState",
+      "name": "WebhookKey",
       "path": "crates/rmm-api/src/state.rs",
       "kind": "struct",
       "line": 130,
+      "summary": "struct WebhookKey",
+      "related_chunks": [
+        "map:crates-rmm-api-src-state:002"
+      ]
+    },
+    {
+      "name": "AppState",
+      "path": "crates/rmm-api/src/state.rs",
+      "kind": "struct",
+      "line": 140,
       "summary": "struct AppState",
       "related_chunks": [
         "map:crates-rmm-api-src-state:002"
@@ -7083,6 +8461,76 @@
       ]
     },
     {
+      "name": "CreateWebhookRequest",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "struct",
+      "line": 120,
+      "summary": "struct CreateWebhookRequest",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:002"
+      ]
+    },
+    {
+      "name": "CreateWebhookResponse",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "struct",
+      "line": 132,
+      "summary": "struct CreateWebhookResponse",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:003"
+      ]
+    },
+    {
+      "name": "RotateWebhookResponse",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "struct",
+      "line": 149,
+      "summary": "struct RotateWebhookResponse",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:003"
+      ]
+    },
+    {
+      "name": "WebhookItem",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "struct",
+      "line": 156,
+      "summary": "struct WebhookItem",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:003"
+      ]
+    },
+    {
+      "name": "DeadLetterQuery",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "struct",
+      "line": 381,
+      "summary": "struct DeadLetterQuery",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:004"
+      ]
+    },
+    {
+      "name": "DeadLetterItem",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "struct",
+      "line": 390,
+      "summary": "struct DeadLetterItem",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:004"
+      ]
+    },
+    {
+      "name": "DeadLetterPage",
+      "path": "crates/rmm-api/src/webhooks.rs",
+      "kind": "struct",
+      "line": 414,
+      "summary": "struct DeadLetterPage",
+      "related_chunks": [
+        "map:crates-rmm-api-src-webhooks:004"
+      ]
+    },
+    {
       "name": "DefinitionRow",
       "path": "crates/rmm-db/src/actions.rs",
       "kind": "struct",
@@ -7123,6 +8571,106 @@
       ]
     },
     {
+      "name": "BulkTarget",
+      "path": "crates/rmm-db/src/actions.rs",
+      "kind": "struct",
+      "line": 200,
+      "summary": "struct BulkTarget",
+      "related_chunks": [
+        "map:crates-rmm-db-src-actions:002"
+      ]
+    },
+    {
+      "name": "AuditScope",
+      "path": "crates/rmm-db/src/audit.rs",
+      "kind": "enum",
+      "line": 11,
+      "summary": "enum AuditScope",
+      "related_chunks": [
+        "map:crates-rmm-db-src-audit:001"
+      ]
+    },
+    {
+      "name": "AuditFilter",
+      "path": "crates/rmm-db/src/audit.rs",
+      "kind": "struct",
+      "line": 20,
+      "summary": "struct AuditFilter",
+      "related_chunks": [
+        "map:crates-rmm-db-src-audit:001"
+      ]
+    },
+    {
+      "name": "AuditRow",
+      "path": "crates/rmm-db/src/audit.rs",
+      "kind": "struct",
+      "line": 35,
+      "summary": "struct AuditRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-audit:001"
+      ]
+    },
+    {
+      "name": "Claimed",
+      "path": "crates/rmm-db/src/delivery.rs",
+      "kind": "struct",
+      "line": 19,
+      "summary": "struct Claimed",
+      "related_chunks": [
+        "map:crates-rmm-db-src-delivery:001"
+      ]
+    },
+    {
+      "name": "DeadLetterRow",
+      "path": "crates/rmm-db/src/delivery.rs",
+      "kind": "struct",
+      "line": 40,
+      "summary": "struct DeadLetterRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-delivery:001"
+      ]
+    },
+    {
+      "name": "DeviceFilter",
+      "path": "crates/rmm-db/src/devices.rs",
+      "kind": "struct",
+      "line": 15,
+      "summary": "struct DeviceFilter",
+      "related_chunks": [
+        "map:crates-rmm-db-src-devices:001"
+      ]
+    },
+    {
+      "name": "AgentSummary",
+      "path": "crates/rmm-db/src/devices.rs",
+      "kind": "struct",
+      "line": 34,
+      "summary": "struct AgentSummary",
+      "related_chunks": [
+        "map:crates-rmm-db-src-devices:001"
+      ]
+    },
+    {
+      "name": "DeviceRow",
+      "path": "crates/rmm-db/src/devices.rs",
+      "kind": "struct",
+      "line": 47,
+      "summary": "struct DeviceRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-devices:001"
+      ]
+    },
+    {
+      "name": "DeviceDetail",
+      "path": "crates/rmm-db/src/devices.rs",
+      "kind": "struct",
+      "line": 74,
+      "summary": "struct DeviceDetail",
+      "related_chunks": [
+        "map:crates-rmm-db-src-devices:002"
+      ]
+    },
+    {
       "name": "AgentFilter",
       "path": "crates/rmm-db/src/fleet.rs",
       "kind": "struct",
@@ -7143,13 +8691,123 @@
       ]
     },
     {
+      "name": "EventFilter",
+      "path": "crates/rmm-db/src/history.rs",
+      "kind": "struct",
+      "line": 16,
+      "summary": "struct EventFilter",
+      "related_chunks": [
+        "map:crates-rmm-db-src-history:001"
+      ]
+    },
+    {
+      "name": "EventRow",
+      "path": "crates/rmm-db/src/history.rs",
+      "kind": "struct",
+      "line": 29,
+      "summary": "struct EventRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-history:001"
+      ]
+    },
+    {
+      "name": "RunFilter",
+      "path": "crates/rmm-db/src/history.rs",
+      "kind": "struct",
+      "line": 82,
+      "summary": "struct RunFilter",
+      "related_chunks": [
+        "map:crates-rmm-db-src-history:002"
+      ]
+    },
+    {
+      "name": "RunRow",
+      "path": "crates/rmm-db/src/history.rs",
+      "kind": "struct",
+      "line": 99,
+      "summary": "struct RunRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-history:002"
+      ]
+    },
+    {
+      "name": "TokenState",
+      "path": "crates/rmm-db/src/history.rs",
+      "kind": "enum",
+      "line": 165,
+      "summary": "enum TokenState",
+      "related_chunks": [
+        "map:crates-rmm-db-src-history:003"
+      ]
+    },
+    {
+      "name": "TokenFilter",
+      "path": "crates/rmm-db/src/history.rs",
+      "kind": "struct",
+      "line": 199,
+      "summary": "struct TokenFilter",
+      "related_chunks": [
+        "map:crates-rmm-db-src-history:003"
+      ]
+    },
+    {
+      "name": "TokenRow",
+      "path": "crates/rmm-db/src/history.rs",
+      "kind": "struct",
+      "line": 214,
+      "summary": "struct TokenRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-history:003"
+      ]
+    },
+    {
       "name": "DbError",
       "path": "crates/rmm-db/src/lib.rs",
       "kind": "enum",
-      "line": 24,
+      "line": 32,
       "summary": "enum DbError",
       "related_chunks": [
         "map:crates-rmm-db-src-lib:001"
+      ]
+    },
+    {
+      "name": "MetricPoint",
+      "path": "crates/rmm-db/src/metrics.rs",
+      "kind": "struct",
+      "line": 26,
+      "summary": "struct MetricPoint",
+      "related_chunks": [
+        "map:crates-rmm-db-src-metrics:001"
+      ]
+    },
+    {
+      "name": "ClientRow",
+      "path": "crates/rmm-db/src/psa.rs",
+      "kind": "struct",
+      "line": 12,
+      "summary": "struct ClientRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-psa:001"
+      ]
+    },
+    {
+      "name": "SiteRow",
+      "path": "crates/rmm-db/src/psa.rs",
+      "kind": "struct",
+      "line": 29,
+      "summary": "struct SiteRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-psa:001"
+      ]
+    },
+    {
+      "name": "Upsert",
+      "path": "crates/rmm-db/src/psa.rs",
+      "kind": "enum",
+      "line": 48,
+      "summary": "enum Upsert",
+      "related_chunks": [
+        "map:crates-rmm-db-src-psa:001"
       ]
     },
     {
@@ -7236,7 +8894,7 @@
       "name": "Approval",
       "path": "crates/rmm-db/src/repo.rs",
       "kind": "struct",
-      "line": 333,
+      "line": 336,
       "summary": "struct Approval",
       "related_chunks": [
         "map:crates-rmm-db-src-repo:003"
@@ -7360,6 +9018,36 @@
       "summary": "struct VersionChange",
       "related_chunks": [
         "map:crates-rmm-db-src-telemetry:002"
+      ]
+    },
+    {
+      "name": "NewSubscription",
+      "path": "crates/rmm-db/src/webhooks.rs",
+      "kind": "struct",
+      "line": 24,
+      "summary": "struct NewSubscription",
+      "related_chunks": [
+        "map:crates-rmm-db-src-webhooks:001"
+      ]
+    },
+    {
+      "name": "SubscriptionRow",
+      "path": "crates/rmm-db/src/webhooks.rs",
+      "kind": "struct",
+      "line": 43,
+      "summary": "struct SubscriptionRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-webhooks:001"
+      ]
+    },
+    {
+      "name": "OutboxRow",
+      "path": "crates/rmm-db/src/webhooks.rs",
+      "kind": "struct",
+      "line": 68,
+      "summary": "struct OutboxRow",
+      "related_chunks": [
+        "map:crates-rmm-db-src-webhooks:002"
       ]
     },
     {
@@ -7813,10 +9501,20 @@
       ]
     },
     {
+      "name": "Shape",
+      "path": "crates/rmm-server/src/dev_token.rs",
+      "kind": "struct",
+      "line": 10,
+      "summary": "struct Shape",
+      "related_chunks": [
+        "map:crates-rmm-server-src-dev-token:001"
+      ]
+    },
+    {
       "name": "Kind",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "enum",
-      "line": 74,
+      "line": 75,
       "summary": "enum Kind",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:002"
@@ -7826,7 +9524,7 @@
       "name": "Health",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "struct",
-      "line": 135,
+      "line": 136,
       "summary": "struct Health",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:003"
@@ -7836,7 +9534,7 @@
       "name": "Stats",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "struct",
-      "line": 184,
+      "line": 185,
       "summary": "struct Stats",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:003"
@@ -7846,7 +9544,7 @@
       "name": "Db",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "struct",
-      "line": 246,
+      "line": 247,
       "summary": "struct Db",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:004"
@@ -7856,7 +9554,7 @@
       "name": "Incoming",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "struct",
-      "line": 298,
+      "line": 299,
       "summary": "struct Incoming",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:004"
@@ -7866,7 +9564,7 @@
       "name": "BatchOutcome",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "struct",
-      "line": 307,
+      "line": 308,
       "summary": "struct BatchOutcome",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:005"
@@ -7876,7 +9574,7 @@
       "name": "Processor",
       "path": "crates/rmm-server/src/ingest.rs",
       "kind": "struct",
-      "line": 453,
+      "line": 454,
       "summary": "struct Processor",
       "related_chunks": [
         "map:crates-rmm-server-src-ingest:007"
@@ -7923,6 +9621,46 @@
       ]
     },
     {
+      "name": "GuardConfig",
+      "path": "crates/rmm-server/src/notify/guard.rs",
+      "kind": "struct",
+      "line": 17,
+      "summary": "struct GuardConfig",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-guard:001"
+      ]
+    },
+    {
+      "name": "Refusal",
+      "path": "crates/rmm-server/src/notify/guard.rs",
+      "kind": "enum",
+      "line": 25,
+      "summary": "enum Refusal",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-guard:001"
+      ]
+    },
+    {
+      "name": "Db",
+      "path": "crates/rmm-server/src/notify/worker.rs",
+      "kind": "struct",
+      "line": 52,
+      "summary": "struct Db",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-worker:001"
+      ]
+    },
+    {
+      "name": "Worker",
+      "path": "crates/rmm-server/src/notify/worker.rs",
+      "kind": "struct",
+      "line": 82,
+      "summary": "struct Worker",
+      "related_chunks": [
+        "map:crates-rmm-server-src-notify-worker:002"
+      ]
+    },
+    {
       "name": "Profile",
       "path": "crates/rmm-server/src/profile.rs",
       "kind": "enum",
@@ -7946,7 +9684,7 @@
       "name": "Violation",
       "path": "crates/rmm-server/src/profile.rs",
       "kind": "struct",
-      "line": 55,
+      "line": 57,
       "summary": "struct Violation",
       "related_chunks": [
         "map:crates-rmm-server-src-profile:001"
@@ -8470,6 +10208,16 @@
       "summary": "struct Supervisor",
       "related_chunks": [
         "map:crates-rmm-watchdog-src-supervisor:002"
+      ]
+    },
+    {
+      "name": "Checker",
+      "path": "scripts/check-openapi-compat.py",
+      "kind": "class",
+      "line": 17,
+      "summary": "class Checker",
+      "related_chunks": [
+        "map:scripts-check-openapi-compat:001"
       ]
     }
   ]

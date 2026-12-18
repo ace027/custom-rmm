@@ -355,11 +355,81 @@ async fn technician_polls_own_scope_only(pool: PgPool) {
         poll(&ctx, out_of_scope, tech(PSA)).await,
         StatusCode::NOT_FOUND
     );
-    let integration = bearer(json!({"idtyp": "app", "azp": PSA, "roles": ["RMM.Integration"]}));
-    assert_eq!(
-        poll(&ctx, in_scope, integration).await,
-        StatusCode::FORBIDDEN
+}
+
+fn app_token(roles: Value) -> String {
+    bearer(json!({"idtyp": "app", "azp": PSA, "roles": roles}))
+}
+
+async fn cmd_of(pool: &PgPool, agent: Uuid) -> Uuid {
+    sqlx::query("select cmd_id from tenant.action_run where agent_id = $1")
+        .bind(agent)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        .get(0)
+}
+
+/// Two runs (agents A and B on separate clients); only A's client is PSA-linked.
+async fn linked_a_runs(pool: PgPool) -> (Ctx, Uuid, Uuid) {
+    let ctx = setup(pool).await;
+    assert_eq!(run(&ctx, ctx.agent_a, admin()).await, StatusCode::ACCEPTED);
+    assert_eq!(run(&ctx, ctx.agent_b, admin()).await, StatusCode::ACCEPTED);
+    sqlx::query(
+        "update tenant.client set psa_company_id = 'psa-a'
+         where id = (select client_id from tenant.agent where id = $1)",
+    )
+    .bind(ctx.agent_a)
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    let (a, b) = (
+        cmd_of(&ctx.pool, ctx.agent_a).await,
+        cmd_of(&ctx.pool, ctx.agent_b).await,
     );
+    (ctx, a, b)
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn app_reads_run_on_linked_client(pool: PgPool) {
+    let (ctx, in_scope, _) = linked_a_runs(pool).await;
+    let get = |auth: String| {
+        let req = Request::get(format!("/api/v1/action-runs/{in_scope}"))
+            .header("authorization", auth)
+            .body(Body::empty())
+            .unwrap();
+        call(&ctx.app, req)
+    };
+    let (status, app_body) = get(app_token(json!(["RMM.Integration"]))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, tech_body) = get(tech(PSA)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(app_body, tech_body);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn app_cannot_read_run_on_other_client(pool: PgPool) {
+    let (ctx, _, other) = linked_a_runs(pool).await;
+    // unlinked client: same 404 an out-of-scope technician gets
+    assert_eq!(
+        poll(&ctx, other, app_token(json!(["RMM.Integration"]))).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(poll(&ctx, other, tech(PSA)).await, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn app_without_integration_role_is_forbidden(pool: PgPool) {
+    let (ctx, in_scope, _) = linked_a_runs(pool).await;
+    // the authenticator refuses an app token lacking RMM.Integration before
+    // the handler runs (401, never reaching the run), and a technician-role
+    // app token is refused the same way
+    for roles in [json!([]), json!(["RMM.Technician"])] {
+        assert_eq!(
+            poll(&ctx, in_scope, app_token(roles)).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----

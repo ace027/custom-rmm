@@ -7,6 +7,6 @@
 **Decision (user)**: Open pull requests so CI runs. Use the GitHub MCP tools (`mcp__github__*`); the `gh` CLI is not available in this environment.
 
 ### Action Items
-- [High] Keep an open pull request for the working branch, created with the GitHub MCP tools, so CI runs on every push.
+- [High] Open the pull request into main only at /triad:ship, so CI runs once per phase; during a phase, commit and push to the working branch with no PR open (owner decision 2026-12-18).
 - [High] Before marking a phase shipped, check the PR's CI results; a red `test-windows` or `windows-cross` job blocks the phase like a failing local check.
 - [Medium] When a new working branch starts, open its pull request right after the first push.

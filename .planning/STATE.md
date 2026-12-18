@@ -1,16 +1,17 @@
 # Project State
 
 ## Current Position
-- **Phase**: 14 of 14 (complete)
-- **Status**: Phase 14 shipped (2026-12-18)
-- **Last Activity**: Phase 14 shipped (2026-12-18)
+- **Phase**: 15 of 15 (complete)
+- **Status**: Phase 15 shipped (2026-12-18)
+- **Last Activity**: Phase 15 shipped (2026-12-18)
 
 ## Progress
 ```
-[####################] 100% — 32/32 plans complete
+[####################] 100% — 34/34 plans complete
 ```
 
 ## Recent Decisions
+- Phase 15 adds the RMM prerequisites for the PSA's RMM tab (PSA design 2026-12-18, approach B, phase 0); it blocks PSA phase 25
 - Milestone 2 follows Approach C from the 2026-12-17 design exploration
 - PSA authenticates as an Entra app-only identity with an RMM.Integration app role
 - The PSA is the source of truth for clients and sites, keyed by psa_company_id / psa_site_id
@@ -105,3 +106,16 @@ All phases complete — project review finished!
 - Plan 14-01 (Wave 1): OpenAPI additive-only contract check — Complete
 - Plan 14-02 (Wave 1): Dev tokens for PSA callers and a dev-only webhook receiver path — Complete
 - Plan 14-03 (Wave 2): End-to-end PSA simulator — Complete
+
+## GitHub
+- Phase 15 issue: #8
+
+## Phase 15 Results
+(build started 2026-12-18)
+- Plan 15-01 (Wave 1): App read of single action runs and PSA token-shape tests — PARTIAL: get_action_run now admits App callers, and the PSA token-shape and action-run tests are added. Everything compiles. The auth_classification tests pass, including the 3 new ones. The 3 new obo_actions 
+- Plan 15-01 (Wave 1): App read of single action runs and PSA token-shape tests — Complete
+- Plan 15-02 (Wave 2): Integration-only technician scoping endpoint — PARTIAL: The PUT /api/v1/integration/technicians/{tech_id}/clients endpoint is built, routed, audited and in OpenAPI. All required verification commands pass. The 8 new DB tests compile, but I could not run th
+- Plan 15-02 (Wave 2): Integration-only technician scoping endpoint — Complete
+
+## Quick Tasks
+- 2026-12-18: phase 15 security LOW findings fixed: scoping audit lists added/removed company ids, tech_id limited to [A-Za-z0-9._-]{1,128}, per-technician advisory lock and active-client re-check on insert

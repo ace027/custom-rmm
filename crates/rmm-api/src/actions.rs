@@ -660,7 +660,7 @@ pub async fn read_run(
     responses(
         (status = 200, description = "The run", body = ActionRunResponse),
         (status = 401, description = "Not authenticated", body = ErrorBody),
-        (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
+        (status = 403, description = "User without RMM.Admin/RMM.Technician, or app without RMM.Integration", body = ErrorBody),
         (status = 404, description = "Unknown run or outside the caller's client scope", body = ErrorBody)
     )
 )]
@@ -670,8 +670,10 @@ pub async fn get_action_run(
     Path(cmd_id): Path<Uuid>,
 ) -> Result<Json<ActionRunResponse>, ApiError> {
     let claims = &caller.claims;
-    if caller.kind != CallerKind::User
-        || !(claims.has_role(ROLE_ADMIN) || claims.has_role(ROLE_TECHNICIAN))
+    // App callers are classified App only with RMM.Integration (auth.rs), and
+    // caller.scope limits them to linked active clients.
+    if caller.kind == CallerKind::User
+        && !(claims.has_role(ROLE_ADMIN) || claims.has_role(ROLE_TECHNICIAN))
     {
         return Err(ApiError::Forbidden);
     }

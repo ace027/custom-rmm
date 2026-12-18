@@ -16,6 +16,7 @@
 - [x] Phase 12: Bulk actions with dry run and confirmation (2 plans)
 - [x] Phase 13: Agent resource-budget check in CI (2 plans)
 - [x] Phase 14: API contract check and end-to-end PSA simulator (2 plans)
+- [x] Phase 15: PSA integration prerequisites (2 plans)
 
 ## Phase Details
 
@@ -157,6 +158,18 @@
 - [ ] The simulator syncs a client and site, enrolls an agent, reads device data, runs an OBO action and verifies a signed webhook end to end
 **Plans**: 2
 
+### Phase 15: PSA integration prerequisites
+**Goal**: The RMM-side changes the PSA's RMM tab integration needs before it starts (PSA milestone 6): the PSA app can read action runs for its linked clients, the PSA can write technician-to-client scoping, and the Entra token shapes the PSA will send are proven accepted
+**Requirements**: REQ-16
+**Design**: custom-psa-nolegion .planning/explorations/2026-12-18-rmm-tab-integration-design.md (approach B, phase 0)
+**Recommended Agents**: engineering-security-engineer, engineering-backend-architect, testing-api-tester
+**Success Criteria**:
+- [ ] `GET /api/v1/action-runs/{id}` accepts an app token with RMM.Integration for runs on linked, active clients (matching `list_action_runs`), and still refuses runs on other clients
+- [ ] A new Integration-only endpoint sets a technician's client list (replace semantics, add and remove) using `msp.technician_client`; it is audited, scoped to linked clients, and rejects unknown clients
+- [ ] Tests prove the token shapes the PSA will send are accepted: app-only (RMM.Integration, allowlisted azp) and on-behalf-of user tokens (Technician/Admin, `scp`, `idtyp`, v2) issued to the PSA app; app tokens with a wrong azp, tenant or version are refused (user tokens are not azp-allowlisted: owner decision)
+- [ ] `docs/openapi.json` regenerated (additive only) and the PSA simulator covers the new endpoint
+**Plans**: 2
+
 ## Progress
 
 | Phase | Plans | Completed | Status |
@@ -175,3 +188,4 @@
 | 12 | 2 | 2 | Complete |
 | 13 | 2 | 2 | Complete |
 | 14 | 3 | 3 | Shipped |
+| 15 | 2 | 2 | Shipped |

@@ -43,6 +43,107 @@ pub async fn add_technician_client(
     Ok(res.rows_affected() == 1)
 }
 
+/// Create the technician with an empty display name if missing; never renames.
+pub async fn ensure_technician(tx: &mut Tx<'_>, tech_id: &str) -> Result<()> {
+    sqlx::query("insert into msp.technician (tech_id) values ($1) on conflict do nothing")
+        .bind(tech_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Active clients linked to the given PSA company ids, as `(psa_company_id, id)`
+/// (call under a service scope).
+pub async fn active_clients_by_psa(
+    tx: &mut Tx<'_>,
+    psa_company_ids: &[String],
+) -> Result<Vec<(String, Uuid)>> {
+    let rows = sqlx::query(
+        "select psa_company_id, id from tenant.client
+         where psa_company_id = any($1) and status = 'active'",
+    )
+    .bind(psa_company_ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|r| (r.get("psa_company_id"), r.get("id")))
+        .collect())
+}
+
+/// PSA company ids of the given clients, sorted (call under a service scope).
+pub async fn psa_company_ids(tx: &mut Tx<'_>, client_ids: &[Uuid]) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "select psa_company_id from tenant.client
+         where id = any($1) and psa_company_id is not null order by 1",
+    )
+    .bind(client_ids)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
+/// Serialize writers of one technician's grants until commit or rollback.
+pub async fn lock_technician(tx: &mut Tx<'_>, tech_id: &str) -> Result<()> {
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended('rmm.technician_clients:' || $1, 0))",
+    )
+    .bind(tech_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// The technician's current display name, if the technician exists.
+pub async fn technician_display_name(tx: &mut Tx<'_>, tech_id: &str) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("select display_name from msp.technician where tech_id = $1")
+            .bind(tech_id)
+            .fetch_optional(&mut **tx)
+            .await?,
+    )
+}
+
+/// Make `client_ids` exactly the PSA-linked clients the technician may act on;
+/// grants on clients without a `psa_company_id` are left alone. Returns the
+/// client ids `(added, removed)`, or `None` when a requested client is no
+/// longer active and PSA-linked (the caller must roll back). Call after
+/// `lock_technician`.
+pub async fn set_technician_clients(
+    tx: &mut Tx<'_>,
+    tech_id: &str,
+    client_ids: &[Uuid],
+) -> Result<Option<(Vec<Uuid>, Vec<Uuid>)>> {
+    let removed = sqlx::query_scalar(
+        "delete from msp.technician_client tc using tenant.client c
+         where tc.client_id = c.id and c.psa_company_id is not null
+           and tc.tech_id = $1 and tc.client_id <> all($2)
+         returning tc.client_id",
+    )
+    .bind(tech_id)
+    .bind(client_ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    let row = sqlx::query(
+        "with ok as (
+             select id from tenant.client
+             where id = any($2) and psa_company_id is not null and status = 'active'
+         ), ins as (
+             insert into msp.technician_client (tech_id, client_id)
+             select $1, id from ok on conflict do nothing returning client_id
+         )
+         select (select count(*) from ok) as eligible, array(select client_id from ins) as added",
+    )
+    .bind(tech_id)
+    .bind(client_ids)
+    .fetch_one(&mut **tx)
+    .await?;
+    let eligible: i64 = row.get("eligible");
+    if usize::try_from(eligible) != Ok(client_ids.len()) {
+        return Ok(None);
+    }
+    Ok(Some((row.get("added"), removed)))
+}
+
 /// Store a fresh challenge valid for `ttl_secs` (database clock); returns its id.
 pub async fn insert_challenge(
     tx: &mut Tx<'_>,

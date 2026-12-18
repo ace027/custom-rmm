@@ -30,6 +30,7 @@ The user's own PSA (integration identity and technician-facing interface), techn
 - REQ-13: Bulk actions on one client: dry-run preview, short-lived confirmation token, configurable device cap (default 50), staggered dispatch, one audited action run per device
 - REQ-14: CI agent resource-budget check failing on idle memory or inventory-scan CPU regression beyond a set margin over the recorded baseline (~5.7 MB idle, <0.5% CPU during scan on Windows)
 - REQ-15: OpenAPI contract check in CI (additive-only within v1) and an end-to-end PSA simulator script exercising sync, reads, OBO actions and webhook receipt
+- REQ-16: PSA integration prerequisites: app read of single action runs on linked clients, an Integration-only technician-to-client scoping endpoint, and tests proving the PSA's app-only and on-behalf-of token shapes are accepted
 
 ### Out of Scope
 - Creating or signing catalog definitions or scripts on the server; script.run

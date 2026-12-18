@@ -165,6 +165,42 @@ async fn user_token_never_reaches_integration_route() {
     );
 }
 
+// User tokens are deliberately not azp-allowlisted (owner decision, phase 15
+// context): the PSA's on-behalf-of token is a User; azp only feeds `via`.
+#[tokio::test]
+async fn obo_user_token_from_psa_app_is_user() {
+    let app = app().await;
+    let mut c = user_claims();
+    c["azp"] = json!(APP_ID);
+    c["roles"] = json!(["RMM.Technician"]);
+    assert!(c.get("idtyp").is_none());
+    assert_eq!(status(&app, "/tech", &c).await, StatusCode::OK);
+    assert_eq!(
+        status(&app, "/integration", &c).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(status(&app, "/admin", &c).await, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn psa_app_only_token_is_app() {
+    let app = app().await;
+    let c = app_claims();
+    assert!(c.get("scp").is_none());
+    assert_eq!(c["idtyp"], "app");
+    assert_eq!(status(&app, "/integration", &c).await, StatusCode::OK);
+    assert_eq!(status(&app, "/tech", &c).await, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn psa_app_only_token_without_integration_role_is_refused() {
+    let app = app().await;
+    let c = with(app_claims(), "roles", json!(["RMM.Technician"]));
+    for path in ["/admin", "/tech", "/integration"] {
+        assert_eq!(status(&app, path, &c).await, StatusCode::UNAUTHORIZED);
+    }
+}
+
 #[tokio::test]
 async fn rejected_tokens_get_401_on_every_route() {
     let app = app().await;

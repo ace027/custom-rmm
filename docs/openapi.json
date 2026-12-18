@@ -181,7 +181,7 @@
             }
           },
           "403": {
-            "description": "Integration identity or missing RMM.Admin/RMM.Technician",
+            "description": "User without RMM.Admin/RMM.Technician, or app without RMM.Integration",
             "content": {
               "application/json": {
                 "schema": {
@@ -2476,6 +2476,83 @@
           },
           "412": {
             "description": "If-Match does not match the stored version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/integration/technicians/{tech_id}/clients": {
+      "put": {
+        "tags": [
+          "integration"
+        ],
+        "summary": "Replace the clients a technician may act on, by PSA company id.",
+        "operationId": "put_technician_clients",
+        "parameters": [
+          {
+            "name": "tech_id",
+            "in": "path",
+            "description": "Technician id (Entra oid)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TechnicianClientsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "List replaced (or unchanged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TechnicianClientsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Integration app token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid tech_id, or PSA company ids unknown, unlinked or offboarded; nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -5179,6 +5256,64 @@
             "type": "integer",
             "format": "int64",
             "description": "Version, also the ETag."
+          }
+        }
+      },
+      "TechnicianClientsBody": {
+        "type": "object",
+        "description": "Body of a technician scoping request.",
+        "required": [
+          "psa_company_ids"
+        ],
+        "properties": {
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name; omitted keeps the stored one (empty for a new technician)."
+          },
+          "psa_company_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "PSA company ids the technician may act on; replaces the stored list."
+          }
+        }
+      },
+      "TechnicianClientsResponse": {
+        "type": "object",
+        "description": "A technician's client list after the change.",
+        "required": [
+          "tech_id",
+          "psa_company_ids",
+          "added",
+          "removed"
+        ],
+        "properties": {
+          "added": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Clients added by this call.",
+            "minimum": 0
+          },
+          "psa_company_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "PSA company ids now in the list, sorted."
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Clients removed by this call.",
+            "minimum": 0
+          },
+          "tech_id": {
+            "type": "string",
+            "description": "Technician id."
           }
         }
       },

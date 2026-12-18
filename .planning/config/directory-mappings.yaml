@@ -1,12 +1,12 @@
-generated: "2026-12-17"
+generated: "2026-12-18"
 source: CODEBASE.md
 version: "1.0"
 mappings:
   tests:
     paths:
       - crates/rmm-agent-core/tests
-      - crates/rmm-watchdog/tests
       - crates/rmm-api/tests
+      - crates/rmm-watchdog/tests
     priority: 10
     pattern: "crates/rmm-agent-core/tests/**"
     description: tests files

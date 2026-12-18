@@ -221,3 +221,16 @@ agent: ship-pipeline
 result: success
 pr: N/A
 verification: 8/8 passed
+| O-173 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | 15 | 15-01 | engineering-security-engineer | implementation | failed | 5 | psa-integration-prerequisites, engineering | App read of single action runs and PSA token-shape tests: Partial |
+| O-174 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | 15 | 15-01 | engineering-security-engineer | implementation | success | 2 | psa-integration-prerequisites, engineering | App read of single action runs and PSA token-shape tests: Complete |
+| O-175 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | 15 | 15-02 | engineering-backend-architect | implementation | failed | 5 | psa-integration-prerequisites, engineering | Integration-only technician scoping endpoint: Partial |
+| O-176 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | 15 | 15-02 | engineering-backend-architect | implementation | success | 2 | psa-integration-prerequisites, engineering | Integration-only technician scoping endpoint: Complete |
+| O-177 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | 15 | 15-00 | testing-qa-verification-specialist | quality-review | success | 2 | review, testing | Phase 15 review PASSED in 1 cycle(s), 0 finding(s) |
+| O-178 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | 15 | 15-00 | design-ui-designer | quality-review | success | 3 | review, design | Phase 15 review PASSED in 1 cycle(s), 0 finding(s) |
+
+## Phase 15 — Shipped 2026-12-18
+task_type: ship
+agent: ship-pipeline
+result: success
+pr: N/A
+verification: 9/9 passed
