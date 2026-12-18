@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install PC/SC headers (rmm-sign card backend)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpcsclite-dev pkg-config
       - uses: Swatinem/rust-cache@v2
@@ -34,6 +36,24 @@ jobs:
       - run: scripts/test-layering.sh
       - run: scripts/check-prod-profile.sh
       - run: cargo run -q -p xtask -- openapi --check
+      - name: OpenAPI contract is additive-only
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          bash scripts/test-openapi-compat.sh
+          if [ "$EVENT" = pull_request ]; then
+            git fetch origin "$BASE_REF"
+            base=$(git merge-base HEAD "origin/$BASE_REF")
+          else
+            base=HEAD^
+          fi
+          tmp=$(mktemp)
+          if ! git show "$base:docs/openapi.json" > "$tmp"; then
+            echo "no docs/openapi.json at $base; skipping compatibility check"
+            exit 0
+          fi
+          python3 -I scripts/check-openapi-compat.py "$tmp" docs/openapi.json
       - uses: actions/upload-artifact@v4
         with:
           name: openapi
