@@ -14,6 +14,10 @@ It runs `scripts/dev-up.sh`, the same bring-up as local dev.
 4. Install what `scripts/dev-up.sh` checks for: docker with the compose and buildx plugins,
    Rust (`cargo`), `openssl`, `curl`, `pkg-config`, `libpcsclite-dev`. Passwordless sudo
    (or running as root) lets it chown the key files to uid 10001.
+5. Let the runner user own `/srv/rmm`, because the deploy writes the env file back:
+   `sudo chown <runner-user> /srv/rmm`. Without passwordless sudo, chown the keys by hand
+   (`dev-up.sh` warns about this):
+   `sudo chown 10001:10001 <checkout>/deploy/dev/{recording,webhook}.key`.
 
 ## Server env file
 Never in git. Create it from the example and set real secrets:
@@ -26,6 +30,11 @@ Each deploy copies it to `deploy/.env`, runs `dev-up.sh`, and copies it back so 
 values (auth issuer seed, root public keys) persist. The deploy fails with a clear message
 if the file is missing. Certs and keys live in `deploy/dev` in the runner workspace, which
 the workflow keeps between runs (`clean: false`).
+
+The dev TLS cert covers `localhost`, `rmm.local` and `127.0.0.1`. To reach the server by
+another name or IP, set `RMM_DEV_CERT_SANS=IP:192.168.250.10` (plus any DNS name used,
+comma-separated) in `/srv/rmm/.env`; the next deploy reissues the server cert with the
+same CA, so machines that already trust the CA need no change.
 
 ## Sharing the VM with the PSA
 The PSA proxy takes host ports 80 and 443, so set `RMM_HTTPS_PORT=8443` in `/srv/rmm/.env`.
