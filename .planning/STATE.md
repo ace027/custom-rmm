@@ -118,5 +118,6 @@ All phases complete — project review finished!
 - Plan 15-02 (Wave 2): Integration-only technician scoping endpoint — Complete
 
 ## Quick Tasks
+- 2026-12-19: dev manifest console rp_id/origins configurable (RMM_CONSOLE_RP_ID, RMM_CONSOLE_ORIGINS in deploy/.env) so the PSA origin can co-sign shells
 - 2026-12-18: phase 15 security LOW findings fixed: scoping audit lists added/removed company ids, tech_id limited to [A-Za-z0-9._-]{1,128}, per-technician advisory lock and active-client re-check on insert
 - 2026-12-19: dev TLS cert takes extra SANs from RMM_DEV_CERT_SANS (e.g. IP:192.168.250.10) and reissues only the server cert under the same CA; dev-server doc lists the two manual chown steps

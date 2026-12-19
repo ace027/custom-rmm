@@ -336,6 +336,17 @@ when missing). The dev AAGUID is `726d6d2d6465762d66616b652d6b6579`
 without `RMM_AUTH_ALLOW_DEV=1`, and a techlist holding such a credential can be
 signed only with `rmm-sign ... --allow-aaguid`.
 
+The manifest's `console_rp_id` and `console_origins` default to `localhost` and
+`https://localhost`. For a PSA running the ceremonies on its own origin, set
+`RMM_CONSOLE_RP_ID` (the PSA host) and `RMM_CONSOLE_ORIGINS` (comma-separated
+`https://host[:port]`, all under that rp_id) in the environment or
+`deploy/.env`, for example `psa.rmmdev.internal` and
+`https://psa.rmmdev.internal,https://localhost`. Keep `https://localhost` for
+`scripts/e2e-shell.sh`: the fake authenticator takes rp_id from the grant and
+signs with origin `https://localhost`, which agents match exactly against the
+list. Changing either value re-signs the manifest on the next `dev-up.sh`,
+which uploads it; agents pick it up within 15 minutes.
+
 By hand, with a dev token `$TECH_TOKEN` for the technician (`rmm-server
 dev-token --role RMM.Technician --sub alice`):
 
