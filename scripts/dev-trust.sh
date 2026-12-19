@@ -97,6 +97,35 @@ cmd_id=$(sed -n 's/^key_id=//p' "$dir/command.pub")
 [[ -n $rel_pub && -n $rel_id ]] || { echo "error: cannot read release key" >&2; exit 1; }
 [[ -n $root_pub && -n $cat_pub && -n $cmd_pub && -n $cmd_id ]] || { echo "error: cannot read key material" >&2; exit 1; }
 
+# Console WebAuthn rp_id and origins: environment, else deploy/.env, else the
+# defaults. Agents reject a shell assertion unless both match the manifest.
+envval() { # key default
+  local v=${!1:-}
+  [[ -n $v || ! -f deploy/.env ]] || v=$(sed -n "s/^$1=//p" deploy/.env | tail -n 1)
+  echo "${v:-$2}"
+}
+rp_id=$(envval RMM_CONSOLE_RP_ID localhost)
+origins=$(envval RMM_CONSOLE_ORIGINS https://localhost)
+[[ $rp_id =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] \
+  || { echo "error: RMM_CONSOLE_RP_ID '$rp_id' must be a bare hostname (no scheme, port or path)" >&2; exit 2; }
+origins_json=
+IFS=, read -ra origin_list <<<"$origins"
+for o in "${origin_list[@]}"; do
+  [[ $o =~ ^https://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]+)?$ ]] \
+    || { echo "error: RMM_CONSOLE_ORIGINS entry '$o' must look like https://host[:port] (no path)" >&2; exit 2; }
+  origins_json+="${origins_json:+, }\"$o\""
+done
+[[ -n $origins_json ]] || { echo "error: RMM_CONSOLE_ORIGINS is empty" >&2; exit 2; }
+rp_line="  \"console_rp_id\": \"$rp_id\","
+origins_line="  \"console_origins\": [$origins_json],"
+
+# A changed rp_id or origin list re-signs, as the unsigned manifest.json
+# written below is the record of what was signed.
+if [[ -z $force ]] && ! { grep -qxF "$rp_line" "$dir/manifest.json" && grep -qxF "$origins_line" "$dir/manifest.json"; } 2>/dev/null; then
+  [[ ! -f $dir/manifest.env ]] || log "console rp_id/origins changed; re-signing"
+  force=1
+fi
+
 if [[ -z $force && -f $dir/manifest.env && -f $dir/revocations.env && -f $dir/printing.spooler-restart.env ]]; then
   log "trust documents already signed (use --force to re-sign)"
   echo "ROOT_PUBKEYS=$root_pub"
@@ -144,8 +173,8 @@ cat >"$dir/manifest.json" <<JSON
   ],
   "thresholds": {"catalog": 1, "artifact-revoke": 1, "techlist": 1, "release": 1, "command": 1},
   "revoked_keys": [],
-  "console_rp_id": "localhost",
-  "console_origins": ["https://localhost"],
+$rp_line
+$origins_line
   "capability_ceiling": ["service", "files.write"],
   "revocation_mirrors": []
 }
