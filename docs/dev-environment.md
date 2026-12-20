@@ -431,3 +431,22 @@ private, loopback or link-local addresses; every other host keeps the normal
 rules, and a host missing from the allowlist is still refused. Outside
 `RMM_PROFILE=dev` the worker ignores the variable and `check-config --role
 notify` fails if it is set.
+
+### A dev PSA on the same host as the receiver
+
+The webhook API accepts only `https://` URLs, so a PSA served by its own Caddy
+under a private name (for example `psa.rmmdev.internal` with Caddy's local CA)
+needs three settings in `deploy/.env`:
+
+- `RMM_NOTIFY_RECEIVER_HOST=psa.rmmdev.internal` maps that name to the host
+  gateway inside `notify`.
+- `RMM_WEBHOOK_HOST_ALLOWLIST` and `RMM_NOTIFY_DEV_RECEIVER_HOSTS` both list
+  the same name.
+- `RMM_NOTIFY_CA_BUNDLE` names a host file holding the system CAs plus the
+  receiver's CA. `notify` reads it through `SSL_CERT_FILE`. The default is the
+  host's `/etc/ssl/certs/ca-certificates.crt`, so on a host without that file
+  (macOS) set it explicitly.
+
+  ```sh
+  cat /etc/ssl/certs/ca-certificates.crt <(docker exec psa-dev-proxy-1 cat /data/caddy/pki/authorities/local/root.crt) > /srv/rmm/notify-ca.pem
+  ```
