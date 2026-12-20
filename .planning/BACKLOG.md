@@ -29,6 +29,44 @@ Items for a future milestone. Planning reads this when a new milestone is define
 - A stale device with no live agent can be removed or archived from the list.
 - The PSA asset sync keeps one asset per physical device after a merge.
 
+## FR-3: Live Windows management tools
+
+**Requested:** 2026-12-20 by the owner. PSA side: FR-4 in the PSA backlog (the pages).
+
+These are interactive, technician-gated sessions, like the shell: a hardware-key grant, the techlist scope check, audited, and recorded where it makes sense.
+- **Service manager:** list services with status and start type. Start, stop, restart, and change the start type.
+- **Process manager:** list processes with CPU, memory, user and path, refreshed live. End a process or process tree.
+- **Registry editor:** browse hives and keys. Create, edit and delete values and keys. Every write is audited with its before and after values.
+
+**Open question:** should these be new agent session types over the shell relay, or signed one-shot actions? Live views favour a session.
+
+## FR-4: Author signed actions from the PSA
+
+**Requested:** 2026-12-20 by the owner. PSA side: FR-5 in the PSA backlog.
+
+**Problem:** A catalog action has to be built and signed offline with `rmm-sign`, then uploaded.
+
+**Want:** create or edit an action in the PSA (script, parameters, platform, rollback), then sign and publish it from there.
+
+**Constraint:** the signing key must stay off the API server. Options: a separate signing service, or a WebAuthn/hardware-key-backed approval that a signer process acts on. This needs a design decision before planning.
+
+## FR-5: Shell as SYSTEM or as the signed-in user (Windows)
+
+**Requested:** 2026-12-20 by the owner.
+
+**Today:** the shell runs as whatever account the agent runs under. A hand-started dev agent runs as the user; the installed service runs as SYSTEM.
+
+**Want:** a choice when opening the shell, SYSTEM or the interactive user (the latter via `WTSQueryUserToken` and `CreateProcessAsUser`). The choice shows in the grant, the audit and the recording. A SYSTEM shell may need a stricter role.
+
+## FR-6: Windows patching, including third-party apps
+
+**Requested:** 2026-12-20 by the owner. PSA side: FR-6 in the PSA backlog.
+
+- **OS updates** (Windows Update Agent API): scan, list missing updates by classification, approve or defer, install on a schedule or maintenance window, and control reboots.
+- **Third-party apps through winget:** list upgradable apps and upgrade them by policy. This runs as SYSTEM, so the machine-scope winget path is needed.
+- **Policies** per client or site: auto-approve rules, maintenance windows and reboot behaviour.
+- Results feed the inventory and webhooks, so the PSA can report compliance and open tickets on failures.
+
 ## Smaller items
 
 - **Reject leaves a device Pending review (issue #14):** `reject_device` revokes agents but does not change the device status. For the next coding session.
