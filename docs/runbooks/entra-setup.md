@@ -3,7 +3,8 @@
 The RMM API accepts Microsoft Entra ID (Azure AD) v2.0 access tokens from
 technicians. The API validates the token itself (RS256 only, signature from the
 tenant JWKS, `iss`, `aud`, `exp`/`nbf` with 60 s leeway) and authorizes by the
-`roles` claim. Administrative routes need the app role `RMM.Admin`.
+`roles` claim. Administrative routes need the app role `RMM.Admin`;
+technician routes accept `RMM.Technician` or `RMM.Admin`.
 
 ## 1. Register the API application
 
@@ -15,32 +16,50 @@ tenant JWKS, `iss`, `aud`, `exp`/`nbf` with 60 s leeway) and authorizes by the
 ## 2. Expose an API
 
 1. Expose an API > Application ID URI > Set. Use `api://<application-client-id>`
-   (or a verified domain URI). This value is the token audience.
-2. In Manifest, set `requestedAccessTokenVersion` to `2` under `api`
+   (or a verified domain URI). Clients request scopes with this URI, but for v2
+   tokens the token `aud` is the **Application (client) ID** GUID, not the URI.
+   `RMM_ENTRA_AUDIENCE` is that GUID.
+2. Expose an API > Add a scope: name `access_as_user`, Who can consent "Admins
+   and users", state Enabled. The PSA's delegated technician sign-in requires it.
+3. In Manifest, set `requestedAccessTokenVersion` to `2` under `api`
    (`accessTokenAcceptedVersion` in the legacy manifest). v1 tokens use a
    different issuer and are rejected.
 
-## 3. Create the app role
+## 3. Create the app roles
 
-1. App roles > Create app role.
-2. Display name `RMM Admin`, allowed member types `Users/Groups`, value
-   `RMM.Admin`, description "Administer the RMM", enable. Save.
-3. Enterprise applications > `RMM API` > Users and groups > Add user/group,
-   assign the technicians (or a group) to `RMM Admin`.
-4. Enterprise applications > `RMM API` > Properties > "Assignment required" =
+1. App roles > Create app role, three times (enable each, then save):
+
+   | Display name | Allowed member types | Value |
+   | --- | --- | --- |
+   | `RMM Admin` | Users/Groups | `RMM.Admin` |
+   | `RMM Technician` | Users/Groups | `RMM.Technician` |
+   | `RMM Integration` | Applications | `RMM.Integration` |
+
+2. Enterprise applications > `RMM API` > Users and groups > Add user/group,
+   assign the technicians (or a group) to `RMM Admin` or `RMM Technician`.
+3. Enterprise applications > `RMM API` > Properties > "Assignment required" =
    Yes, so only assigned users can obtain tokens.
 
-A client application (the console) that signs technicians in needs its own
-registration with API permission to `RMM API` and requests the scope
-`api://<application-client-id>/.default`. The resulting access token carries
-`roles: ["RMM.Admin"]`.
+Client applications need their own registrations with API permissions to
+`RMM API` (API permissions > Add a permission; "My APIs" lists only apps you
+own, otherwise use "APIs my organization uses" and search the client ID), then
+grant admin consent:
+
+- The PSA staff app gets the Delegated permission `access_as_user` and signs
+  technicians in with scope `api://<application-client-id>/access_as_user`
+  (plus `openid offline_access`). The token carries `scp` and the user's `roles`.
+- The app whose credentials are in the PSA RMM integration gets the Application
+  permission `RMM.Integration` and requests
+  `api://<application-client-id>/.default` (app-only). Its client ID must be in
+  `RMM_INTEGRATION_APP_IDS`.
 
 ## 4. Configure the server
 
 | Variable | Value |
 | --- | --- |
 | `RMM_ENTRA_TENANT_ID` | Directory (tenant) ID. Enables Entra validation. |
-| `RMM_ENTRA_AUDIENCE` | Application ID URI, exactly as in the token `aud` claim. |
+| `RMM_ENTRA_AUDIENCE` | The RMM API app's Application (client) ID GUID, as in the v2 token `aud` claim. |
+| `RMM_INTEGRATION_APP_IDS` | Comma-separated client IDs of PSA integration apps allowed to present app tokens. |
 
 The API fetches
 `https://login.microsoftonline.com/<tenant>/v2.0/.well-known/openid-configuration`,
