@@ -109,7 +109,7 @@ services:
       # Online command key; scripts/dev-trust.sh creates it.
       RMM_COMMAND_KEY_FILE: /run/rmm-trust/command.seed
       RMM_ENTRA_TENANT_ID: ${RMM_ENTRA_TENANT_ID:-}
-      RMM_ENTRA_AUDIENCE: api://rmm-dev
+      RMM_ENTRA_AUDIENCE: ${RMM_ENTRA_AUDIENCE:-api://rmm-dev}
       # Dev issuer for `rmm-server dev-token`; never enable outside dev.
       RMM_AUTH_ALLOW_DEV: "1"
       RMM_AUTH_DEV_PUBKEY_FILE: /run/rmm-auth/dev-pub.pem

@@ -258,8 +258,8 @@ Or with the sqlite3 CLI: `sudo sqlite3 <state-dir>/agent-store.db 'select count(
 
 ## Technician tokens in dev
 
-The api service runs with `RMM_AUTH_ALLOW_DEV=1`, audience `api://rmm-dev`,
-and a dev RS256 key pair that `dev-up.sh` generates in the gitignored
+The api service runs with `RMM_AUTH_ALLOW_DEV=1`, audience `api://rmm-dev` (override with
+`RMM_ENTRA_AUDIENCE` in `deploy/.env`), and a dev RS256 key pair that `dev-up.sh` generates in the gitignored
 `deploy/dev/auth` (mounted read-only at `/run/rmm-auth`). Mint a token and
 call the admin API:
 
