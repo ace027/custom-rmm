@@ -1,21 +1,21 @@
 # Codebase Map
 
-**Analyzed:** 2026-12-18
-**Generated At:** 2026-12-18T05:18:01Z
+**Analyzed:** 2026-12-20
+**Generated At:** 2026-12-20T12:07:35Z
 **Map Schema Version:** 2.0
-**Analyzed Commit:** d6947fb
-**Source File Count:** 184
-**Source Fingerprint:** bd4b7579eaed2a7f
+**Analyzed Commit:** 58b8fcd
+**Source File Count:** 185
+**Source Fingerprint:** 0f94010650853d8e
 **Scope:** project-root
 **Root:** /home/user/custom-rmm
-**Confidence:** MEDIUM: computed data was checked against entry points, CI, dev scripts and auth.rs, and wrong flags were corrected; fan-in was not computed and `auth.rs` was only grepped, not read in full.
+**Confidence:** MEDIUM
 
 ```yaml
 map_schema_version: "2.0"
-generated_at: "2026-12-18T05:18:01Z"
-analyzed_commit: d6947fb
-source_file_count: 184
-source_fingerprint: bd4b7579eaed2a7f
+generated_at: "2026-12-20T12:07:35Z"
+analyzed_commit: "58b8fcd"
+source_file_count: 185
+source_fingerprint: "0f94010650853d8e"
 source_fingerprint_kind: content
 scope: project-root
 ```
@@ -32,7 +32,7 @@ scope: project-root
 ## Language Distribution
 | Extension | File Count | % of Codebase |
 |-----------|------------|---------------|
-| .rs | 182 | 99% |
+| .rs | 183 | 99% |
 | .py | 2 | 1% |
 
 ## Detected Stack
@@ -46,7 +46,7 @@ scope: project-root
 - **File naming**: lowercase
 - **Module structure**: Monorepo
 - **Config location**: none detected
-- **Test approach**: separate test directories (108 test files)
+- **Test approach**: separate test directories (109 test files)
 - **Import style**: package / absolute
 - **Linting/formatting**: none detected
 
@@ -145,7 +145,7 @@ Direct dependencies: see manifest. Package manager not available or no lockfile 
 - Do not edit applied migrations 0001-0008; add new ones. No AI on endpoints, no server-created signed definitions, no obfuscation or `-EncodedCommand`, no n8n, no web UI in this repo.
 
 ## Dependency Graph
-**Files analyzed**: 184 | **Internal edges**: 0 | **External deps**: 422
+**Files analyzed**: 185 | **Internal edges**: 0 | **External deps**: 422
 
 ### Fan-out (most imports)
 _None detected_
@@ -174,12 +174,13 @@ _None detected_
 No web framework detected or no HTTP route definitions found.
 
 ## Config & Environment
-**Config files**: 3 detected | **Env variables**: 0 referenced | **Sensitive vars**: 0
+**Config files**: 4 detected | **Env variables**: 0 referenced | **Sensitive vars**: 0
 
 ### Config Files
 | File |
 |------|
 | `.github/workflows/ci.yml` |
+| `.github/workflows/deploy-dev.yml` |
 | `deploy/.env.example` |
 | `deploy/.env.production.example` |
 

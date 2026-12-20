@@ -1,10 +1,10 @@
 {
   "metadata": {
     "map_schema_version": "2.0",
-    "generated_at": "2026-12-18T05:18:01Z",
-    "analyzed_commit": "d6947fb",
-    "source_file_count": 184,
-    "source_fingerprint": "bd4b7579eaed2a7f",
+    "generated_at": "2026-12-20T12:07:35Z",
+    "analyzed_commit": "58b8fcd",
+    "source_file_count": 185,
+    "source_fingerprint": "0f94010650853d8e",
     "scope": "project-root"
   },
   "entry_points": [],
@@ -644,7 +644,7 @@
       "name": "router",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "fn",
-      "line": 266,
+      "line": 269,
       "summary": "fn router",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:002"
@@ -2012,7 +2012,7 @@
       "name": "actions.rs",
       "path": "crates/rmm-api/src/actions.rs",
       "kind": "module",
-      "summary": "Rust module, 682 lines",
+      "summary": "Rust module, 684 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-actions:001",
         "map:crates-rmm-api-src-actions:002",
@@ -2180,19 +2180,18 @@
       "name": "integration.rs",
       "path": "crates/rmm-api/src/integration.rs",
       "kind": "module",
-      "summary": "Rust module, 388 lines",
+      "summary": "Rust module, 525 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-integration:001",
         "map:crates-rmm-api-src-integration:002",
-        "map:crates-rmm-api-src-integration:003",
-        "map:crates-rmm-api-src-integration:004"
+        "map:crates-rmm-api-src-integration:003"
       ]
     },
     {
       "name": "lib.rs",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "module",
-      "summary": "Rust module, 445 lines",
+      "summary": "Rust module, 453 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:001",
         "map:crates-rmm-api-src-lib:002",
@@ -2433,7 +2432,7 @@
       "name": "shell.rs",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "module",
-      "summary": "Rust module, 506 lines",
+      "summary": "Rust module, 607 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:001",
         "map:crates-rmm-db-src-shell:002",
@@ -3580,6 +3579,18 @@
       ]
     },
     {
+      "name": "integration_technicians.rs",
+      "path": "crates/rmm-api/tests/integration_technicians.rs",
+      "kind": "test",
+      "summary": "test file",
+      "related_chunks": [
+        "map:crates-rmm-api-tests-integration-technicians:001",
+        "map:crates-rmm-api-tests-integration-technicians:002",
+        "map:crates-rmm-api-tests-integration-technicians:003",
+        "map:crates-rmm-api-tests-integration-technicians:004"
+      ]
+    },
+    {
       "name": "metrics.rs",
       "path": "crates/rmm-api/tests/metrics.rs",
       "kind": "test",
@@ -3598,7 +3609,8 @@
       "related_chunks": [
         "map:crates-rmm-api-tests-obo-actions:001",
         "map:crates-rmm-api-tests-obo-actions:002",
-        "map:crates-rmm-api-tests-obo-actions:003"
+        "map:crates-rmm-api-tests-obo-actions:003",
+        "map:crates-rmm-api-tests-obo-actions:004"
       ]
     },
     {
@@ -4165,6 +4177,13 @@
     {
       "name": "ci.yml",
       "path": ".github/workflows/ci.yml",
+      "kind": "config",
+      "summary": "configuration file",
+      "related_chunks": []
+    },
+    {
+      "name": "deploy-dev.yml",
+      "path": ".github/workflows/deploy-dev.yml",
       "kind": "config",
       "summary": "configuration file",
       "related_chunks": []
@@ -8154,7 +8173,7 @@
       "name": "ClientBody",
       "path": "crates/rmm-api/src/integration.rs",
       "kind": "struct",
-      "line": 26,
+      "line": 27,
       "summary": "struct ClientBody",
       "related_chunks": [
         "map:crates-rmm-api-src-integration:001"
@@ -8164,7 +8183,7 @@
       "name": "SiteBody",
       "path": "crates/rmm-api/src/integration.rs",
       "kind": "struct",
-      "line": 35,
+      "line": 36,
       "summary": "struct SiteBody",
       "related_chunks": [
         "map:crates-rmm-api-src-integration:001"
@@ -8174,7 +8193,7 @@
       "name": "ClientResponse",
       "path": "crates/rmm-api/src/integration.rs",
       "kind": "struct",
-      "line": 44,
+      "line": 45,
       "summary": "struct ClientResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-integration:001"
@@ -8184,7 +8203,7 @@
       "name": "SiteResponse",
       "path": "crates/rmm-api/src/integration.rs",
       "kind": "struct",
-      "line": 62,
+      "line": 63,
       "summary": "struct SiteResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-integration:002"
@@ -8194,10 +8213,30 @@
       "name": "OffboardResponse",
       "path": "crates/rmm-api/src/integration.rs",
       "kind": "struct",
-      "line": 83,
+      "line": 84,
       "summary": "struct OffboardResponse",
       "related_chunks": [
         "map:crates-rmm-api-src-integration:002"
+      ]
+    },
+    {
+      "name": "TechnicianClientsBody",
+      "path": "crates/rmm-api/src/integration.rs",
+      "kind": "struct",
+      "line": 392,
+      "summary": "struct TechnicianClientsBody",
+      "related_chunks": [
+        "map:crates-rmm-api-src-integration:003"
+      ]
+    },
+    {
+      "name": "TechnicianClientsResponse",
+      "path": "crates/rmm-api/src/integration.rs",
+      "kind": "struct",
+      "line": 401,
+      "summary": "struct TechnicianClientsResponse",
+      "related_chunks": [
+        "map:crates-rmm-api-src-integration:003"
       ]
     },
     {
@@ -8234,7 +8273,7 @@
       "name": "ApiDoc",
       "path": "crates/rmm-api/src/lib.rs",
       "kind": "struct",
-      "line": 259,
+      "line": 262,
       "summary": "struct ApiDoc",
       "related_chunks": [
         "map:crates-rmm-api-src-lib:002"
@@ -8914,7 +8953,7 @@
       "name": "NewCredential",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 95,
+      "line": 196,
       "summary": "struct NewCredential",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:002"
@@ -8924,7 +8963,7 @@
       "name": "CredentialRow",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 114,
+      "line": 215,
       "summary": "struct CredentialRow",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:002"
@@ -8934,7 +8973,7 @@
       "name": "TechnicianEntry",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 218,
+      "line": 319,
       "summary": "struct TechnicianEntry",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:003"
@@ -8944,7 +8983,7 @@
       "name": "NewShellSession",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 260,
+      "line": 361,
       "summary": "struct NewShellSession",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:003"
@@ -8954,7 +8993,7 @@
       "name": "ShellSessionRow",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 281,
+      "line": 382,
       "summary": "struct ShellSessionRow",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:004"
@@ -8964,7 +9003,7 @@
       "name": "OldRecording",
       "path": "crates/rmm-db/src/shell.rs",
       "kind": "struct",
-      "line": 461,
+      "line": 562,
       "summary": "struct OldRecording",
       "related_chunks": [
         "map:crates-rmm-db-src-shell:005"
