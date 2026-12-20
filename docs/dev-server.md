@@ -1,6 +1,6 @@
 # Dev server deploy
 
-After CI passes on `main`, `.github/workflows/deploy-dev.yml` redeploys the stack
+On every push to `main` (a merged PR, already tested by PR CI), `.github/workflows/deploy-dev.yml` redeploys the stack
 (compose project `rmm-dev`) on the home Ubuntu 24.04 VM through a self-hosted runner.
 It runs `scripts/dev-up.sh`, the same bring-up as local dev.
 
