@@ -29,7 +29,8 @@ pub struct DeviceQuery {
     /// Only devices at this site.
     #[param(value_type = Option<String>)]
     pub site_id: Option<Uuid>,
-    /// `active`, `pending_review` or `flagged`.
+    /// `active`, `pending_review`, `flagged` or `rejected`. `rejected` devices
+    /// are hidden unless asked for.
     pub status: Option<String>,
     /// Only devices changed at or after this instant (RFC 3339).
     pub updated_since: Option<String>,
@@ -75,7 +76,7 @@ pub struct DeviceItem {
     pub os_family: String,
     /// OS version, once inventoried.
     pub os_version: Option<String>,
-    /// `active`, `pending_review` or `flagged`.
+    /// `active`, `pending_review`, `flagged` or `rejected`.
     pub status: String,
     /// Last change (RFC 3339).
     pub updated_at: String,
@@ -200,10 +201,10 @@ pub async fn list_devices(
     }
     if q.status
         .as_deref()
-        .is_some_and(|s| !["active", "pending_review", "flagged"].contains(&s))
+        .is_some_and(|s| !["active", "pending_review", "flagged", "rejected"].contains(&s))
     {
         return Err(ApiError::BadRequest(
-            "status must be active, pending_review or flagged".into(),
+            "status must be active, pending_review, flagged or rejected".into(),
         ));
     }
     let updated_since = q

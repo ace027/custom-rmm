@@ -17,7 +17,7 @@ pub struct DeviceFilter {
     pub client_id: Option<Uuid>,
     /// Only devices at this site.
     pub site_id: Option<Uuid>,
-    /// Only devices in this status.
+    /// Only devices in this status; `None` hides `rejected` devices.
     pub status: Option<String>,
     /// Only devices with `updated_at >=` this.
     pub updated_since: Option<DateTime<Utc>>,
@@ -164,7 +164,7 @@ pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<Devic
         "{SELECT}
          where ($1::uuid is null or d.client_id = $1)
            and ($2::uuid is null or d.site_id = $2)
-           and ($3::text is null or d.status = $3)
+           and (d.status = $3 or ($3::text is null and d.status <> 'rejected'))
            and ($4::timestamptz is null or d.updated_at >= $4)
            and ($5::bigint is null or d.change_xid > $5::bigint::text::xid8)
            and {after}

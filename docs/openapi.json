@@ -1258,7 +1258,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "`active`, `pending_review` or `flagged`.",
+            "description": "`active`, `pending_review`, `flagged` or `rejected`. `rejected` devices\nare hidden unless asked for.",
             "required": false,
             "schema": {
               "type": [
@@ -4402,7 +4402,7 @@
           },
           "status": {
             "type": "string",
-            "description": "`active`, `pending_review` or `flagged`."
+            "description": "`active`, `pending_review`, `flagged` or `rejected`."
           },
           "updated_at": {
             "type": "string",
