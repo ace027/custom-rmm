@@ -56,7 +56,7 @@ pub struct DeviceMatch {
     pub device_id: Uuid,
     /// Owning client.
     pub client_id: Uuid,
-    /// The device's own status: `active`, `pending_review` or `flagged`.
+    /// The device's own status: `active`, `pending_review`, `flagged` or `rejected`.
     pub device_status: String,
     /// Newest non-superseded agent, if any.
     pub agent_id: Option<Uuid>,
@@ -400,15 +400,16 @@ pub async fn approve_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<Option<A
 }
 
 /// Reject a `pending_review` or `flagged` device: its live agents become
-/// `revoked`. Returns `(client_id, revoked agents)`; `None` if the device is
+/// `revoked` and the device becomes `rejected`. Returns `(client_id, revoked agents)`; `None` if the device is
 /// unknown, out of scope or not held.
 pub async fn reject_device(
     tx: &mut Tx<'_>,
     device_id: Uuid,
 ) -> Result<Option<(Uuid, Vec<AgentRow>)>> {
     let Some(dev) = sqlx::query(
-        "select client_id from tenant.device
-         where id = $1 and status in ('pending_review', 'flagged')",
+        "update tenant.device set status = 'rejected'
+         where id = $1 and status in ('pending_review', 'flagged')
+         returning client_id",
     )
     .bind(device_id)
     .fetch_optional(&mut **tx)

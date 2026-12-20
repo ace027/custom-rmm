@@ -751,6 +751,42 @@ async fn reject_revokes_the_held_agent_and_keeps_the_original(pool: PgPool) {
     assert_eq!(agent_status(&ctx.pool, second.agent_id).await, "revoked");
     assert_eq!(agent_status(&ctx.pool, first.agent_id).await, "active");
     assert_eq!(audit_count(&ctx.pool, "device.reject").await, 1);
+    let ids = |query: &'static str| {
+        let app = ctx.app.clone();
+        async move {
+            let req = Request::get(format!("/api/v1/devices{query}"))
+                .header("authorization", admin())
+                .body(Body::empty())
+                .unwrap();
+            let (code, body) = call(&app, req).await;
+            assert_eq!(code, StatusCode::OK);
+            let page: Value = serde_json::from_slice(&body).unwrap();
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| d["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        }
+    };
+    let rejected = second.device_id.to_string();
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("select status from tenant.device where id = $1")
+            .bind(second.device_id)
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap(),
+        "rejected"
+    );
+    assert!(!ids("").await.contains(&rejected));
+    assert_eq!(ids("?status=rejected").await, [rejected]);
+    // A second reject finds nothing held.
+    assert_eq!(
+        call(&ctx.app, device_action(second.device_id, "reject", admin()))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
     assert_eq!(
         call(&ctx.app, device_action(Uuid::new_v4(), "reject", admin()))
             .await

@@ -207,10 +207,15 @@ services:
       RMM_WEBHOOK_HOST_ALLOWLIST: ${RMM_WEBHOOK_HOST_ALLOWLIST:-}
       # Dev only: named hosts that may be http and private (see docs/dev-environment.md).
       RMM_NOTIFY_DEV_RECEIVER_HOSTS: ${RMM_NOTIFY_DEV_RECEIVER_HOSTS:-}
+      # CA bundle for deliveries; point RMM_NOTIFY_CA_BUNDLE at system CAs plus a dev receiver's CA.
+      SSL_CERT_FILE: /etc/rmm/notify-ca.pem
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      # A dev receiver served by the host under its own name (e.g. the PSA's Caddy).
+      - "${RMM_NOTIFY_RECEIVER_HOST:-notify-receiver.invalid}:host-gateway"
     volumes:
       - ./dev/webhook.key:/run/rmm-webhook.key:ro
+      - ${RMM_NOTIFY_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}:/etc/rmm/notify-ca.pem:ro
     networks: [backend, egress]
 
   nginx:
