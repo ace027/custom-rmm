@@ -154,6 +154,8 @@ fn status_of(outcome: Outcome) -> &'static str {
 enum Verdict {
     Ack,
     Term,
+    /// Not applicable yet; deliver again.
+    Nak,
 }
 
 /// Verifies and records results.
@@ -181,6 +183,7 @@ impl ResultProcessor {
             match self.process_one(m).await {
                 Ok(Verdict::Ack) => out.acked.push(idx),
                 Ok(Verdict::Term) => out.termed.push(idx),
+                Ok(Verdict::Nak) => out.naked.push(idx),
                 Err(err) => {
                     ResultStats::bump(&self.stats.db_errors);
                     tracing::warn!(%err, "result not recorded, naking");
@@ -226,12 +229,21 @@ impl ResultProcessor {
             return Ok(Verdict::Term);
         }
         // A refused shell open is not an action run: tie its reason to the session.
-        if let Some(code) = shell_refusal(&result)
-            && shell::reject_shell_by_cmd(&mut tx, agent_id, cmd_id.as_bytes(), &code).await?
-        {
-            tx.commit().await?;
-            ResultStats::bump(&s.applied);
-            return Ok(Verdict::Ack);
+        if let Some(code) = shell_refusal(&result) {
+            if shell::reject_shell_by_cmd(&mut tx, agent_id, cmd_id.as_bytes(), &code).await? {
+                tx.commit().await?;
+                ResultStats::bump(&s.applied);
+                return Ok(Verdict::Ack);
+            }
+            // The API publishes the command before it commits the session, so
+            // a quick refusal can get here first: try again for a short while.
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            if now.abs_diff(result.finished_at) <= SHELL_REFUSAL_RETRY_SECS {
+                return Ok(Verdict::Nak);
+            }
         }
         let Some(run) = actions::action_run(&mut tx, cmd_id).await? else {
             ResultStats::bump(&s.unknown_cmd);
@@ -290,6 +302,10 @@ impl ResultProcessor {
         Ok(Verdict::Ack)
     }
 }
+
+/// How long after it was written a shell refusal without a matching session is
+/// delivered again.
+const SHELL_REFUSAL_RETRY_SECS: u64 = 30;
 
 /// The agent's refusal code when this is a rejected shell open: a failed
 /// `precheck` stage whose detail is `{"status":"rejected","reason":code}`.

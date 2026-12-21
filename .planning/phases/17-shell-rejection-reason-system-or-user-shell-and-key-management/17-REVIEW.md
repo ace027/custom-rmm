@@ -32,3 +32,6 @@
 
 ## Coverage
 No coverage data found (looked for coverage/coverage-summary.json, coverage-summary.json, coverage/lcov.info, lcov.info, coverage.xml, coverage/cobertura-coverage.xml, coverage/coverage.xml, coverage.txt, coverage/coverage.txt). Advisory only: run the test suite with coverage to check review.coverage_thresholds.
+
+## After the review
+- F-002 fixed: a shell refusal that arrives before the API commits its session is redelivered for up to 30 s (results.rs), with a test. Full workspace suite against TimescaleDB: 819 passed.

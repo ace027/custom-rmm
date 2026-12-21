@@ -552,9 +552,6 @@ fn a_refused_shell_open_stores_the_agents_reason_on_the_session() {
         )
         .await
         .unwrap();
-        shell::set_open_cmd(&mut tx, grant.as_bytes(), open_cmd.as_bytes())
-            .await
-            .unwrap();
         tx.commit().await.unwrap();
 
         // The shape the agent sends (rmm-agent-core `shell_result`).
@@ -568,6 +565,18 @@ fn a_refused_shell_open_stores_the_agents_reason_on_the_session() {
         refusal.stages[0].stage = Stage::Precheck;
         refusal.stages[0].detail = r#"{"status":"rejected","reason":"unknown_tech"}"#.into();
         let s = subject(w.client, w.agent);
+        // Ahead of the API's commit: delivered again, unless it is old.
+        let out = send(&w, &s, &sign_result(&refusal, &w.key)).await;
+        assert_eq!(out.naked, vec![0]);
+        let mut old = refusal.clone();
+        old.finished_at -= 60;
+        assert_eq!(send(&w, &s, &sign_result(&old, &w.key)).await, termed());
+
+        let mut tx = admin_tx(&url).await;
+        shell::set_open_cmd(&mut tx, grant.as_bytes(), open_cmd.as_bytes())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
         assert_eq!(send(&w, &s, &sign_result(&refusal, &w.key)).await, acked());
 
         let mut tx = admin_tx(&url).await;
