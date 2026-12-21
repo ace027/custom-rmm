@@ -247,5 +247,5 @@
 | 14 | 3 | 3 | Complete (Archived) |
 | 15 | 2 | 2 | Complete (Archived) |
 | 16 | 2 | 2 | Complete |
-| 17 | 2 | 1 | Partial |
+| 17 | 2 | 2 | Executed |
 | 18 | TBD | 0 | Not started |
