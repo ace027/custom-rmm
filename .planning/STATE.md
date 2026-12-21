@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 16 of 18 (planned)
-- **Status**: Phase 16 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 16 planning (2026-12-21)
+- **Phase**: 16 of 18 (executing)
+- **Status**: Phase 16 executing — Plan 16-01 complete
+- **Last Activity**: Plan 16-01 execution (2026-12-21)
 
 ## Progress
 ```
-[####################] 100% — 34/34 plans complete
+[###################.] 97% — 35/36 plans complete
 ```
 
 ## Recent Decisions
@@ -81,3 +81,7 @@ See .planning/milestones/MILESTONE-2.md and .planning/archive/milestone-2/15-psa
 
 ## Milestones
 - Milestone 2: PSA integration API — Archived (2026-12-21)
+
+## Phase 16 Results
+(build started 2026-12-21)
+- Plan 16-01 (Wave 1): device.online event, richer webhook payload and configurable dev NATS URL — Complete
