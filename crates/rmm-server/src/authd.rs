@@ -17,8 +17,10 @@
 //! decision is audited (2 s budget, any error is a deny).
 //!
 //! Two NATS connections: user `authd` (account RMM) receives callout
-//! requests and revocation notices; user `sys` (account SYS) runs the connz
-//! and kick requests.
+//! requests and revocation notices and publishes presence; user `sys`
+//! (account SYS) runs the connz and kick requests and receives the RMM
+//! account's connect and disconnect advisories, which authd republishes for
+//! agent users as presence messages on [`PRESENCE_SUBJECT`].
 
 use std::future::Future;
 use std::pin::Pin;
@@ -42,6 +44,13 @@ use crate::natsjwt::{self, AuthRequest};
 pub const AUTH_SUBJECT: &str = "$SYS.REQ.USER.AUTH";
 /// Subject the API publishes revocations to.
 pub const REVOKED_SUBJECT: &str = "rmm.internal.agent.revoked";
+/// Advisories NATS publishes in the system account when a client of
+/// account RMM connects or disconnects.
+pub const CONNECT_ADVISORY: &str = "$SYS.ACCOUNT.RMM.CONNECT";
+/// See [`CONNECT_ADVISORY`].
+pub const DISCONNECT_ADVISORY: &str = "$SYS.ACCOUNT.RMM.DISCONNECT";
+/// Subject ingest reads presence from: `{"agent_id", "online", "at"}`.
+pub const PRESENCE_SUBJECT: &str = "rmm.internal.presence";
 /// Budget for the database part of one decision.
 const DB_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often the database is probed for /healthz.
@@ -460,6 +469,59 @@ async fn handle_revoked(payload: &[u8], sys: &async_nats::Client) {
     }
 }
 
+/// The presence message for a connect (`online`) or disconnect advisory.
+/// `Ok(None)` for clients that are not agents; `Err` for a malformed advisory.
+/// The agent comes from server-assigned fields only (`client.user`, and
+/// `client.name_tag`, the user JWT name), never from `client.name`, which the
+/// client chooses itself.
+fn advisory_presence(online: bool, payload: &[u8]) -> Result<Option<Value>> {
+    let v: Value = serde_json::from_slice(payload).context("advisory json")?;
+    let client = v.get("client").context("advisory without client")?;
+    let agent_id = ["user", "name_tag"].iter().find_map(|k| {
+        client
+            .get(k)?
+            .as_str()?
+            .strip_prefix("agent:")?
+            .parse::<uuid::Uuid>()
+            .ok()
+    });
+    let Some(agent_id) = agent_id else {
+        return Ok(None);
+    };
+    let ts = v
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .context("advisory without timestamp")?;
+    let at = rmm_db::offline::DateTime::parse_from_rfc3339(ts)
+        .context("advisory timestamp")?
+        .with_timezone(&rmm_db::offline::Utc);
+    Ok(Some(json!({
+        "agent_id": agent_id,
+        "online": online,
+        "at": at.to_rfc3339(),
+    })))
+}
+
+/// Republish agent connect and disconnect advisories (from the sys
+/// connection) as presence messages on the RMM connection.
+async fn serve_presence(mut sub: async_nats::Subscriber, rmm: async_nats::Client) {
+    while let Some(msg) = sub.next().await {
+        let online = msg.subject.as_str() == CONNECT_ADVISORY;
+        match advisory_presence(online, &msg.payload) {
+            Ok(Some(p)) => {
+                if let Err(err) = rmm.publish(PRESENCE_SUBJECT, p.to_string().into()).await {
+                    tracing::warn!(%err, "presence publish failed");
+                }
+            }
+            Ok(None) => {}
+            Err(err) => {
+                tracing::warn!(error = %format!("{err:#}"), subject = %msg.subject, "malformed advisory dropped");
+            }
+        }
+    }
+    tracing::error!("advisory subscription ended");
+}
+
 /// Shared state of the callout loop.
 #[derive(Debug)]
 struct Callout {
@@ -589,6 +651,15 @@ pub async fn run() -> Result<()> {
         .queue_subscribe(REVOKED_SUBJECT, "authd".into())
         .await
         .context("subscribe to revocations")?;
+    // A queue group, so several authd replicas publish each event once.
+    let connect_sub = sys
+        .queue_subscribe(CONNECT_ADVISORY, "authd".into())
+        .await
+        .context("subscribe to connect advisories")?;
+    let disconnect_sub = sys
+        .queue_subscribe(DISCONNECT_ADVISORY, "authd".into())
+        .await
+        .context("subscribe to disconnect advisories")?;
 
     let health = Arc::new(Health::default());
     let db = Arc::new(OnceLock::new());
@@ -602,6 +673,8 @@ pub async fn run() -> Result<()> {
         tokio::spawn(db_task(cfg.database_url.clone(), db, health.clone())),
         tokio::spawn(serve_callout(callout.clone(), auth_sub, state)),
         tokio::spawn(serve_revoked(revoked_sub, sys.clone())),
+        tokio::spawn(serve_presence(connect_sub, callout.clone())),
+        tokio::spawn(serve_presence(disconnect_sub, callout.clone())),
         tokio::spawn(nats_watch(callout, sys, health.clone())),
     ];
     let result = crate::serve(&cfg.listen, health_router(health)).await;
@@ -669,6 +742,62 @@ mod tests {
         assert_eq!(revoked_agent(br#"{"agent_id":"agent:x > *"}"#), None);
         assert_eq!(revoked_agent(b"not json"), None);
         assert_eq!(natsjwt::agent_user_name(id), format!("agent:{id}"));
+    }
+
+    #[test]
+    fn advisories_become_presence_for_agents_only() {
+        let id = uuid::Uuid::from_u128(7);
+        let adv = |user: &str| {
+            json!({
+                "type": "io.nats.server.advisory.v1.client_disconnect",
+                "timestamp": "2026-12-21T10:00:00.123456789Z",
+                "client": {"acc": "RMM", "user": user, "name": "rmm-agent/0.1", "kind": "Client"},
+                "reason": "Client Closed"
+            })
+            .to_string()
+        };
+        let p = advisory_presence(false, adv(&format!("agent:{id}")).as_bytes())
+            .unwrap()
+            .unwrap();
+        assert_eq!(p["agent_id"], id.to_string());
+        assert_eq!(p["online"], false);
+        assert_eq!(p["at"], "2026-12-21T10:00:00.123456789+00:00");
+        // The user JWT name is also accepted when `user` holds the nkey.
+        let tagged = json!({
+            "timestamp": "2026-12-21T10:00:00Z",
+            "client": {"user": "UABC", "name_tag": format!("agent:{id}")}
+        })
+        .to_string();
+        let p = advisory_presence(true, tagged.as_bytes()).unwrap().unwrap();
+        assert_eq!(
+            (p["agent_id"].as_str(), p["online"].as_bool()),
+            (Some(id.to_string().as_str()), Some(true))
+        );
+
+        // Service users and non-uuid agent names are ignored.
+        for user in ["api", "ingest", "authd", "sys", "agent:x > *", ""] {
+            assert!(
+                advisory_presence(true, adv(user).as_bytes())
+                    .unwrap()
+                    .is_none(),
+                "{user}"
+            );
+        }
+        // A client-chosen connection name never identifies an agent.
+        let named = json!({
+            "timestamp": "2026-12-21T10:00:00Z",
+            "client": {"user": "UABC", "name": format!("agent:{id}")}
+        })
+        .to_string();
+        assert!(advisory_presence(true, named.as_bytes()).unwrap().is_none());
+
+        // Malformed: not JSON, no client, bad or missing timestamp.
+        assert!(advisory_presence(true, b"not json").is_err());
+        assert!(advisory_presence(true, br#"{"timestamp":"2026-12-21T10:00:00Z"}"#).is_err());
+        let bad_ts = json!({"timestamp": "yesterday", "client": {"user": format!("agent:{id}")}});
+        assert!(advisory_presence(true, bad_ts.to_string().as_bytes()).is_err());
+        let no_ts = json!({"client": {"user": format!("agent:{id}")}});
+        assert!(advisory_presence(true, no_ts.to_string().as_bytes()).is_err());
     }
 
     /// `decide` on a request that must pass the prechecks.

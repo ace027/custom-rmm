@@ -12,6 +12,11 @@
 //! (and counted); everything written is acknowledged after the commit; a
 //! database failure naks the whole batch with a 5 s delay.
 //!
+//! Presence: authd republishes agent connect and disconnect advisories on
+//! [`PRESENCE_SUBJECT`]; ingest applies each in its own short transaction
+//! (core NATS, so events missed while ingest or NATS is down are lost). The
+//! minutely offline sweep stays as the fallback and converges the rest.
+//!
 //! This module only uses `crate`-independent code so the integration tests
 //! can compile it directly (the package has no library target).
 
@@ -28,6 +33,7 @@ use async_nats::jetstream::{self, AckKind, consumer, stream};
 use axum::{Router, extract::State, http::StatusCode, routing::get};
 use futures_util::StreamExt;
 use rmm_db::DbError;
+use rmm_db::offline::{DateTime, Utc};
 use rmm_db::repo::Tx;
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::telemetry::{self, AgentTelemetryRow, InventoryUpdate, MetricRow};
@@ -44,6 +50,8 @@ pub mod results;
 pub const STREAM: &str = "TELEM";
 /// Name of the durable pull consumer.
 pub const CONSUMER: &str = "ingest";
+/// Presence events published by authd: `{"agent_id", "online", "at"}`.
+pub const PRESENCE_SUBJECT: &str = "rmm.internal.presence";
 /// Most messages handled per transaction.
 pub const BATCH_MAX: usize = 500;
 /// Longest wait while filling a batch.
@@ -449,6 +457,29 @@ pub fn metric_rows(
     (rows, dropped)
 }
 
+/// One decoded presence event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Presence {
+    /// The agent whose connection opened or closed.
+    pub agent_id: Uuid,
+    /// `true` on connect, `false` on disconnect.
+    pub online: bool,
+    /// When NATS saw the event.
+    pub at: DateTime<Utc>,
+}
+
+/// Decode a presence message; `None` when malformed.
+pub fn decode_presence(payload: &[u8]) -> Option<Presence> {
+    let v: Value = serde_json::from_slice(payload).ok()?;
+    Some(Presence {
+        agent_id: v.get("agent_id")?.as_str()?.parse().ok()?,
+        online: v.get("online")?.as_bool()?,
+        at: DateTime::parse_from_rfc3339(v.get("at")?.as_str()?)
+            .ok()?
+            .with_timezone(&Utc),
+    })
+}
+
 /// Decodes batches and writes them; owns the agent cache and the counters.
 #[derive(Debug)]
 pub struct Processor {
@@ -504,6 +535,15 @@ impl Processor {
         let counts = rmm_db::offline::sweep(&mut tx).await?;
         tx.commit().await?;
         Ok(counts)
+    }
+
+    /// Apply one presence event in its own transaction; returns whether the
+    /// device's `offline_since` changed.
+    pub async fn presence(&self, p: &Presence) -> Result<bool, DbError> {
+        let mut tx = self.db.begin().await?;
+        let changed = rmm_db::offline::mark_presence(&mut tx, p.agent_id, p.online, p.at).await?;
+        tx.commit().await?;
+        Ok(changed)
     }
 
     /// Handle one batch. Identity (client and agent) comes from the subject
@@ -822,6 +862,23 @@ async fn sweep_loop(proc: Arc<Processor>) {
     }
 }
 
+/// Apply presence events in arrival order; bad messages are logged and skipped.
+async fn presence_loop(mut sub: async_nats::Subscriber, proc: Arc<Processor>) {
+    while let Some(msg) = sub.next().await {
+        let Some(p) = decode_presence(&msg.payload) else {
+            tracing::warn!("malformed presence message dropped");
+            continue;
+        };
+        match proc.presence(&p).await {
+            Ok(changed) => {
+                tracing::debug!(agent_id = %p.agent_id, online = p.online, changed, "presence");
+            }
+            Err(err) => tracing::warn!(%err, agent_id = %p.agent_id, "presence update failed"),
+        }
+    }
+    tracing::error!("presence subscription ended");
+}
+
 /// Prune the dedupe table once an hour.
 async fn prune_loop(proc: Arc<Processor>) {
     loop {
@@ -915,6 +972,20 @@ async fn worker(cfg: Arc<Config>, health: Arc<Health>) {
             }
         }
     };
+    // A queue group, so several ingest replicas apply each event once.
+    let presence_sub = loop {
+        match client
+            .queue_subscribe(PRESENCE_SUBJECT, "ingest".into())
+            .await
+        {
+            Ok(s) => break s,
+            Err(err) => {
+                tracing::warn!(%err, "presence subscribe failed, retrying");
+                tokio::time::sleep(backoff).await;
+                backoff = next(backoff);
+            }
+        }
+    };
     let js = jetstream::new(client.clone());
     let consumer = loop {
         match ensure_consumer(&js).await {
@@ -955,6 +1026,7 @@ async fn worker(cfg: Arc<Config>, health: Arc<Health>) {
     tokio::spawn(log_loop(proc.clone()));
     tokio::spawn(prune_loop(proc.clone()));
     tokio::spawn(sweep_loop(proc.clone()));
+    tokio::spawn(presence_loop(presence_sub, proc.clone()));
     consume_loop(consumer, proc).await;
 }
 
