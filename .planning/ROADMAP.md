@@ -246,6 +246,6 @@
 | 13 | 2 | 2 | Complete (Archived) |
 | 14 | 3 | 3 | Complete (Archived) |
 | 15 | 2 | 2 | Complete (Archived) |
-| 16 | 2 | 1 | Partial |
+| 16 | 2 | 2 | Executed |
 | 17 | TBD | 0 | Not started |
 | 18 | TBD | 0 | Not started |
