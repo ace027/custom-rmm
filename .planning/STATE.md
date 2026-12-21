@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 16 of 18 (complete)
-- **Status**: Phase 16 complete — review passed (2 cycle(s))
-- **Last Activity**: Phase 16 review (2026-12-21)
+- **Phase**: 17 of 18 (planned)
+- **Status**: Phase 17 planned -- 2 plans across 2 waves
+- **Last Activity**: Phase 17 planning (2026-12-21)
 
 ## Progress
 ```
@@ -22,7 +22,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:plan 17` to plan Phase 17: Shell rejection reason, SYSTEM or user shell, and key management
+Run `/triad:build` to execute Phase 17: Shell rejection reason, SYSTEM or user shell, and key management
 
 ## Phase 1 Results — Archived
 See .planning/milestones/MILESTONE-2.md and .planning/archive/milestone-2/01-token-classification-and-psa-app-allowlist/
