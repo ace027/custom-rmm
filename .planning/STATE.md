@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 17 of 18 (planned)
-- **Status**: Phase 17 planned -- 2 plans across 2 waves
-- **Last Activity**: Phase 17 planning (2026-12-21)
+- **Phase**: 17 of 18 (executing)
+- **Status**: Phase 17 executing — Plan 17-01 failed
+- **Last Activity**: Plan 17-01 execution (2026-12-21)
 
 ## Progress
 ```
-[####################] 100% — 36/36 plans complete
+[##################..] 94% — 36/38 plans complete
 ```
 
 ## Recent Decisions
@@ -87,3 +87,7 @@ See .planning/milestones/MILESTONE-2.md and .planning/archive/milestone-2/15-psa
 - Plan 16-01 (Wave 1): device.online event, richer webhook payload and configurable dev NATS URL — Complete
 - Plan 16-02 (Wave 2): Real-time presence from NATS connect and disconnect events — PARTIAL: Devices now go offline or online within seconds of their agent's NATS connection closing or opening, and the 5-minute sweep stays as the fallback. authd turns agent connect and disconnect advisories i
 - Plan 16-02 (Wave 2): Real-time presence from NATS connect and disconnect events — Complete
+
+## Phase 17 Results
+(build started 2026-12-21)
+- Plan 17-01 (Wave 1): Shell rejection reason and hardware-key list and removal — PARTIAL: Tasks 1 and 3 are done. Task 2 is only half done. The relay now sends the closed frame with the agent's reason, but nothing writes 'rejected' to the session row yet. That write is the agent-result han
