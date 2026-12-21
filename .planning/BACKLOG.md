@@ -4,6 +4,8 @@ Items for a future milestone. Planning reads this when a new milestone is define
 
 ## FR-1: Real-time device presence and change events (RMM side)
 
+**Scheduled:** milestone 3, phase 16.
+
 **Requested:** 2026-12-20 by the owner. Cross-repo: the PSA side is FR-1 in the PSA's `.planning/BACKLOG.md`. Build this side first (it is the event source).
 
 **Problem:** A device is marked offline only after 5 minutes without contact (`OFFLINE_AFTER_SECS` in `crates/rmm-db/src/offline.rs`, applied by the `ingest` sweep), and the PSA learns about changes only when a page reloads. The owner wants device status and other device updates to show in real time.
@@ -19,6 +21,8 @@ Items for a future milestone. Planning reads this when a new milestone is define
 - Events are scoped like the existing webhooks (per client), audited, and covered by tests.
 
 ## FR-2: Duplicate device handling
+
+**Scheduled:** milestone 3, phase 18.
 
 **Requested:** 2026-12-20 by the owner. PSA side: a merge/dismiss control on the RMM device pages.
 
@@ -52,6 +56,8 @@ These are interactive, technician-gated sessions, like the shell: a hardware-key
 
 ## FR-5: Shell as SYSTEM or as the signed-in user (Windows)
 
+**Scheduled:** milestone 3, phase 17.
+
 **Requested:** 2026-12-20 by the owner.
 
 **Today:** the shell runs as whatever account the agent runs under. A hand-started dev agent runs as the user; the installed service runs as SYSTEM.
@@ -69,6 +75,6 @@ These are interactive, technician-gated sessions, like the shell: a hardware-key
 
 ## Smaller items
 
-- **Reject leaves a device Pending review (issue #14):** `reject_device` revokes agents but does not change the device status. For the next coding session.
+- **Fixed 2026-12-21 (PR #17):** issues #14 and #15.
 
-- **Dev NATS URL is hard-coded to localhost:** `deploy/compose.yaml` sets `RMM_NATS_PUBLIC_URL: wss://localhost:${RMM_HTTPS_PORT}/nats`, so a test agent on another machine needs a local port forward (both `127.0.0.1` and `::1` on Windows). Make it configurable from `deploy/.env` like `RMM_ENTRA_AUDIENCE`. Found 2026-12-20 while enrolling the 192.168.250.13 test workstation.
+- **Scheduled: milestone 3, phase 16.** **Dev NATS URL is hard-coded to localhost:** `deploy/compose.yaml` sets `RMM_NATS_PUBLIC_URL: wss://localhost:${RMM_HTTPS_PORT}/nats`, so a test agent on another machine needs a local port forward (both `127.0.0.1` and `::1` on Windows). Make it configurable from `deploy/.env` like `RMM_ENTRA_AUDIENCE`. Found 2026-12-20 while enrolling the 192.168.250.13 test workstation.

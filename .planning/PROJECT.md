@@ -31,6 +31,9 @@ The user's own PSA (integration identity and technician-facing interface), techn
 - REQ-14: CI agent resource-budget check failing on idle memory or inventory-scan CPU regression beyond a set margin over the recorded baseline (~5.7 MB idle, <0.5% CPU during scan on Windows)
 - REQ-15: OpenAPI contract check in CI (additive-only within v1) and an end-to-end PSA simulator script exercising sync, reads, OBO actions and webhook receipt
 - REQ-16: PSA integration prerequisites: app read of single action runs on linked clients, an Integration-only technician-to-client scoping endpoint, and tests proving the PSA's app-only and on-behalf-of token shapes are accepted
+- REQ-17: Real-time device presence (NATS connect/disconnect within seconds, sweep as fallback) and device/action-run change webhooks; dev NATS public URL configurable
+- REQ-18: Shell and key management: the agent's shell rejection reason reaches the browser; Windows shells open as SYSTEM or the signed-in user; technicians list and remove their own hardware keys
+- REQ-19: Duplicate device handling: merge a held duplicate into the original, remove stale devices, audited
 
 ### Out of Scope
 - Creating or signing catalog definitions or scripts on the server; script.run
