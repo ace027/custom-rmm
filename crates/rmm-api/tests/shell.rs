@@ -22,7 +22,7 @@ use rmm_db::shell::{self, NewCredential, NewShellSession};
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_proto::subjects::sid_from_grant_id;
 use rmm_trust::docs::{
-    ArtifactRevocations, Cert, CommandBody, Role, ShellGrant, TrustManifest, decode_doc,
+    ArtifactRevocations, Cert, CommandBody, Role, RunAs, ShellGrant, TrustManifest, decode_doc,
 };
 use rmm_trust::envelope::{
     ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_MANIFEST, TYPE_REVOCATIONS,
@@ -550,6 +550,7 @@ async fn grant_limits_and_challenge(pool: PgPool) {
         json!({"shell": "zsh"}),
         json!({"shell": "sh", "credential_id_b64url": b64(&[1, 2, 3])}),
         json!({"shell": "sh", "surprise": true}),
+        json!({"shell": "sh", "run_as": "root"}),
     ] {
         let (s, v) = grant(&ctx, body.clone()).await;
         assert!(
@@ -577,6 +578,56 @@ async fn grant_limits_and_challenge(pool: PgPool) {
     assert_eq!(parsed.client_id, ctx.client.to_string());
     assert_eq!(parsed.open_by - parsed.issued_at, 60);
     assert!(parsed.record);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn run_as_is_granted_stored_and_audited(pool: PgPool) {
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    for (body, want, in_grant) in [
+        (json!({"shell": "cmd"}), "system", None),
+        (json!({"shell": "cmd", "run_as": "system"}), "system", None),
+        (
+            json!({"shell": "cmd", "run_as": "user"}),
+            "user",
+            Some(RunAs::User),
+        ),
+    ] {
+        let (s, g) = grant(&ctx, body).await;
+        assert_eq!(s, StatusCode::CREATED, "{g}");
+        let decode = |k: &str| {
+            data_encoding::BASE64URL_NOPAD
+                .decode(g[k].as_str().unwrap().as_bytes())
+                .unwrap()
+        };
+        let id = decode("grant_id_b64url");
+        let parsed: ShellGrant = decode_doc(&decode("grant_cbor_b64url")).unwrap();
+        assert_eq!(parsed.run_as, in_grant);
+
+        let a = assertion_for(&cred_key(), &decode("challenge_b64url"), 0x05);
+        let grant_id: [u8; 16] = id.as_slice().try_into().unwrap();
+        open_session(&ctx.state, &claims(TECH), &grant_id, &open_body(&a))
+            .await
+            .unwrap();
+        let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+            .await
+            .unwrap();
+        let row = shell::shell_session(&mut tx, &id).await.unwrap().unwrap();
+        assert_eq!(row.run_as, want);
+        drop(tx);
+        for action in ["shell.grant", "shell.open"] {
+            let detail: Value = sqlx::query(
+                "select detail from msp.audit_event where action = $1 and detail->>'session_id' = $2",
+            )
+            .bind(action)
+            .bind(sid_from_grant_id(&id))
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap()
+            .get(0);
+            assert_eq!(detail["run_as"], want, "{action}");
+        }
+    }
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
@@ -702,6 +753,7 @@ async fn expired_grant_is_410(pool: PgPool) {
         shell: "sh".into(),
         record: true,
         e2e_pubkey: None,
+        run_as: None,
     };
     let grant_cbor = to_canonical_vec(&grant).unwrap();
     let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
@@ -1012,8 +1064,18 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
     let sid = sid_from_grant_id(&id);
 
     let keys = rec_keys();
-    let mut rec =
-        Recorder::create(&dir, ctx.client, &sid, "agent tech", 80, 24, &keys, 1 << 20).unwrap();
+    let mut rec = Recorder::create(
+        &dir,
+        ctx.client,
+        &sid,
+        "agent tech",
+        "user",
+        80,
+        24,
+        &keys,
+        1 << 20,
+    )
+    .unwrap();
     rec.output(b"hello secretmarker ").unwrap();
     rec.resize(100, 30).unwrap();
     rec.output("wor".as_bytes()).unwrap();
@@ -1045,6 +1107,7 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
     assert_eq!(head["version"], 2);
     assert_eq!(head["width"], 80);
     assert_eq!(head["title"], "agent tech");
+    assert_eq!(head["run_as"], "user");
     let kinds: Vec<_> = events.iter().map(|e| e[1].as_str().unwrap()).collect();
     assert_eq!(kinds, ["o", "r", "o", "o"]);
     assert_eq!(events[0][2], "hello secretmarker ");
@@ -1142,6 +1205,7 @@ fn recorder_limit_and_no_key() {
             client,
             "aa",
             "t",
+            "system",
             80,
             24,
             &RecordingKeys::default(),
@@ -1151,7 +1215,8 @@ fn recorder_limit_and_no_key() {
     );
     assert!(!dir.exists());
     // The limit counts plaintext; reaching it errors without recording the event.
-    let mut rec = Recorder::create(&dir, client, "bb", "t", 80, 24, &rec_keys(), 200).unwrap();
+    let mut rec =
+        Recorder::create(&dir, client, "bb", "t", "system", 80, 24, &rec_keys(), 200).unwrap();
     rec.output(b"fits").unwrap();
     let err = rec.output(&[b'x'; 300]).unwrap_err();
     assert!(is_limit(&err));

@@ -1,5 +1,6 @@
+use rmm_platform::PlatformError;
 use rmm_platform::fake::FakePty;
-use rmm_platform::pty::{Pty, ShellKind};
+use rmm_platform::pty::{Pty, RunAs, ShellKind};
 use std::io::{Read, Write};
 
 #[test]
@@ -26,7 +27,7 @@ mod unix {
 
     #[test]
     fn sh_runs_and_exits_with_code() {
-        let mut pty = spawn_shell(ShellKind::Sh, 80, 24).expect("spawn");
+        let mut pty = spawn_shell(ShellKind::Sh, RunAs::System, 80, 24).expect("spawn");
         let mut reader = pty.reader();
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         std::thread::spawn(move || {
@@ -66,6 +67,12 @@ mod unix {
     }
 
     #[test]
+    fn user_shell_is_unsupported() {
+        let r = spawn_shell(ShellKind::Sh, RunAs::User, 80, 24);
+        assert!(matches!(r.err(), Some(PlatformError::Unsupported(_))));
+    }
+
+    #[test]
     fn parse_rejects_non_allowlisted() {
         assert_eq!(ShellKind::parse("sh"), Some(ShellKind::Sh));
         assert_eq!(ShellKind::parse("bash"), None);
@@ -83,9 +90,22 @@ mod windows {
     use std::time::{Duration, Instant};
 
     #[test]
+    fn user_shell_needs_a_console_session() {
+        // SAFETY: takes no arguments and only reads the session id.
+        let session =
+            unsafe { ::windows::Win32::System::RemoteDesktop::WTSGetActiveConsoleSessionId() };
+        if session != u32::MAX {
+            println!("skipping: console session {session} is active");
+            return;
+        }
+        let r = spawn_shell(ShellKind::Cmd, RunAs::User, 80, 24);
+        assert!(matches!(r.err(), Some(PlatformError::NoUserSession(_))));
+    }
+
+    #[test]
     fn cmd_runs_and_exits_with_code() {
         assert_eq!(ShellKind::parse("sh"), None);
-        let mut pty = spawn_shell(ShellKind::Cmd, 80, 24).expect("spawn");
+        let mut pty = spawn_shell(ShellKind::Cmd, RunAs::System, 80, 24).expect("spawn");
         let mut reader = pty.reader();
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         std::thread::spawn(move || {

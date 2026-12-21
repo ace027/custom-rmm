@@ -406,6 +406,7 @@ pub fn run(out: &Path) -> Res<()> {
         shell: "sh".into(),
         record: true,
         e2e_pubkey: None,
+        run_as: None,
     };
     let grant_bytes = to_canonical_vec(&grant).map_err(e("encode grant"))?;
     let mut auth_data = sha256(RP_ID.as_bytes()).to_vec();

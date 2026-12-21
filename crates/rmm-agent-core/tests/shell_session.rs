@@ -157,7 +157,7 @@ impl Pty for TestPty {
 /// Hands out the queued PTYs in order.
 fn factory(ptys: Vec<TestPty>) -> PtyFactory {
     let q = Mutex::new(VecDeque::from(ptys));
-    Arc::new(move |_, _, _| {
+    Arc::new(move |_, _, _, _| {
         q.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .pop_front()
@@ -201,6 +201,7 @@ fn grant(n: u8, tech: &str, max_duration: u32) -> VerifiedGrant {
             shell: "sh".into(),
             record: true,
             e2e_pubkey: None,
+            run_as: None,
         },
         tech_id: tech.into(),
         kind: ShellKind::Sh,

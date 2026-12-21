@@ -233,6 +233,7 @@ impl Modify for BearerAuth {
         shell::GrantResponse,
         shell::OpenRequest,
         shell::OpenResponse,
+        shell::RunAs,
         integration::ClientBody,
         integration::SiteBody,
         integration::ClientResponse,

@@ -43,6 +43,9 @@ pub enum PlatformError {
     /// would overwrite, invalid input).
     #[error("refused: {0}")]
     Refused(String),
+    /// Nobody is signed in at the console, or the agent may not act for them.
+    #[error("no user session: {0}")]
+    NoUserSession(String),
 }
 
 /// Operating-system services needed by the agent.

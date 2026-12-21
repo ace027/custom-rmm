@@ -9,8 +9,8 @@
 //! command-replay checks of [`rmm_trust::store::TrustStore::verify_command`]):
 //! grant decodes (canonical, structurally valid, no E2E key) -> grant and
 //! command are bound to this agent and client -> `now <= open_by + 30 s` ->
-//! `max_duration <= 14400` -> shell in the platform allowlist -> technician
-//! listed -> client in the technician's scope -> credential listed -> assertion
+//! `max_duration <= 14400` -> shell in the platform allowlist -> `run_as`
+//! possible on this platform -> technician listed -> client in the technician's scope -> credential listed -> assertion
 //! verifies against `shell_challenge(grant bytes)`, the manifest's console RP
 //! id and origins, with UV required -> grant id not seen (checked last, so a
 //! refused open never uses up the grant id). The session limit
@@ -21,7 +21,7 @@ use std::fmt;
 use rmm_platform::pty::ShellKind;
 use rmm_recipe::result::RejectReason;
 use rmm_trust::docs::{
-    COSE_EDDSA, COSE_ES256, Command, MAX_SHELL_DURATION, SKEW_SECS, ShellGrant, decode_doc,
+    COSE_EDDSA, COSE_ES256, Command, MAX_SHELL_DURATION, RunAs, SKEW_SECS, ShellGrant, decode_doc,
 };
 use rmm_trust::store::TrustStore;
 use rmm_trust::webauthn::{
@@ -49,6 +49,8 @@ pub enum ShellReject {
     MaxDuration,
     /// The requested shell is not allowlisted on this platform.
     ShellNotAllowed,
+    /// The grant asks for the signed-in user's shell on a platform without it.
+    Unsupported,
     /// The grant id was already used.
     Replay,
     /// The technician is not in the current technician list.
@@ -63,6 +65,9 @@ pub enum ShellReject {
     TooManySessions,
     /// The shell process could not be started.
     SpawnFailed,
+    /// The grant asks for the signed-in user's shell and nobody is signed in
+    /// at the console.
+    NoUserSession,
 }
 
 impl ShellReject {
@@ -74,6 +79,7 @@ impl ShellReject {
             Self::Expired => "expired",
             Self::MaxDuration => "max_duration",
             Self::ShellNotAllowed => "shell_not_allowed",
+            Self::Unsupported => "unsupported",
             Self::Replay => "replay",
             Self::UnknownTech => "unknown_tech",
             Self::OutOfScope => "out_of_scope",
@@ -81,18 +87,23 @@ impl ShellReject {
             Self::BadAssertion => "bad_assertion",
             Self::TooManySessions => "too_many_sessions",
             Self::SpawnFailed => "spawn_failed",
+            Self::NoUserSession => "no_user_session",
         }
     }
 
     /// The closest generic [`RejectReason`] for the signed result.
     pub fn reject_reason(self) -> RejectReason {
         match self {
-            Self::BadGrant | Self::MaxDuration | Self::TooManySessions | Self::SpawnFailed => {
-                RejectReason::Validation
-            }
+            Self::BadGrant
+            | Self::MaxDuration
+            | Self::TooManySessions
+            | Self::SpawnFailed
+            | Self::NoUserSession => RejectReason::Validation,
             Self::Binding => RejectReason::WrongAgent,
             Self::Expired => RejectReason::Expired,
-            Self::ShellNotAllowed | Self::OutOfScope => RejectReason::Capability,
+            Self::ShellNotAllowed | Self::Unsupported | Self::OutOfScope => {
+                RejectReason::Capability
+            }
             Self::Replay => RejectReason::Replay,
             Self::UnknownTech | Self::UnknownCredential | Self::BadAssertion => {
                 RejectReason::BadSignature
@@ -198,6 +209,9 @@ pub fn verify_shell_open(
     let Some(kind) = ShellKind::parse(&grant.shell) else {
         return reject(ShellReject::ShellNotAllowed, &grant.shell);
     };
+    if grant.run_as == Some(RunAs::User) && !cfg!(windows) {
+        return reject(ShellReject::Unsupported, "run_as user needs Windows");
+    }
     let Some(tech) = trust.techlist().and_then(|l| l.tech(&grant.tech_id)) else {
         return reject(ShellReject::UnknownTech, &grant.tech_id);
     };

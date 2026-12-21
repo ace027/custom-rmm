@@ -191,6 +191,16 @@ pub enum CommandBody {
     },
 }
 
+/// The account a granted shell runs as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunAs {
+    /// The agent's own account (SYSTEM for the installed Windows service).
+    System,
+    /// The user signed in at the Windows console.
+    User,
+}
+
 /// Server-built shell grant, co-signed by a technician's WebAuthn assertion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -217,6 +227,11 @@ pub struct ShellGrant {
     pub record: bool,
     /// Optional end-to-end encryption public key.
     pub e2e_pubkey: Option<Bytes>,
+    /// Account the shell runs as; absent means [`RunAs::System`]. Issuers
+    /// leave it out for `System`, so those grants keep the encoding that
+    /// agents without this field accept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_as: Option<RunAs>,
 }
 
 /// Techlist-signed list of technicians and their credentials.

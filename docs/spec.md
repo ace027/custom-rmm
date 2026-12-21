@@ -280,6 +280,9 @@ The MCP server is a thin adapter over the public API with no special privileges:
 Remote access ships in three tiers, easiest first: shell, then file transfer, then desktop.
 
 1. **Remote shell**: the agent spawns a PTY (ConPTY on Windows) and streams it over NATS to xterm.js. Ships first.
+   - The signed grant says which account the shell runs as (`run_as`): `system` (default, the agent's own account, SYSTEM for the installed service) or `user`, the user signed in at the Windows console. The choice is stored on the session and written to the audit and the recording header.
+   - `user` needs the agent to run as SYSTEM: `WTSQueryUserToken` refuses every other account. The shell gets the user's normal (not elevated) token, their environment and their profile directory. A user connected only over Remote Desktop is not at the console.
+   - The agent refuses `user` with `no_user_session` when it cannot get a console user's token, and with `unsupported` on Linux and macOS.
 2. **File transfer**: chunked over the same channel.
 3. **Remote desktop**: video over WebRTC (`webrtc-rs` or `str0m`), NATS only for signaling, self-hosted coturn as relay. Capture with DXGI Desktop Duplication (Windows), ScreenCaptureKit (Mac), X11/PipeWire (Linux). Hardware H.264 where available, openh264 fallback.
 

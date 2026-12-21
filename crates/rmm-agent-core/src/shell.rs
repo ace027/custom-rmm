@@ -28,12 +28,12 @@ use std::time::Duration;
 
 use rmm_platform::PlatformError;
 use rmm_platform::indicator::{IndicatorServer, IndicatorState};
-use rmm_platform::pty::{Pty, ShellKind};
+use rmm_platform::pty::{Pty, RunAs, ShellKind};
 use rmm_proto::shell::{
     Bytes as WireBytes, CHUNK_INTERVAL_MS, LIVENESS_SECS, MAX_CHUNK, MAX_IN_FLIGHT, ShellCtl,
     ShellIn, ShellOut,
 };
-use rmm_trust::docs::TechnicianList;
+use rmm_trust::docs::{self, TechnicianList};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -319,9 +319,9 @@ impl Indicator for IndicatorServer {
     }
 }
 
-/// Starts a shell in a new PTY (`cols`, `rows`).
+/// Starts a shell as the given account in a new PTY (`cols`, `rows`).
 pub type PtyFactory =
-    Arc<dyn Fn(ShellKind, u16, u16) -> Result<Box<dyn Pty>, PlatformError> + Send + Sync>;
+    Arc<dyn Fn(ShellKind, RunAs, u16, u16) -> Result<Box<dyn Pty>, PlatformError> + Send + Sync>;
 
 /// The real factory: [`rmm_platform::pty::spawn_shell`].
 pub fn platform_pty_factory() -> PtyFactory {
@@ -448,12 +448,19 @@ impl ShellManager {
                 },
             );
         }
-        let pty = match (self.inner.factory)(v.kind, INITIAL_COLS, INITIAL_ROWS) {
+        let run_as = match v.grant.run_as {
+            None | Some(docs::RunAs::System) => RunAs::System,
+            Some(docs::RunAs::User) => RunAs::User,
+        };
+        let pty = match (self.inner.factory)(v.kind, run_as, INITIAL_COLS, INITIAL_ROWS) {
             Ok(p) => p,
             Err(e) => {
                 tracing::error!(%sid, "shell spawn failed: {e}");
                 self.inner.remove(&sid);
-                return Err(ShellReject::SpawnFailed);
+                return Err(match e {
+                    PlatformError::NoUserSession(_) => ShellReject::NoUserSession,
+                    _ => ShellReject::SpawnFailed,
+                });
             }
         };
         self.inner.show(&lock(&self.inner.sessions));
@@ -461,6 +468,7 @@ impl ShellManager {
             %sid,
             tech = %v.tech_id,
             shell = %v.grant.shell,
+            ?run_as,
             max_duration = v.grant.max_duration,
             "shell session started"
         );

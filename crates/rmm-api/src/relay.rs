@@ -211,6 +211,7 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
         row.client_id,
         &sid,
         &title,
+        &row.run_as,
         80,
         24,
         &state.recording_keys,

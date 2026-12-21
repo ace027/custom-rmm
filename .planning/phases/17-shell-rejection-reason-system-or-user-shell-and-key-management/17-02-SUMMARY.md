@@ -1,11 +1,10 @@
 # Plan 17-02 Summary: Shell as SYSTEM or the signed-in Windows user
 
 ## Result
-**Status**: BLOCKED
+**Status**: Complete
 **Wave**: 2
 **Agent**: engineering-security-engineer
 **Completed**: 2026-12-21
-**Failure Class**: BLOCKER — Required edits fall outside `files_modified` (`xtask/src/action_fixtures.rs`, `crates/rmm-agent-core/tests/shell_session.rs`) and inside `files_forbidden` (`crates/rmm-api/src/relay.rs`).
 
 ## Agent Selection Rationale
 
@@ -21,12 +20,29 @@
 - **Model tier**: sonnet
 
 ## Completed Tasks
-- [ ] Task 1: Grant field, API, audit and recording (skipped)
-- [ ] Task 2: Agent honours run_as (skipped)
-- [ ] Task 3: Windows user-session spawn (skipped)
+- [x] Task 1: Grant field, API, audit and recording (done)
+- [x] Task 2: Agent honours run_as (done)
+- [x] Task 3: Windows user-session spawn (done)
 
 ## Files Modified
-(none)
+- `crates/rmm-agent-core/src/shell.rs`
+- `crates/rmm-agent-core/src/shell_verify.rs`
+- `crates/rmm-agent-core/tests/shell_session.rs`
+- `crates/rmm-agent-core/tests/shell_verify.rs`
+- `crates/rmm-api/src/lib.rs`
+- `crates/rmm-api/src/recording.rs`
+- `crates/rmm-api/src/relay.rs`
+- `crates/rmm-api/src/shell.rs`
+- `crates/rmm-api/tests/shell.rs`
+- `crates/rmm-platform/Cargo.toml`
+- `crates/rmm-platform/src/lib.rs`
+- `crates/rmm-platform/src/pty.rs`
+- `crates/rmm-platform/tests/pty.rs`
+- `crates/rmm-trust/src/docs.rs`
+- `crates/rmm-trust/tests/docs_vectors.rs`
+- `docs/openapi.json`
+- `docs/spec.md`
+- `xtask/src/action_fixtures.rs`
 
 ## Verification Results
 10/10 verification commands passed (run by Triad after the agent finished).
@@ -46,37 +62,28 @@
 | `SQLX_OFFLINE=true cargo test -p rmm-platform --locked` | 0 | PASS |
 
 ## Key Decisions
-- Proposed edit, `/home/user/custom-rmm/xtask/src/action_fixtures.rs:397`: add `run_as: None` to the `ShellGrant` literal. Fixture bytes should not change.
-- Proposed edit, `/home/user/custom-rmm/crates/rmm-agent-core/tests/shell_session.rs`: add `run_as: None` to the literal at line 192, and a fourth ignored closure argument in `factory` at line 160.
-- Proposed edit, `/home/user/custom-rmm/crates/rmm-api/src/relay.rs:209`: pass `&row.run_as` to `Recorder::create`. The row type already has the field from 17-01. No other relay change is needed.
+- Any `WTSQueryUserToken` failure becomes `no_user_session`, as planned. The Windows error text goes to the agent log, so an agent not running as SYSTEM can be told apart there.
+- `unsupported` is checked before the grant id is used up. `no_user_session` comes from the spawn, so the technician needs a new grant to retry.
+- The user shell gets the user's normal (not elevated) token and their own environment. Nothing from the agent's environment is passed on.
+- The ConPTY flags match portable-pty's, so both kinds of shell should behave the same in the browser.
+- The `windows` features are in `rmm-platform/Cargo.toml`, as other crates here do. The root `Cargo.toml` and `Cargo.lock` did not change.
 
 ## Issues Encountered
-- `cargo clippy --workspace --all-targets`, `cargo test -p rmm-agent-core` and `cargo run -p xtask -- openapi --check` cannot compile once the required field exists, unless the first two files are edited.
-- Leaving `relay.rs` untouched would mean recordings do not carry `run_as`, which fails a success criterion.
-- No DATABASE_URL was found in this environment. The plan only compiles the rmm-api tests (`--no-run`), so the new store and audit assertions will need a run against a database.
-- The Windows user-shell path can only be type-checked and linted from this Linux host. Opening a real shell as the console user needs a test on a Windows machine with the agent running as SYSTEM.
-- Blocked: Required edits fall outside `files_modified` (`xtask/src/action_fixtures.rs`, `crates/rmm-agent-core/tests/shell_session.rs`) and inside `files_forbidden` (`crates/rmm-api/src/relay.rs`).
-- BLOCKER: Required edits fall outside `files_modified` (`xtask/src/action_fixtures.rs`, `crates/rmm-agent-core/tests/shell_session.rs`) and inside `files_forbidden` (`crates/rmm-api/src/relay.rs`).
+- MEDIUM (verification gap): before release, test on Windows with the agent as SYSTEM: open, type, resize, exit code, close, and nobody signed in. The main unknown is whether a console created in the service's session accepts a shell from the user's session.
+- LOW (residual risk, no CVSS score): the console host for a user shell runs as the agent (SYSTEM) while the shell attached to it runs as the user. A flaw in the Windows console host would therefore be reachable from that user's session.
+- A user connected only by Remote Desktop is not at the console, so the agent answers `no_user_session`. This is in the spec.
 
 ## Escalations
-| # | Severity | Type | Decision | Status | Resolution |
-|---|----------|------|----------|--------|------------|
-| 1 | blocker | out-of-scope files | Allow edits to `xtask/src/action_fixtures.rs` and `crates/rmm-agent-core/tests/shell_session.rs`, limited to `run_as: None` in each `ShellGrant` literal and one extra ignored closure argument in the test factory. | pending | INVALID: type "out-of-scope files" is not one of architecture, dependency, scope, schema, api, deletion, infrastructure, quality |
-| 2 | blocker | forbidden file | Either allow a one-argument change at `crates/rmm-api/src/relay.rs:209` to pass `&row.run_as` to `Recorder::create`, or drop `run_as` from the recording header in this plan. I recommend allowing the change, because the header is part of the audit evidence for which account a shell ran as. | pending | INVALID: type "forbidden file" is not one of architecture, dependency, scope, schema, api, deletion, infrastructure, quality |
-| 3 | blocker | api | Resolve: Required edits fall outside `files_modified` (`xtask/src/action_fixtures.rs`, `crates/rmm-agent-core/tests/shell_session.rs`) and inside `files_forbidden` (`crates/rmm-api/src/relay.rs`). | pending |  |
-
-- #1 context: The plan requires a new public field on `ShellGrant` and a `run_as` parameter on the spawn path. Rust struct literals must name every field, so both files stop compiling, and the plan's own verification commands build them.
-- #2 context: `Recorder::create` writes the header, and `relay.rs` is its only production caller. It currently receives no `run_as` or session row, so `recording.rs` cannot get the value by itself.
-- #3 context: The agent returned blocked; a BLOCKER is not auto-fixed.
+(none)
 
 ## Handoff Context
-- **Key outputs**: (none)
-- **Decisions made**: Proposed edit, `/home/user/custom-rmm/xtask/src/action_fixtures.rs:397`: add `run_as: None` to the `ShellGrant` literal. Fixture bytes should not change.; Proposed edit, `/home/user/custom-rmm/crates/rmm-agent-core/tests/shell_session.rs`: add `run_as: None` to the literal at line 192, and a fourth ignored closure argument in `factory` at line 160.; Proposed edit, `/home/user/custom-rmm/crates/rmm-api/src/relay.rs:209`: pass `&row.run_as` to `Recorder::create`. The row type already has the field from 17-01. No other relay change is needed.
+- **Key outputs**: crates/rmm-agent-core/src/shell.rs; crates/rmm-agent-core/src/shell_verify.rs; crates/rmm-agent-core/tests/shell_session.rs; crates/rmm-agent-core/tests/shell_verify.rs; crates/rmm-api/src/lib.rs; crates/rmm-api/src/recording.rs; crates/rmm-api/src/relay.rs; crates/rmm-api/src/shell.rs; crates/rmm-api/tests/shell.rs; crates/rmm-platform/Cargo.toml; crates/rmm-platform/src/lib.rs; crates/rmm-platform/src/pty.rs; crates/rmm-platform/tests/pty.rs; crates/rmm-trust/src/docs.rs; crates/rmm-trust/tests/docs_vectors.rs; docs/openapi.json; docs/spec.md; xtask/src/action_fixtures.rs
+- **Decisions made**: Any `WTSQueryUserToken` failure becomes `no_user_session`, as planned. The Windows error text goes to the agent log, so an agent not running as SYSTEM can be told apart there.; `unsupported` is checked before the grant id is used up. `no_user_session` comes from the spawn, so the technician needs a new grant to retry.; The user shell gets the user's normal (not elevated) token and their own environment. Nothing from the agent's environment is passed on.; The ConPTY flags match portable-pty's, so both kinds of shell should behave the same in the browser.; The `windows` features are in `rmm-platform/Cargo.toml`, as other crates here do. The root `Cargo.toml` and `Cargo.lock` did not change.
 - **Open questions**: (none)
-- **Conventions established**: nothing on disk from this plan. After approval, resume this agent or re-run 17-02 with the three files added to `files_modified` and `relay.rs` removed from `files_forbidden`.
+- **Conventions established**: API: `POST /api/v1/agents/{agent_id}/shell` accepts `run_as`: `system` (default) or `user`.; Agents without this change reject `user` grants as `bad_grant`.; `rejection_frame` still reports both new codes as reason `other`, with the raw code in the message. Friendly texts would be a small follow-up in `crates/rmm-api/src/shell.rs`.; `spawn_shell` and `PtyFactory` now take `(kind, run_as, cols, rows)`. `Recorder::create` takes `run_as` after `title`.
 
 ## Requirements Covered
 - REQ-18
 
 ## Token Usage
-5 requests, 360507 input tokens (255144 cached), 5830 output tokens, $0.6944
+10 requests, 1335259 input tokens (1153128 cached), 31774 output tokens, $1.7767

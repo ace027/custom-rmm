@@ -134,6 +134,7 @@ impl Recorder {
         client_id: Uuid,
         sid: &str,
         title: &str,
+        run_as: &str,
         cols: u16,
         rows: u16,
         keys: &RecordingKeys,
@@ -163,6 +164,7 @@ impl Recorder {
             "height": rows,
             "timestamp": Utc::now().timestamp(),
             "title": title,
+            "run_as": run_as,
         });
         rec.write_line(&header.to_string())?;
         Ok(rec)
