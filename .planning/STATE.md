@@ -1,8 +1,8 @@
 # Project State
 
 ## Current Position
-- **Phase**: 17 of 18 (partial — 1 plan(s) failed)
-- **Status**: Phase 17 partial — 17-01 failed, stopped after wave 1, review needed
+- **Phase**: 17 of 18 (executing)
+- **Status**: Phase 17 executing — Plan 17-01 failed
 - **Last Activity**: Plan 17-01 execution (2026-12-21)
 
 ## Progress
@@ -91,3 +91,4 @@ See .planning/milestones/MILESTONE-2.md and .planning/archive/milestone-2/15-psa
 ## Phase 17 Results
 (build started 2026-12-21)
 - Plan 17-01 (Wave 1): Shell rejection reason and hardware-key list and removal — PARTIAL: Tasks 1 and 3 are done. Task 2 is only half done. The relay now sends the closed frame with the agent's reason, but nothing writes 'rejected' to the session row yet. That write is the agent-result han
+- Plan 17-01 (Wave 1): Shell rejection reason and hardware-key list and removal — PARTIAL: All planned code is in place and clippy, fmt, the test builds and the OpenAPI check pass. No test was run, because no DATABASE_URL is set here. Most of the plan was already in the tree (run_as, the li
