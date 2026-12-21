@@ -244,6 +244,7 @@ pub async fn issue_grant(
             shell: req.shell.clone(),
             max_duration: i32::try_from(max_duration).map_err(ApiError::internal)?,
             grant_cbor: grant_cbor.clone(),
+            run_as: "system".into(),
         },
     )
     .await?;
@@ -297,6 +298,21 @@ pub async fn create_grant(
 ) -> Result<(StatusCode, Json<GrantResponse>), ApiError> {
     let resp = issue_grant(&state, &claims, agent_id, &req).await?;
     Ok((StatusCode::CREATED, Json(resp)))
+}
+
+/// The `closed` frame the browser gets when the agent refused the shell:
+/// `reason` is the agent's code when known, else `other` (the raw code goes
+/// into `message`).
+pub fn rejection_frame(code: &str) -> serde_json::Value {
+    let (reason, message) = match code {
+        "unknown_tech" => ("unknown_tech", "Your hardware key is not on this device's technician list yet; wait a minute and retry, or ask an admin to resync technicians".to_owned()),
+        "expired" => ("expired", "The grant expired before the device opened the shell; try again".to_owned()),
+        "bad_signature" => ("bad_signature", "The device rejected the signature on the shell request".to_owned()),
+        "wrong_agent" => ("wrong_agent", "The shell request was meant for a different device".to_owned()),
+        "busy" => ("busy", "The device is busy with another shell; try again shortly".to_owned()),
+        other => ("other", format!("The device refused the shell ({other})")),
+    };
+    serde_json::json!({"type": "closed", "reason": reason, "message": message})
 }
 
 /// The authenticator's response to `navigator.credentials.get`.
@@ -425,6 +441,7 @@ pub async fn open_session(
     }
 
     let cmd_id = random16()?;
+    shell::set_open_cmd(&mut tx, grant_id, &cmd_id).await?;
     let policy_hash: [u8; 32] =
         Sha256::digest(to_canonical_vec(&manifest.capability_ceiling).map_err(ApiError::internal)?)
             .into();

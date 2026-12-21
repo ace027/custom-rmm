@@ -173,6 +173,8 @@ impl Modify for BearerAuth {
         actions::get_action_run,
         bulk::preview,
         bulk::execute,
+        technicians::list_credentials,
+        technicians::revoke_credential,
         technicians::register_begin,
         technicians::register_finish,
         technicians::techlist_draft,
@@ -222,6 +224,8 @@ impl Modify for BearerAuth {
         bulk::PreviewResponse,
         bulk::ExecuteResponse,
         technicians::AuthenticatorSelection,
+        technicians::CredentialItem,
+        technicians::CredentialList,
         technicians::RegisterBeginResponse,
         technicians::RegisterFinishRequest,
         technicians::RegisterFinishResponse,
@@ -330,6 +334,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/bulk-actions/preview", post(bulk::preview))
         .route("/api/v1/bulk-actions", post(bulk::execute))
         .route(
+            "/api/v1/technicians/me/credentials",
+            get(technicians::list_credentials),
+        )
+        .route(
+            "/api/v1/technicians/me/credentials/{cred_id}",
+            delete(technicians::revoke_credential),
+        )
+        .route(
             "/api/v1/technicians/me/credentials/register/begin",
             post(technicians::register_begin),
         )
@@ -429,6 +441,8 @@ mod tests {
             "/api/v1/action-runs/{cmd_id}",
             "/api/v1/bulk-actions/preview",
             "/api/v1/bulk-actions",
+            "/api/v1/technicians/me/credentials",
+            "/api/v1/technicians/me/credentials/{cred_id}",
             "/api/v1/technicians/me/credentials/register/begin",
             "/api/v1/technicians/me/credentials/register/finish",
             "/api/v1/admin/techlist-draft",

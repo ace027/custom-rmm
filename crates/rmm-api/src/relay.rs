@@ -40,6 +40,8 @@ const MAX_WS_MESSAGE: usize = 64 * 1024;
 const BROWSER_SILENCE: Duration = Duration::from_secs(45);
 /// Slack past the grant's `max_duration` before the relay gives up by itself.
 const MAX_DURATION_GRACE: Duration = Duration::from_secs(30);
+/// How often a not-yet-open session is checked for an agent refusal.
+const REFUSAL_POLL: Duration = Duration::from_secs(1);
 /// Terminal size limits accepted from the browser.
 const MAX_DIM: u16 = 1000;
 
@@ -60,6 +62,7 @@ enum End {
     Link,
     Recording,
     RecordingLimit,
+    Rejected(Option<String>),
 }
 
 impl End {
@@ -73,6 +76,7 @@ impl End {
             Self::Link => "link".into(),
             Self::Recording => "recording_unavailable".into(),
             Self::RecordingLimit => crate::recording::LIMIT_REASON.into(),
+            Self::Rejected(c) => c.clone().unwrap_or_else(|| "other".into()),
         }
     }
 }
@@ -129,7 +133,8 @@ pub async fn shell_ws(
         .await?
         .ok_or_else(|| ApiError::NotFound("unknown session".into()))?;
     drop(tx);
-    if row.status != "opening" {
+    // A refused shell still upgrades: the relay tells the browser why.
+    if row.status != "opening" && row.status != "rejected" {
         return Err(ApiError::Conflict(
             "session is not waiting for a browser".into(),
         ));
@@ -155,7 +160,27 @@ fn control_json(value: &serde_json::Value) -> Message {
     Message::Text(value.to_string().into())
 }
 
+/// Tell the browser the agent refused the shell, then close normally.
+async fn send_rejection(socket: &mut WebSocket, code: Option<&str>) {
+    let frame = crate::shell::rejection_frame(code.unwrap_or("other"));
+    let _ = socket.send(control_json(&frame)).await;
+    let _ = socket.send(Message::Close(None)).await;
+}
+
+/// The session's close reason if it was refused, else `None`.
+async fn refusal(state: &AppState, row: &ShellSessionRow) -> Option<Option<String>> {
+    let mut tx = begin_scoped(&state.pool, &Scope::Clients(vec![row.client_id]), "relay")
+        .await
+        .ok()?;
+    let now = shell::shell_session(&mut tx, &row.grant_id).await.ok()??;
+    (now.status == "rejected").then_some(now.close_reason)
+}
+
 async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: WebSocket) {
+    if let Some(code) = refusal(&state, &row).await {
+        send_rejection(&mut socket, code.as_deref()).await;
+        return;
+    }
     let sid = sid_from_grant_id(&row.grant_id);
     let agent = row.agent_id.to_string();
     let (in_subj, out_subj, ctl_subj) = (
@@ -205,6 +230,9 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_rx = Instant::now();
     let mut opened = false;
+    // Until the first output, watch for the agent's refusal arriving.
+    let mut refused = tokio::time::interval(REFUSAL_POLL);
+    refused.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     let end = if rec.is_none() {
         End::Recording
@@ -267,6 +295,11 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                     }
                 }
+                _ = refused.tick(), if !opened => {
+                    if let Some(code) = refusal(&state, &row).await {
+                        break End::Rejected(code);
+                    }
+                }
                 _ = ping.tick() => {
                     if last_rx.elapsed() > BROWSER_SILENCE {
                         break End::BrowserGone;
@@ -289,7 +322,9 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     ) {
         publish(&nats, &ctl_subj, ShellCtl::Close.to_cbor()).await;
     }
-    if !matches!(end, End::BrowserClosed | End::BrowserGone) {
+    if let End::Rejected(code) = &end {
+        send_rejection(&mut socket, code.as_deref()).await;
+    } else if !matches!(end, End::BrowserClosed | End::BrowserGone) {
         let note = match &end {
             End::Exit(code) => serde_json::json!({"type": "exit", "code": code}),
             other => serde_json::json!({"type": "closed", "reason": other.reason()}),

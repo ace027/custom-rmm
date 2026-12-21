@@ -314,6 +314,39 @@ pub async fn revoke_credential(tx: &mut Tx<'_>, cred_id: &[u8]) -> Result<bool> 
     Ok(res.rows_affected() == 1)
 }
 
+/// Every credential of a technician, revoked ones included, oldest first.
+pub async fn list_credentials_for_tech(
+    tx: &mut Tx<'_>,
+    tech_id: &str,
+) -> Result<Vec<CredentialRow>> {
+    // Audited: only compile-time column constants are interpolated; every
+    // value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "select {CRED_COLS} from msp.webauthn_credential
+         where tech_id = $1 order by created_at, cred_id"
+    )))
+    .bind(tech_id)
+    .fetch_all(&mut **tx)
+    .await?
+    .iter()
+    .map(cred_row)
+    .collect()
+}
+
+/// Revoke the technician's own active credential; false if unknown, someone
+/// else's or already revoked.
+pub async fn revoke_own_credential(tx: &mut Tx<'_>, tech_id: &str, cred_id: &[u8]) -> Result<bool> {
+    let res = sqlx::query(
+        "update msp.webauthn_credential set revoked_at = now()
+         where cred_id = $1 and tech_id = $2 and revoked_at is null",
+    )
+    .bind(cred_id)
+    .bind(tech_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
 /// One technician as the techlist draft needs it.
 #[derive(Debug, Clone)]
 pub struct TechnicianEntry {
@@ -375,6 +408,8 @@ pub struct NewShellSession {
     pub max_duration: i32,
     /// Canonical ShellGrant bytes.
     pub grant_cbor: Vec<u8>,
+    /// `system` (the agent's own account) or `user` (the console user).
+    pub run_as: String,
 }
 
 /// A shell session.
@@ -396,6 +431,8 @@ pub struct ShellSessionRow {
     pub max_duration: i32,
     /// Canonical ShellGrant bytes.
     pub grant_cbor: Vec<u8>,
+    /// `system` or `user`.
+    pub run_as: String,
     /// `pending`, `opening`, `open`, `closed`, `expired` or `rejected`.
     pub status: String,
     /// Creation time.
@@ -424,6 +461,7 @@ fn session_row(r: &PgRow) -> Result<ShellSessionRow> {
         shell: r.try_get("shell")?,
         max_duration: r.try_get("max_duration")?,
         grant_cbor: r.try_get("grant_cbor")?,
+        run_as: r.try_get("run_as")?,
         status: r.try_get("status")?,
         created_at: r.try_get("created_at")?,
         opened_at: r.try_get("opened_at")?,
@@ -439,8 +477,8 @@ fn session_row(r: &PgRow) -> Result<ShellSessionRow> {
 pub async fn insert_shell_session(tx: &mut Tx<'_>, s: NewShellSession) -> Result<()> {
     sqlx::query(
         "insert into tenant.shell_session
-           (grant_id, client_id, agent_id, tech_id, cred_id, shell, max_duration, grant_cbor)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)",
+           (grant_id, client_id, agent_id, tech_id, cred_id, shell, max_duration, grant_cbor, run_as)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(&s.grant_id)
     .bind(s.client_id)
@@ -450,6 +488,7 @@ pub async fn insert_shell_session(tx: &mut Tx<'_>, s: NewShellSession) -> Result
     .bind(&s.shell)
     .bind(s.max_duration)
     .bind(&s.grant_cbor)
+    .bind(&s.run_as)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -488,6 +527,38 @@ pub async fn update_shell_status(
     .bind(grant_id)
     .bind(from)
     .bind(to)
+    .bind(reason)
+    .execute(&mut **tx)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
+/// Remember which `ShellOpen` command opened the session.
+pub async fn set_open_cmd(tx: &mut Tx<'_>, grant_id: &[u8], cmd_id: &[u8]) -> Result<()> {
+    sqlx::query("update tenant.shell_session set open_cmd_id = $2 where grant_id = $1")
+        .bind(grant_id)
+        .bind(cmd_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Mark the not-yet-open session opened by command `cmd_id` on `agent_id` as
+/// `rejected` with the agent's `reason`; false if none matches (unknown
+/// command, other agent, or the session is already open or ended).
+pub async fn reject_shell_by_cmd(
+    tx: &mut Tx<'_>,
+    agent_id: Uuid,
+    cmd_id: &[u8],
+    reason: &str,
+) -> Result<bool> {
+    let res = sqlx::query(
+        "update tenant.shell_session set
+           status = 'rejected', closed_at = now(), close_reason = $3
+         where open_cmd_id = $2 and agent_id = $1 and status in ('pending', 'opening')",
+    )
+    .bind(agent_id)
+    .bind(cmd_id)
     .bind(reason)
     .execute(&mut **tx)
     .await?;

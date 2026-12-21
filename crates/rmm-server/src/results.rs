@@ -23,6 +23,8 @@ use futures_util::StreamExt;
 use rmm_db::DbError;
 use rmm_db::actions;
 use rmm_db::repo;
+use rmm_db::shell;
+use rmm_recipe::definition::Stage;
 use rmm_recipe::result::{ActionResult, Outcome, TYPE_RESULT};
 use rmm_trust::envelope::Envelope;
 use rmm_trust::keys::PublicKey;
@@ -223,6 +225,14 @@ impl ResultProcessor {
             tracing::warn!(%agent_id, %cmd_id, claimed = %result.agent_id, "result names another agent");
             return Ok(Verdict::Term);
         }
+        // A refused shell open is not an action run: tie its reason to the session.
+        if let Some(code) = shell_refusal(&result)
+            && shell::reject_shell_by_cmd(&mut tx, agent_id, cmd_id.as_bytes(), &code).await?
+        {
+            tx.commit().await?;
+            ResultStats::bump(&s.applied);
+            return Ok(Verdict::Ack);
+        }
         let Some(run) = actions::action_run(&mut tx, cmd_id).await? else {
             ResultStats::bump(&s.unknown_cmd);
             return Ok(Verdict::Term);
@@ -279,6 +289,24 @@ impl ResultProcessor {
         ResultStats::bump(&s.applied);
         Ok(Verdict::Ack)
     }
+}
+
+/// The agent's refusal code when this is a rejected shell open: a failed
+/// `precheck` stage whose detail is `{"status":"rejected","reason":code}`.
+fn shell_refusal(result: &ActionResult) -> Option<String> {
+    if result.outcome == Outcome::Succeeded {
+        return None;
+    }
+    result
+        .stages
+        .iter()
+        .filter(|st| st.stage == Stage::Precheck && !st.ok)
+        .find_map(|st| {
+            let v: serde_json::Value = serde_json::from_str(&st.detail).ok()?;
+            (v["status"] == "rejected")
+                .then(|| v["reason"].as_str().map(str::to_owned))
+                .flatten()
+        })
 }
 
 /// The `RESULT` stream settings.

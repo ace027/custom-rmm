@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use rand::TryRng;
 use rmm_db::repo::{self, Tx};
@@ -327,6 +327,97 @@ pub async fn register_finish(
             aaguid_hex,
         }),
     ))
+}
+
+/// One of the caller's hardware keys (never its public key).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CredentialItem {
+    /// Credential id, unpadded base64url.
+    pub cred_id: String,
+    /// COSE algorithm.
+    pub alg: i32,
+    /// Authenticator AAGUID (lowercase hex), if recorded.
+    pub aaguid: Option<String>,
+    /// Registration time (RFC 3339).
+    pub created_at: String,
+    /// Revocation time (RFC 3339), if revoked.
+    pub revoked_at: Option<String>,
+}
+
+/// The caller's hardware keys.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CredentialList {
+    /// Keys, oldest first, revoked ones included.
+    pub items: Vec<CredentialItem>,
+}
+
+/// List the calling technician's hardware keys.
+#[utoipa::path(
+    get,
+    path = "/api/v1/technicians/me/credentials",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The caller's keys, without public keys", body = CredentialList),
+        (status = 401, description = "Not authenticated", body = ErrorBody)
+    )
+)]
+pub async fn list_credentials(
+    State(state): State<AppState>,
+    claims: Claims,
+) -> Result<Json<CredentialList>, ApiError> {
+    let tech = claims.tech_id()?;
+    let mut tx = begin_scoped(&state.pool, &Scope::Clients(vec![]), &claims.actor()).await?;
+    let rows = shell::list_credentials_for_tech(&mut tx, tech).await?;
+    tx.commit().await?;
+    let items = rows
+        .into_iter()
+        .map(|c| CredentialItem {
+            cred_id: b64url(&c.cred_id),
+            alg: c.alg,
+            aaguid: (!c.aaguid.is_empty()).then(|| data_encoding::HEXLOWER.encode(&c.aaguid)),
+            created_at: c.created_at.to_rfc3339(),
+            revoked_at: c.revoked_at.map(|t| t.to_rfc3339()),
+        })
+        .collect();
+    Ok(Json(CredentialList { items }))
+}
+
+/// Revoke one of the calling technician's own hardware keys.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/technicians/me/credentials/{cred_id}",
+    params(("cred_id" = String, Path, description = "Credential id (unpadded base64url)")),
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Key revoked"),
+        (status = 400, description = "Malformed credential id", body = ErrorBody),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 404, description = "Not one of the caller's active keys", body = ErrorBody)
+    )
+)]
+pub async fn revoke_credential(
+    State(state): State<AppState>,
+    claims: Claims,
+    Path(cred_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let tech = claims.tech_id()?;
+    let actor = claims.actor();
+    let raw = from_b64url("cred_id", &cred_id)?;
+    let mut tx = begin_scoped(&state.pool, &Scope::Clients(vec![]), &actor).await?;
+    if !shell::revoke_own_credential(&mut tx, tech, &raw).await? {
+        return Err(ApiError::NotFound("unknown credential".into()));
+    }
+    repo::insert_audit(
+        &mut tx,
+        &actor,
+        "technician.credential_revoked",
+        None,
+        &format!("technician:{tech}"),
+        &serde_json::json!({"cred_id": b64url(&raw)}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Build the technician list draft: every technician with a live credential.
