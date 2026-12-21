@@ -2,8 +2,8 @@
 
 ## Current Position
 - **Phase**: 16 of 18 (executing)
-- **Status**: Phase 16 executing — Plan 16-01 complete
-- **Last Activity**: Plan 16-01 execution (2026-12-21)
+- **Status**: Phase 16 executing — Plan 16-02 failed
+- **Last Activity**: Plan 16-02 execution (2026-12-21)
 
 ## Progress
 ```
@@ -85,3 +85,4 @@ See .planning/milestones/MILESTONE-2.md and .planning/archive/milestone-2/15-psa
 ## Phase 16 Results
 (build started 2026-12-21)
 - Plan 16-01 (Wave 1): device.online event, richer webhook payload and configurable dev NATS URL — Complete
+- Plan 16-02 (Wave 2): Real-time presence from NATS connect and disconnect events — PARTIAL: Devices now go offline or online within seconds of their agent's NATS connection closing or opening, and the 5-minute sweep stays as the fallback. authd turns agent connect and disconnect advisories i
