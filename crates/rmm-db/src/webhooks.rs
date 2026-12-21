@@ -14,6 +14,7 @@ pub const EVENT_TYPES: &[&str] = &[
     "device.offline",
     "device.online",
     "action_run.queued",
+    "action_run.updated",
     "action_run.finished",
     "enrollment_token.used",
     "client.offboarded",

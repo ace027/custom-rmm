@@ -218,7 +218,11 @@ async fn action_run_events(pool: PgPool) {
     tx.commit().await.unwrap();
     assert_eq!(
         events(&pool).await[1..],
-        [ev("action_run.queued", cmd), ev("action_run.finished", cmd)]
+        [
+            ev("action_run.queued", cmd),
+            ev("action_run.updated", cmd),
+            ev("action_run.finished", cmd)
+        ]
     );
 }
 
