@@ -181,25 +181,25 @@
 ### Milestone 2: PSA integration API
 - **Phases**: 1-15
 - **Goal**: The API surface the PSA needs: token classification and role scoping, client/site upsert and offboarding, device, event, action-run, metrics, catalog and on-behalf-of action APIs, signed webhooks with the notify service, audit, scans, bulk actions and the PSA prerequisites.
-- **Status**: Complete
+- **Status**: Archived
 - **Completed**: 2026-12-21
 
 ## Progress
 
 | Phase | Plans | Completed | Status |
 |-------|-------|-----------|--------|
-| 1 | 2 | 2 | Complete |
-| 2 | 2 | 2 | Complete |
-| 3 | 2 | 2 | Complete |
-| 4 | 2 | 2 | Complete |
-| 5 | 2 | 2 | Complete |
-| 6 | 2 | 2 | Complete |
-| 7 | 2 | 2 | Complete |
-| 8 | 2 | 2 | Complete |
-| 9 | 4 | 4 | Complete |
-| 10 | 2 | 2 | Complete |
-| 11 | 3 | 3 | Complete |
-| 12 | 2 | 2 | Complete |
-| 13 | 2 | 2 | Complete |
-| 14 | 3 | 3 | Shipped |
-| 15 | 2 | 2 | Shipped |
+| 1 | 2 | 2 | Complete (Archived) |
+| 2 | 2 | 2 | Complete (Archived) |
+| 3 | 2 | 2 | Complete (Archived) |
+| 4 | 2 | 2 | Complete (Archived) |
+| 5 | 2 | 2 | Complete (Archived) |
+| 6 | 2 | 2 | Complete (Archived) |
+| 7 | 2 | 2 | Complete (Archived) |
+| 8 | 2 | 2 | Complete (Archived) |
+| 9 | 4 | 4 | Complete (Archived) |
+| 10 | 2 | 2 | Complete (Archived) |
+| 11 | 3 | 3 | Complete (Archived) |
+| 12 | 2 | 2 | Complete (Archived) |
+| 13 | 2 | 2 | Complete (Archived) |
+| 14 | 3 | 3 | Complete (Archived) |
+| 15 | 2 | 2 | Complete (Archived) |
