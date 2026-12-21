@@ -17,7 +17,7 @@
 - [x] Phase 13: Agent resource-budget check in CI (2 plans)
 - [x] Phase 14: API contract check and end-to-end PSA simulator (2 plans)
 - [x] Phase 15: PSA integration prerequisites (2 plans)
-- [ ] Phase 16: Real-time device presence and change events
+- [x] Phase 16: Real-time device presence and change events
 - [ ] Phase 17: Shell rejection reason, SYSTEM or user shell, and key management
 - [ ] Phase 18: Duplicate device handling
 
@@ -246,6 +246,6 @@
 | 13 | 2 | 2 | Complete (Archived) |
 | 14 | 3 | 3 | Complete (Archived) |
 | 15 | 2 | 2 | Complete (Archived) |
-| 16 | 2 | 2 | Executed |
+| 16 | 2 | 2 | Complete |
 | 17 | TBD | 0 | Not started |
 | 18 | TBD | 0 | Not started |

@@ -122,6 +122,7 @@ Managed by the memory manager. Learnings recorded with /triad:learn are kept bel
 | D-114 | 2026-12-18 | claude/rmm-backend-explore-plan-6pu4ue | manual-edit | Phase 13, post-build manual edit to scripts/agent-budget.sh | Agent output for scripts/agent-budget.sh (see plan 13-01 SUMMARY.md) | User edited scripts/agent-budget.sh — +1/-1 lines: -inventory_at() { curl_api -f "$SERVER/api/v1/devices/$DEV" / +inventory_at() { curl_api -f "$SERVER/api/v1/devices/$DEV" | corrective | testing-performance-benchmarker | manual-edit, sh, testing |
 | D-115 | 2026-12-18 | claude/rmm-backend-explore-plan-6pu4ue | review-verdict | Phase 14 review | PASS | accepted | positive | system | review |
 | D-116 | 2026-12-18 | claude/awesome-maxwell-n2mtoa | review-verdict | Phase 15 review | PASS | accepted | positive | system | review |
+| D-117 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | review-verdict | Phase 16 review | PASS | accepted | positive | system | review |
 
 ## PRF-001: Open a PR via GitHub MCP for each working branch so CI runs
 - **Date**: 2026-10-31
