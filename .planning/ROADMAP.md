@@ -170,6 +170,20 @@
 - [ ] `docs/openapi.json` regenerated (additive only) and the PSA simulator covers the new endpoint
 **Plans**: 2
 
+## Milestones
+
+### Milestone 1: v1 backend
+- **Phases**: 0-0
+- **Goal**: A security-first RMM backend and Windows agent: signed catalog actions and scripts only, outbound-only agent, tenant-isolated Postgres, installer and production deployment profile.
+- **Status**: Archived
+- **Completed**: 2026-12-17
+
+### Milestone 2: PSA integration API
+- **Phases**: 1-15
+- **Goal**: The API surface the PSA needs: token classification and role scoping, client/site upsert and offboarding, device, event, action-run, metrics, catalog and on-behalf-of action APIs, signed webhooks with the notify service, audit, scans, bulk actions and the PSA prerequisites.
+- **Status**: Complete
+- **Completed**: 2026-12-21
+
 ## Progress
 
 | Phase | Plans | Completed | Status |
