@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 16 of 18 (milestone 3, not planned)
-- **Status**: Milestone 3 defined 2026-12-21; it serves PSA milestone 8 (build RMM phases first)
-- **Last Activity**: Milestone 2 completed and archived; milestone 3 defined (2026-12-21)
+- **Phase**: 16 of 18 (planned)
+- **Status**: Phase 16 planned -- 2 plans across 2 waves
+- **Last Activity**: Phase 16 planning (2026-12-21)
 
 ## Progress
 ```
@@ -22,7 +22,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-All phases complete — project review finished!
+Run `/triad:build` to execute Phase 16: Real-time device presence and change events
 
 ## Phase 1 Results — Archived
 See .planning/milestones/MILESTONE-2.md and .planning/archive/milestone-2/01-token-classification-and-psa-app-allowlist/
