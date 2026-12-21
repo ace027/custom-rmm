@@ -334,7 +334,19 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
         let _ = socket.send(Message::Close(None)).await;
     }
 
-    let finished = rec.take().map(|r| r.finish());
+    // A refused shell never ran: drop its empty recording instead of attaching it.
+    let finished = if matches!(end, End::Rejected(_)) {
+        if rec.take().is_some() {
+            let _ = std::fs::remove_file(crate::recording::path_of(
+                &state.recording_dir,
+                row.client_id,
+                &sid,
+            ));
+        }
+        None
+    } else {
+        rec.take().map(|r| r.finish())
+    };
     let recording = match finished {
         Some(Ok(f)) => Some(f),
         Some(Err(err)) => {
