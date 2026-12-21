@@ -18,7 +18,7 @@
 - [x] Phase 14: API contract check and end-to-end PSA simulator (2 plans)
 - [x] Phase 15: PSA integration prerequisites (2 plans)
 - [x] Phase 16: Real-time device presence and change events
-- [ ] Phase 17: Shell rejection reason, SYSTEM or user shell, and key management
+- [x] Phase 17: Shell rejection reason, SYSTEM or user shell, and key management
 - [ ] Phase 18: Duplicate device handling
 
 ## Phase Details
@@ -247,5 +247,5 @@
 | 14 | 3 | 3 | Complete (Archived) |
 | 15 | 2 | 2 | Complete (Archived) |
 | 16 | 2 | 2 | Complete |
-| 17 | 2 | 2 | Executed |
+| 17 | 2 | 2 | Complete |
 | 18 | TBD | 0 | Not started |
