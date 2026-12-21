@@ -21,7 +21,9 @@ const NEWEST: &str = "select status, coalesce(last_seen, enrolled_at) as seen fr
 /// `(went_offline, came_back)`. Devices with only superseded agents are untouched.
 /// A device only comes back when its agent was seen after it went offline, so
 /// a device [`mark_presence`] took offline at disconnect is not revived by a
-/// sighting from before the disconnect.
+/// sighting from before the disconnect. Also requests the offline ticket (once
+/// per outage) for devices unseen for [`OFFLINE_AFTER_SECS`], however they
+/// went offline.
 pub async fn sweep(tx: &mut Tx<'_>) -> Result<(u64, u64)> {
     let off = format!(
         "update tenant.device d set offline_since = now()
@@ -29,19 +31,29 @@ pub async fn sweep(tx: &mut Tx<'_>) -> Result<(u64, u64)> {
              select 1 from ({NEWEST}) a
              where a.status = 'active' and a.seen < now() - make_interval(secs => $1::float8))"
     );
+    let ticket = format!(
+        "update tenant.device d set offline_ticketed_at = now()
+         where d.offline_since is not null and d.offline_ticketed_at is null and exists (
+             select 1 from ({NEWEST}) a
+             where a.status = 'active' and a.seen < now() - make_interval(secs => $1::float8))"
+    );
     let on = format!(
-        "update tenant.device d set offline_since = null
+        "update tenant.device d set offline_since = null, offline_ticketed_at = null
          where d.offline_since is not null and exists (
              select 1 from ({NEWEST}) a
              where a.seen >= now() - make_interval(secs => $1::float8)
                and a.seen > d.offline_since)"
     );
-    // Audited: both statements are built from constants only; the threshold is bound.
+    // Audited: the statements are built from constants only; the threshold is bound.
     let went = query(sqlx::AssertSqlSafe(off))
         .bind(OFFLINE_AFTER_SECS as f64)
         .execute(&mut **tx)
         .await?
         .rows_affected();
+    query(sqlx::AssertSqlSafe(ticket))
+        .bind(OFFLINE_AFTER_SECS as f64)
+        .execute(&mut **tx)
+        .await?;
     let back = query(sqlx::AssertSqlSafe(on))
         .bind(OFFLINE_AFTER_SECS as f64)
         .execute(&mut **tx)
@@ -77,7 +89,7 @@ pub async fn mark_presence(
                  update tenant.agent t set last_seen = greatest(t.last_seen, least($2, now()))
                  from ({PRESENCE_AGENT}) p where t.id = p.id
                  returning t.device_id)
-             update tenant.device d set offline_since = null
+             update tenant.device d set offline_since = null, offline_ticketed_at = null
              from a where d.id = a.device_id and d.offline_since is not null"
         )
     } else {

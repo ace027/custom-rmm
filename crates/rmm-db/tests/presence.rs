@@ -37,7 +37,7 @@ async fn seed(pool: &PgPool, name: &str) -> Seed {
         NewDevice {
             client_id: client,
             site_id: site,
-            hw_fingerprint: vec![1; 32],
+            hw_fingerprint: vec![name.as_bytes()[0]; 32],
             fp_strength: "strong".into(),
             smbios_uuid: None,
             system_serial: None,
@@ -55,8 +55,8 @@ async fn seed(pool: &PgPool, name: &str) -> Seed {
         NewAgent {
             client_id: client,
             device_id: device,
-            credential_pubkey: [1; 32],
-            nkey: "nkey-1".into(),
+            credential_pubkey: [name.as_bytes()[0]; 32],
+            nkey: format!("nkey-{name}"),
             version: "0.1.0".into(),
         },
     )
@@ -132,6 +132,46 @@ async fn disconnect_sets_and_connect_clears(pool: PgPool) {
         ["device.offline", "device.online"],
         "outbox rows"
     );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn a_disconnect_requests_a_ticket_only_after_five_minutes(pool: PgPool) {
+    let s = seed(&pool, "A").await;
+    let tickets = async || -> i64 {
+        sqlx::query_scalar(
+            "select count(*) from tenant.webhook_outbox where event_type = 'ticket.requested'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let sweep = async || {
+        let mut tx = tx_as(&pool, "rmm_ingest").await;
+        offline::sweep(&mut tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    for outage in 1..=2 {
+        exec(
+            &pool,
+            "update tenant.agent set last_seen = now() where id = $1",
+            s.agent,
+        )
+        .await;
+        assert!(presence(&pool, s.agent, false, Utc::now()).await);
+        sweep().await;
+        assert_eq!(tickets().await, outage - 1, "no ticket right away");
+
+        exec(
+            &pool,
+            "update tenant.agent set last_seen = now() - interval '6 minutes' where id = $1",
+            s.agent,
+        )
+        .await;
+        sweep().await;
+        sweep().await;
+        assert_eq!(tickets().await, outage, "one ticket per outage");
+        assert!(presence(&pool, s.agent, true, Utc::now()).await);
+    }
 }
 
 #[sqlx::test(migrations = "./migrations")]

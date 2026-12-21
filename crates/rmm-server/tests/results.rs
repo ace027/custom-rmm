@@ -18,6 +18,7 @@ use rmm_db::DbError;
 use rmm_db::actions::{self, NewActionRun};
 use rmm_db::repo::{self, NewAgent, NewDevice, Tx};
 use rmm_db::scope::{Scope, begin_scoped};
+use rmm_db::shell::{self, NewCredential, NewShellSession};
 use rmm_recipe::definition::Stage;
 use rmm_recipe::result::{ActionResult, Outcome, RejectReason, StageOutcome, TYPE_RESULT};
 use rmm_trust::envelope::{ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, signing_message};
@@ -509,5 +510,72 @@ fn revoked_agents_last_result_counts_but_superseded_does_not() {
         let run = run_row(&w, w.cmd).await;
         assert_eq!(run.status, "rejected");
         assert_eq!(run.reason.as_deref(), Some("expired"));
+    });
+}
+
+#[test]
+fn a_refused_shell_open_stores_the_agents_reason_on_the_session() {
+    let Some(url) = database_url() else { return };
+    block(async {
+        let w = world(&url).await;
+        let (grant, cred, open_cmd) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let tech = format!("tech-{}", Uuid::new_v4());
+        let mut tx = admin_tx(&url).await;
+        shell::ensure_technician(&mut tx, &tech).await.unwrap();
+        shell::insert_credential(
+            &mut tx,
+            NewCredential {
+                cred_id: cred.as_bytes().to_vec(),
+                tech_id: tech.clone(),
+                alg: -7,
+                cose_pubkey: vec![1; 77],
+                aaguid: vec![0; 16],
+                sign_count: 0,
+                attestation_fmt: "packed".into(),
+            },
+        )
+        .await
+        .unwrap();
+        shell::insert_shell_session(
+            &mut tx,
+            NewShellSession {
+                grant_id: grant.as_bytes().to_vec(),
+                client_id: w.client,
+                agent_id: w.agent,
+                tech_id: tech,
+                cred_id: cred.as_bytes().to_vec(),
+                shell: "powershell".into(),
+                max_duration: 600,
+                grant_cbor: vec![1],
+                run_as: "system".into(),
+            },
+        )
+        .await
+        .unwrap();
+        shell::set_open_cmd(&mut tx, grant.as_bytes(), open_cmd.as_bytes())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        // The shape the agent sends (rmm-agent-core `shell_result`).
+        let mut refusal = result_for(
+            open_cmd,
+            w.agent,
+            [0; 32],
+            Outcome::Rejected,
+            Some(RejectReason::BadSignature),
+        );
+        refusal.stages[0].stage = Stage::Precheck;
+        refusal.stages[0].detail = r#"{"status":"rejected","reason":"unknown_tech"}"#.into();
+        let s = subject(w.client, w.agent);
+        assert_eq!(send(&w, &s, &sign_result(&refusal, &w.key)).await, acked());
+
+        let mut tx = admin_tx(&url).await;
+        let row = shell::shell_session(&mut tx, grant.as_bytes())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.status, "rejected");
+        assert_eq!(row.close_reason.as_deref(), Some("unknown_tech"));
     });
 }

@@ -502,13 +502,40 @@ fn advisory_presence(online: bool, payload: &[u8]) -> Result<Option<Value>> {
     })))
 }
 
+/// Whether the user of a disconnect advisory still has another connection: an
+/// agent that reconnected before the server noticed its old connection was dead.
+async fn still_connected(sys: &async_nats::Client, payload: &[u8], user: &str) -> Result<bool> {
+    let v: Value = serde_json::from_slice(payload).context("advisory json")?;
+    let closed = v.pointer("/client/id").and_then(Value::as_u64);
+    let resp = sys_request(
+        sys,
+        "$SYS.REQ.SERVER.PING.CONNZ".into(),
+        json!({"user": user, "limit": 1024}),
+    )
+    .await?;
+    let (_, cids) = connz_matches(&resp).context("unexpected connz response")?;
+    Ok(cids.iter().any(|c| Some(*c) != closed))
+}
+
 /// Republish agent connect and disconnect advisories (from the sys
 /// connection) as presence messages on the RMM connection.
-async fn serve_presence(mut sub: async_nats::Subscriber, rmm: async_nats::Client) {
+async fn serve_presence(
+    mut sub: async_nats::Subscriber,
+    rmm: async_nats::Client,
+    sys: async_nats::Client,
+) {
     while let Some(msg) = sub.next().await {
         let online = msg.subject.as_str() == CONNECT_ADVISORY;
         match advisory_presence(online, &msg.payload) {
             Ok(Some(p)) => {
+                let user = format!("agent:{}", p["agent_id"].as_str().unwrap_or_default());
+                if !online {
+                    match still_connected(&sys, &msg.payload, &user).await {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(err) => tracing::warn!(%err, %user, "connection check failed"),
+                    }
+                }
                 if let Err(err) = rmm.publish(PRESENCE_SUBJECT, p.to_string().into()).await {
                     tracing::warn!(%err, "presence publish failed");
                 }
@@ -673,8 +700,8 @@ pub async fn run() -> Result<()> {
         tokio::spawn(db_task(cfg.database_url.clone(), db, health.clone())),
         tokio::spawn(serve_callout(callout.clone(), auth_sub, state)),
         tokio::spawn(serve_revoked(revoked_sub, sys.clone())),
-        tokio::spawn(serve_presence(connect_sub, callout.clone())),
-        tokio::spawn(serve_presence(disconnect_sub, callout.clone())),
+        tokio::spawn(serve_presence(connect_sub, callout.clone(), sys.clone())),
+        tokio::spawn(serve_presence(disconnect_sub, callout.clone(), sys.clone())),
         tokio::spawn(nats_watch(callout, sys, health.clone())),
     ];
     let result = crate::serve(&cfg.listen, health_router(health)).await;

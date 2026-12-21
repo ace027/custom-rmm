@@ -160,10 +160,8 @@ async fn presence_events_and_payload(pool: PgPool) {
         events(&pool).await[1..],
         [
             ev("device.offline", s.device),
-            ev("ticket.requested", s.device),
             ev("device.online", s.device),
             ev("device.offline", s.device),
-            ev("ticket.requested", s.device),
         ]
     );
     let mut tx = tx_as(&pool, "rmm_api", Scope::Service("test")).await;

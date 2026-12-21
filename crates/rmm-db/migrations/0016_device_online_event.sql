@@ -1,3 +1,11 @@
+-- offline_since now follows the NATS connection within seconds, so it no longer
+-- means five minutes of silence. The sweep sets offline_ticketed_at after that
+-- time, and that column (not offline_since) requests the ticket: a reboot or a
+-- short network drop opens none. Devices already offline have had theirs.
+ALTER TABLE tenant.device ADD COLUMN offline_ticketed_at timestamptz;
+UPDATE tenant.device SET offline_ticketed_at = offline_since WHERE offline_since IS NOT NULL;
+GRANT UPDATE (offline_ticketed_at) ON tenant.device TO rmm_ingest;
+
 -- device.online: emitted when offline_since is cleared. Body otherwise as in 0014.
 CREATE OR REPLACE FUNCTION tenant.outbox_device() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, tenant
@@ -15,11 +23,14 @@ CREATE OR REPLACE FUNCTION tenant.outbox_device() RETURNS trigger
             END IF;
             IF OLD.offline_since IS NULL AND NEW.offline_since IS NOT NULL THEN
                 INSERT INTO tenant.webhook_outbox (client_id, event_type, resource_type, resource_id)
-                VALUES (NEW.client_id, 'device.offline', 'device', NEW.id::text),
-                       (NEW.client_id, 'ticket.requested', 'device', NEW.id::text);
+                VALUES (NEW.client_id, 'device.offline', 'device', NEW.id::text);
             ELSIF OLD.offline_since IS NOT NULL AND NEW.offline_since IS NULL THEN
                 INSERT INTO tenant.webhook_outbox (client_id, event_type, resource_type, resource_id)
                 VALUES (NEW.client_id, 'device.online', 'device', NEW.id::text);
+            END IF;
+            IF OLD.offline_ticketed_at IS NULL AND NEW.offline_ticketed_at IS NOT NULL THEN
+                INSERT INTO tenant.webhook_outbox (client_id, event_type, resource_type, resource_id)
+                VALUES (NEW.client_id, 'ticket.requested', 'device', NEW.id::text);
             END IF;
         END IF;
         RETURN NULL;

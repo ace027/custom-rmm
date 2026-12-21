@@ -1,7 +1,7 @@
 # Plan 17-01 Summary: Shell rejection reason and hardware-key list and removal
 
 ## Result
-**Status**: Partial
+**Status**: Complete
 **Wave**: 1
 **Agent**: engineering-backend-architect
 **Completed**: 2026-12-21
@@ -46,8 +46,8 @@
 - `rmm_ingest` needed new grants on `tenant.shell_session`, and they sit in migration 0017.
 
 ## Issues Encountered
-- The DB-backed tests (`rmm-db` and `rmm-api` `sqlx::test`) did not run, and nothing has exercised migration 0017's new grants against a real database.
-- There is no test that feeds a refusal through `results.rs` itself. The `rmm-api` refusal tests set the `rejected` status directly.
+- Resolved: the DB-backed tests of rmm-db, rmm-api and rmm-server ran against TimescaleDB on 2026-12-21, 425 passed, including migration 0017 under the rmm_ingest role.
+- Resolved: `results.rs` has a test that feeds a signed refusal through the result processor.
 
 ## Escalations
 (none)

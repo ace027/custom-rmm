@@ -115,10 +115,12 @@ async fn offline_sweep_hysteresis(pool: PgPool) {
     assert!(got.contains(&("device.offline".into(), "device".into(), d.clone())));
     assert!(got.contains(&("ticket.requested".into(), "device".into(), d.clone())));
 
-    // Back within 5 minutes: cleared, and no device.updated is emitted.
+    // Back within 5 minutes: cleared with device.online, and no device.updated.
     set_last_seen(&pool, s.agent, 0).await;
     assert_eq!(sweep(&pool).await, (0, 1));
-    assert_eq!(events(&pool).await.len(), 3);
+    let got = events(&pool).await;
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert!(got.contains(&("device.online".into(), "device".into(), d)));
     let mut tx = tx_as(&pool, "rmm_api").await;
     let n: i64 = sqlx::query_scalar(
         "select count(*) from tenant.device where id = $1 and offline_since is null",
@@ -208,8 +210,10 @@ async fn action_run_ticket_events(pool: PgPool) {
     assert_eq!(
         got,
         [
+            t("action_run.updated", &failed),
             t("action_run.finished", &failed),
             t("ticket.requested", &failed),
+            t("action_run.updated", &ok),
             t("action_run.finished", &ok)
         ]
     );
