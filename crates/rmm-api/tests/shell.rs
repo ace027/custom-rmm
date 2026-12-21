@@ -1496,10 +1496,13 @@ async fn refusal_while_waiting_reaches_the_browser(pool: PgPool) {
 
 #[test]
 fn unknown_refusal_codes_map_to_other() {
-    let f = rmm_api::shell::rejection_frame("spawn_failed");
+    let f = rmm_api::shell::rejection_frame("brand_new");
     assert_eq!(f["reason"], "other");
-    assert!(f["message"].as_str().unwrap().contains("spawn_failed"));
-    assert_eq!(rmm_api::shell::rejection_frame("busy")["reason"], "busy");
+    assert!(f["message"].as_str().unwrap().contains("brand_new"));
+    assert_eq!(
+        rmm_api::shell::rejection_frame("no_user_session")["reason"],
+        "no_user_session"
+    );
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----

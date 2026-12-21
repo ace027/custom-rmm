@@ -338,18 +338,40 @@ pub async fn create_grant(
 }
 
 /// The `closed` frame the browser gets when the agent refused the shell:
-/// `reason` is the agent's code when known, else `other` (the raw code goes
-/// into `message`).
+/// `reason` is the agent's code (`ShellReject::as_str` in rmm-agent-core) when
+/// known, else `other` (the raw code goes into `message`).
 pub fn rejection_frame(code: &str) -> serde_json::Value {
-    let (reason, message) = match code {
-        "unknown_tech" => ("unknown_tech", "Your hardware key is not on this device's technician list yet; wait a minute and retry, or ask an admin to resync technicians".to_owned()),
-        "expired" => ("expired", "The grant expired before the device opened the shell; try again".to_owned()),
-        "bad_signature" => ("bad_signature", "The device rejected the signature on the shell request".to_owned()),
-        "wrong_agent" => ("wrong_agent", "The shell request was meant for a different device".to_owned()),
-        "busy" => ("busy", "The device is busy with another shell; try again shortly".to_owned()),
-        other => ("other", format!("The device refused the shell ({other})")),
+    let message = match code {
+        "unknown_tech" => {
+            "You are not on this device's technician list yet; wait a minute and retry, or ask an admin to resync technicians"
+        }
+        "unknown_credential" => {
+            "This hardware key is not on this device's technician list yet; wait a minute and retry"
+        }
+        "out_of_scope" => "The device does not list its client among yours; ask an admin",
+        "bad_assertion" => "The device could not verify the hardware key's signature; try again",
+        "expired" => "The request expired before the device opened the shell; try again",
+        "replay" => "This shell request was already used; open a new one",
+        "bad_grant" | "binding" => {
+            "The device did not accept the shell request; its agent may need an update"
+        }
+        "max_duration" => "The requested session is longer than the device allows",
+        "shell_not_allowed" => "This shell is not available on the device",
+        "unsupported" => "A shell as the signed-in user needs Windows",
+        "no_user_session" => {
+            "No user session is available on the device; someone must be signed in at its console, and the agent must run as a service"
+        }
+        "too_many_sessions" => "The device already has its maximum number of open shells",
+        "spawn_failed" => "The device could not start the shell",
+        other => {
+            return serde_json::json!({
+                "type": "closed",
+                "reason": "other",
+                "message": format!("The device refused the shell ({other})"),
+            });
+        }
     };
-    serde_json::json!({"type": "closed", "reason": reason, "message": message})
+    serde_json::json!({"type": "closed", "reason": code, "message": message})
 }
 
 /// The authenticator's response to `navigator.credentials.get`.
