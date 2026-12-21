@@ -234,3 +234,4 @@ agent: ship-pipeline
 result: success
 pr: N/A
 verification: 9/9 passed
+| O-179 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 16 | 16-01 | engineering-backend-architect | implementation | success | 2 | real-time-device-presence-and-change-events, engineering | device.online event, richer webhook payload and configurable dev NATS URL: Complete |

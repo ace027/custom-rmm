@@ -113,6 +113,14 @@ async fn audits(pool: &PgPool, action: &str) -> Vec<String> {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn subscribe_to_device_online(pool: PgPool) {
+    let app = setup(&pool, true).await;
+    let b = json!({"url": "https://example.com/hook", "event_types": ["device.online"]});
+    let (st, _) = send(&app, "POST", "/api/v1/webhooks", admin(), b).await;
+    assert_eq!(st, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn lifecycle(pool: PgPool) {
     let app = setup(&pool, true).await;
     let (st, created) = send(&app, "POST", "/api/v1/webhooks", admin(), body()).await;

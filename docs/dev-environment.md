@@ -92,6 +92,11 @@ Defined in `deploy/.env` (dev-only values; never reuse them elsewhere):
 `dev-up.sh`), and optionally `RMM_ROOT_PUBKEYS` / `RMM_ROOT_THRESHOLD` for
 trust artifact uploads.
 
+`RMM_NATS_PUBLIC_URL` is the NATS URL the API gives enrolling agents; it
+defaults to `wss://localhost:$RMM_HTTPS_PORT/nats`. For agents on other
+machines set it in `deploy/.env` (for example `wss://192.168.250.10:8443/nats`)
+and put that host in `RMM_DEV_CERT_SANS`.
+
 Server processes read `RMM_API_LISTEN` (default `0.0.0.0:8080`),
 `RMM_HEALTH_LISTEN` (ingest `0.0.0.0:8081`, authd `0.0.0.0:8082`),
 `RMM_NATS_USER`, `RMM_NATS_PASSWORD`, `RMM_DATABASE_URL`, `RUST_LOG` and

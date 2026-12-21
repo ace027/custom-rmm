@@ -544,6 +544,7 @@ mod tests {
         assert!(check_url("https://u:p@example.com").is_err());
         assert!(check_event_type("device.*"));
         assert!(check_event_type("client.offboarded"));
+        assert!(check_event_type("device.online"));
         assert!(!check_event_type("nope.*"));
         assert!(!check_event_type("device.deleted"));
     }
