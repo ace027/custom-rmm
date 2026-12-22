@@ -19,7 +19,7 @@
 - [x] Phase 15: PSA integration prerequisites (2 plans)
 - [x] Phase 16: Real-time device presence and change events
 - [x] Phase 17: Shell rejection reason, SYSTEM or user shell, and key management
-- [ ] Phase 18: Duplicate device handling
+- [x] Phase 18: Duplicate device handling
 
 ## Phase Details
 
@@ -248,4 +248,4 @@
 | 15 | 2 | 2 | Complete (Archived) |
 | 16 | 2 | 2 | Complete |
 | 17 | 2 | 2 | Complete |
-| 18 | 1 | 1 | Executed |
+| 18 | 1 | 1 | Complete |

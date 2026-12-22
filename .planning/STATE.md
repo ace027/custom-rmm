@@ -1,9 +1,9 @@
 # Project State
 
 ## Current Position
-- **Phase**: 18 of 18 (executed, pending review)
-- **Status**: Phase 18 under review — cycle 1/2, 0 blocker(s) remaining
-- **Last Activity**: Phase 18 review cycle 1 (2026-12-22)
+- **Phase**: 18 of 18 (complete)
+- **Status**: Phase 18 complete — review passed (2 cycle(s))
+- **Last Activity**: Phase 18 review (2026-12-22)
 
 ## Progress
 ```
@@ -22,7 +22,7 @@
 - Carried from milestone 1: offline root key, YubiKey signing, deterministic CBOR envelopes, NATS auth callout, RLS via client_id, metrics behind scoped views, WebAuthn hardware-only shell co-sign
 
 ## Next Action
-Run `/triad:review` to verify Phase 18: Duplicate device handling
+All phases complete — project review finished!
 
 ## Phase 1 Results — Archived
 See .planning/milestones/MILESTONE-2.md and .planning/archive/milestone-2/01-token-classification-and-psa-app-allowlist/
