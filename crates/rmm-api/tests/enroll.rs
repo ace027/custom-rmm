@@ -988,3 +988,308 @@ VXKoEi3x+tP+S06CBQ7ab5OmWJi0HT0spk0KPoelLvsK0KwCiPHPxS7J/uqU2aJa
 XwIDAQAB
 -----END PUBLIC KEY-----
 ";
+
+async fn get_json(ctx: &Ctx, path: &str) -> Value {
+    let req = Request::get(path)
+        .header("authorization", admin())
+        .body(Body::empty())
+        .unwrap();
+    let (code, body) = call(&ctx.app, req).await;
+    assert_eq!(code, StatusCode::OK, "{path}");
+    serde_json::from_slice(&body).unwrap()
+}
+
+async fn listed(ctx: &Ctx, query: &str) -> Vec<Uuid> {
+    get_json(ctx, &format!("/api/v1/devices{query}")).await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_str().unwrap().parse().unwrap())
+        .collect()
+}
+
+async fn act(ctx: &Ctx, id: Uuid, action: &str) -> StatusCode {
+    call(&ctx.app, device_action(id, action, admin())).await.0
+}
+
+async fn go_offline(pool: &PgPool, device: Uuid) {
+    sqlx::query("update tenant.device set offline_since = now() where id = $1")
+        .bind(device)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn merge_moves_the_agent_and_keeps_the_originals_history(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (first, second) = held_clone(&ctx).await;
+    sqlx::query("update tenant.device set hostname = 'pc-new' where id = $1")
+        .bind(second.device_id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "update tenant.device set inventory = '{\"bios\":\"x\"}', inventory_at = now()
+         where id = $1",
+    )
+    .bind(first.device_id)
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into tenant.device_event (client_id, device_id, type) values ($1, $2, 'seed')",
+    )
+    .bind(ctx.client)
+    .bind(first.device_id)
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    let updates = "select count(*) from tenant.webhook_outbox
+         where event_type = 'device.updated' and resource_id = $1::text";
+    let before = count(&ctx.pool, updates, second.device_id).await;
+
+    let forbidden = device_action(second.device_id, "merge", bearer(&[]));
+    assert_eq!(call(&ctx.app, forbidden).await.0, StatusCode::FORBIDDEN);
+    // The superseded agent needs a kick; without NATS that is a 503, but the
+    // merge is committed, and a repeat republishes without a second audit row.
+    for _ in 0..2 {
+        assert_eq!(
+            act(&ctx, second.device_id, "merge").await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(audit_count(&ctx.pool, "device.merge").await, 1);
+    }
+
+    assert_eq!(agent_status(&ctx.pool, second.agent_id).await, "active");
+    assert_eq!(agent_status(&ctx.pool, first.agent_id).await, "superseded");
+    assert_eq!(device_status(&ctx.pool, second.device_id).await, "merged");
+    assert_eq!(
+        count(&ctx.pool, updates, second.device_id).await,
+        before + 1
+    );
+    let original = get_json(&ctx, &format!("/api/v1/devices/{}", first.device_id)).await;
+    assert_eq!(original["hostname"], "pc-new");
+    assert_eq!(original["inventory"]["bios"], "x");
+    assert_eq!(original["agent"]["id"], second.agent_id.to_string());
+    assert_eq!(
+        count(
+            &ctx.pool,
+            "select count(*) from tenant.device_event where device_id = $1",
+            first.device_id
+        )
+        .await,
+        1
+    );
+
+    assert_eq!(listed(&ctx, "").await, [first.device_id]);
+    assert_eq!(listed(&ctx, "?status=merged").await, [second.device_id]);
+    let tombstone = get_json(&ctx, &format!("/api/v1/devices/{}", second.device_id)).await;
+    assert_eq!(tombstone["status"], "merged");
+    assert_eq!(tombstone["merged_into"], first.device_id.to_string());
+    // Change sync holds back rows until older transactions finish.
+    let mut synced = Vec::new();
+    for _ in 0..200 {
+        synced = listed(&ctx, "?since_seq=0").await;
+        if synced.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(synced.contains(&second.device_id), "{synced:?}");
+
+    // The same hardware now matches the original, not the tombstone.
+    let tok = make_token(&ctx, ctx.client, ctx.site, 1, true).await;
+    let third = enroll_ok(&ctx, &signed_request(&tok, 3, strong_hw("SN-1"), now())).await;
+    assert_eq!(third.device_id, first.device_id);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn merge_with_nothing_to_kick_returns_the_original(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (first, second) = held_clone(&ctx).await;
+    sqlx::query("update tenant.agent set status = 'revoked' where id = $1")
+        .bind(first.agent_id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    // Another held device that points at the duplicate.
+    let tok = make_token(&ctx, ctx.client, ctx.site, 1, true).await;
+    let third = enroll_ok(&ctx, &signed_request(&tok, 3, strong_hw("SN-1"), now())).await;
+    sqlx::query("update tenant.device set possible_clone_of = $2 where id = $1")
+        .bind(third.device_id)
+        .bind(second.device_id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+
+    for _ in 0..2 {
+        let req = device_action(second.device_id, "merge", admin());
+        let (code, body) = call(&ctx.app, req).await;
+        assert_eq!(code, StatusCode::OK);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body, json!({"device_id": first.device_id}));
+    }
+    assert_eq!(audit_count(&ctx.pool, "device.merge").await, 1);
+    let held = get_json(&ctx, &format!("/api/v1/devices/{}", third.device_id)).await;
+    assert_eq!(held["possible_clone_of"], first.device_id.to_string());
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn merge_refuses_what_cannot_be_merged(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (first, second) = held_clone(&ctx).await;
+    assert_eq!(
+        act(&ctx, first.device_id, "merge").await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        act(&ctx, Uuid::new_v4(), "merge").await,
+        StatusCode::NOT_FOUND
+    );
+
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    let client2 = repo::create_client(&mut tx, "Other").await.unwrap();
+    let site2 = repo::create_site(&mut tx, client2, "HQ", "UTC")
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let tok = make_token(&ctx, client2, site2, 1, true).await;
+    let other = enroll_ok(&ctx, &signed_request(&tok, 3, strong_hw("SN-1"), now())).await;
+    assert_eq!(other.status, "flagged");
+    assert_eq!(
+        act(&ctx, other.device_id, "merge").await,
+        StatusCode::CONFLICT
+    );
+    let flagged = get_json(&ctx, &format!("/api/v1/devices/{}", other.device_id)).await;
+    assert!(flagged["possible_clone_of"].is_null());
+
+    go_offline(&ctx.pool, first.device_id).await;
+    assert_eq!(
+        act(&ctx, first.device_id, "archive").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        act(&ctx, second.device_id, "merge").await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        device_status(&ctx.pool, second.device_id).await,
+        "pending_review"
+    );
+    assert_eq!(
+        agent_status(&ctx.pool, second.agent_id).await,
+        "suspect_clone"
+    );
+    assert_eq!(audit_count(&ctx.pool, "device.merge").await, 0);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn archive_takes_an_offline_device_out_of_service(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (first, second) = held_clone(&ctx).await;
+    // Online, held and unknown devices cannot be archived.
+    assert_eq!(
+        act(&ctx, first.device_id, "archive").await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        act(&ctx, second.device_id, "archive").await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        act(&ctx, Uuid::new_v4(), "archive").await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        act(&ctx, second.device_id, "reject").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+
+    go_offline(&ctx.pool, first.device_id).await;
+    let forbidden = device_action(first.device_id, "archive", bearer(&[]));
+    assert_eq!(call(&ctx.app, forbidden).await.0, StatusCode::FORBIDDEN);
+    for _ in 0..2 {
+        assert_eq!(
+            act(&ctx, first.device_id, "archive").await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(audit_count(&ctx.pool, "device.archive").await, 1);
+    }
+    assert_eq!(agent_status(&ctx.pool, first.agent_id).await, "revoked");
+    assert!(listed(&ctx, "").await.is_empty());
+    assert_eq!(listed(&ctx, "?status=archived").await, [first.device_id]);
+
+    let tok = make_token(&ctx, ctx.client, ctx.site, 1, true).await;
+    let again = enroll_ok(&ctx, &signed_request(&tok, 3, strong_hw("SN-1"), now())).await;
+    assert_ne!(again.device_id, first.device_id);
+    // The rejected clone still matches, so the new device waits for review
+    // against it, never against the archived one.
+    let detail = get_json(&ctx, &format!("/api/v1/devices/{}", again.device_id)).await;
+    assert_ne!(detail["possible_clone_of"], first.device_id.to_string());
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn archived_hardware_enrolls_again_as_a_new_device(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let tok = make_token(&ctx, ctx.client, ctx.site, 2, true).await;
+    let first = enroll_ok(&ctx, &signed_request(&tok, 1, strong_hw("SN-1"), now())).await;
+    // Only a superseded agent: nothing to revoke or kick.
+    sqlx::query("update tenant.agent set status = 'superseded' where id = $1")
+        .bind(first.agent_id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            act(&ctx, first.device_id, "archive").await,
+            StatusCode::NO_CONTENT
+        );
+    }
+    assert_eq!(audit_count(&ctx.pool, "device.archive").await, 1);
+    let again = enroll_ok(&ctx, &signed_request(&tok, 2, strong_hw("SN-1"), now())).await;
+    assert_eq!(again.status, "active");
+    assert_ne!(again.device_id, first.device_id);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn reattach_racing_an_archive_is_refused(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let tok = make_token(&ctx, ctx.client, ctx.site, 2, true).await;
+    let first = enroll_ok(&ctx, &signed_request(&tok, 1, strong_hw("SN-1"), now())).await;
+    go_offline(&ctx.pool, first.device_id).await;
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    repo::archive_device(&mut tx, first.device_id)
+        .await
+        .unwrap();
+    // The enrollment matches the still-`active` row, then waits for its lock.
+    let request = signed_request(&tok, 2, strong_hw("SN-1"), now());
+    let enroll = post_enroll(&ctx, &request);
+    let commit = async {
+        let waiting = "select count(*) from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock'";
+        for _ in 0..200 {
+            let n: i64 = sqlx::query_scalar(waiting)
+                .fetch_one(&ctx.pool)
+                .await
+                .unwrap();
+            if n > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        tx.commit().await.unwrap();
+    };
+    let ((code, body), ()) = tokio::join!(enroll, commit);
+    assert_eq!(
+        code,
+        StatusCode::CONFLICT,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    assert!(String::from_utf8_lossy(&body).contains("not eligible for reattach"));
+}

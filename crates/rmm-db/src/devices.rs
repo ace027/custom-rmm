@@ -17,7 +17,9 @@ pub struct DeviceFilter {
     pub client_id: Option<Uuid>,
     /// Only devices at this site.
     pub site_id: Option<Uuid>,
-    /// Only devices in this status; `None` hides `rejected` devices.
+    /// Only devices in this status; `None` hides `rejected`, `merged` and
+    /// `archived` devices, except in change sync (`since_seq` set), where it
+    /// matches every status.
     pub status: Option<String>,
     /// Only devices with `updated_at >=` this.
     pub updated_since: Option<DateTime<Utc>>,
@@ -67,6 +69,10 @@ pub struct DeviceRow {
     pub offline_since: Option<DateTime<Utc>>,
     /// Newest non-superseded agent, if any.
     pub agent: Option<AgentSummary>,
+    /// Device of the same client this one may be a clone of.
+    pub possible_clone_of: Option<Uuid>,
+    /// Device this one was merged into.
+    pub merged_into: Option<Uuid>,
 }
 
 /// A device with its inventory.
@@ -98,8 +104,9 @@ const SELECT: &str = "select d.id, d.client_id, d.site_id, d.hostname, d.os_fami
         d.status, d.updated_at, d.offline_since, d.change_xid::text::bigint as change_seq, d.cpu_model, d.cpu_cores, d.ram_bytes, d.disk_total_bytes,
         d.disk_free_bytes, d.last_boot, d.inventory, d.inventory_at, d.created_at,
         a.id as agent_id, a.version as agent_version, a.status as agent_status,
-        a.last_seen as agent_last_seen
+        a.last_seen as agent_last_seen, c.id as possible_clone_of, d.merged_into
      from tenant.device d
+     left join tenant.device c on c.id = d.possible_clone_of and c.client_id = d.client_id
      left join lateral (
          select id, version, status, last_seen from tenant.agent
          where device_id = d.id and status <> 'superseded'
@@ -128,6 +135,8 @@ fn device_row(r: &PgRow) -> Result<DeviceRow> {
         change_seq: r.try_get("change_seq")?,
         offline_since: r.try_get("offline_since")?,
         agent,
+        possible_clone_of: r.try_get("possible_clone_of")?,
+        merged_into: r.try_get("merged_into")?,
     })
 }
 
@@ -138,10 +147,12 @@ fn device_row(r: &PgRow) -> Result<DeviceRow> {
 ///   transaction still in flight are returned, so a later commit can never land
 ///   behind a cursor. Production tradeoff: the horizon is cluster-wide, so any
 ///   long-running transaction (in any database) delays newer rows for sync
-///   until it finishes.
+///   until it finishes. Without a status filter it returns every status, so a
+///   client learns that a device was rejected, merged or archived.
 /// - Plain listing: ordered by `id`, which never changes, so paging needs no
 ///   horizon and every committed row is visible at once. Only the id half of
-///   `f.after` is used.
+///   `f.after` is used. Without a status filter it hides `rejected`, `merged`
+///   and `archived` devices.
 pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<DeviceRow>> {
     let (after_seq, after_id) = match f.after {
         Some((s, i)) => (Some(s), Some(i)),
@@ -164,7 +175,8 @@ pub async fn list_devices(tx: &mut Tx<'_>, f: &DeviceFilter) -> Result<Vec<Devic
         "{SELECT}
          where ($1::uuid is null or d.client_id = $1)
            and ($2::uuid is null or d.site_id = $2)
-           and (d.status = $3 or ($3::text is null and d.status <> 'rejected'))
+           and (d.status = $3 or ($3::text is null and ($5::bigint is not null
+                or d.status not in ('rejected', 'merged', 'archived'))))
            and ($4::timestamptz is null or d.updated_at >= $4)
            and ($5::bigint is null or d.change_xid > $5::bigint::text::xid8)
            and {after}

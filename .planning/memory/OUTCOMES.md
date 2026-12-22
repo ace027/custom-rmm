@@ -245,3 +245,4 @@ verification: 9/9 passed
 | O-187 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-02 | engineering-security-engineer | implementation | success | 2 | shell-rejection-reason-system-or-user-shell-and-key-management, engineering | Shell as SYSTEM or the signed-in Windows user: Complete |
 | O-188 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-00 | testing-qa-verification-specialist | quality-review | success | 2 | review, testing | Phase 17 review PASSED in 1 cycle(s), 0 finding(s) |
 | O-189 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-00 | engineering-laravel-specialist | quality-review | success | 3 | review, engineering | Phase 17 review PASSED in 1 cycle(s), 0 finding(s) |
+| O-190 | 2026-12-22 | claude/awesome-maxwell-n2mtoa | 18 | 18-01 | engineering-backend-architect | implementation | partial | 3 | duplicate-device-handling, engineering | Merge a held duplicate and archive a stale device: Complete with Warnings |

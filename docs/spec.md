@@ -143,6 +143,9 @@ A flat client → site → device hierarchy, with tags and dynamic groups for ev
 **Rules**
 
 - Device and agent are separate. A hardware fingerprint (SMBIOS UUID + serial) reattaches a reinstalled agent to the same device, keeping its history.
+- An enrollment that looks like a clone is held for review (`pending_review` or `flagged`). An admin approves or rejects it, or merges it (`POST /api/v1/devices/{device_id}/merge`): a held device and its original in the same client become one, the agent moving to the original, which keeps its history.
+- An admin archives an active device that is not online (`POST /api/v1/devices/{device_id}/archive`): its agents are revoked, and a later enrollment of that hardware is a new device.
+- Merged and archived devices keep their rows with status `merged` or `archived`. The default device list and fingerprint matching skip them; change sync (`since_seq`) returns them.
 - Commonly queried inventory (OS, RAM, disk, last boot) lives in typed columns so AI-generated SQL is reliable; platform detail goes in JSONB.
 - Every inventory change writes a `device_event`, which answers "what changed before this broke?"
 - RLS scopes technicians, the AI's read-only role, and MCP tokens to their allowed clients.

@@ -29,8 +29,9 @@ pub struct DeviceQuery {
     /// Only devices at this site.
     #[param(value_type = Option<String>)]
     pub site_id: Option<Uuid>,
-    /// `active`, `pending_review`, `flagged` or `rejected`. `rejected` devices
-    /// are hidden unless asked for.
+    /// `active`, `pending_review`, `flagged`, `rejected`, `merged` or
+    /// `archived`. Without it, `rejected`, `merged` and `archived` devices are
+    /// hidden, except with `since_seq`, which returns every status.
     pub status: Option<String>,
     /// Only devices changed at or after this instant (RFC 3339).
     pub updated_since: Option<String>,
@@ -76,7 +77,7 @@ pub struct DeviceItem {
     pub os_family: String,
     /// OS version, once inventoried.
     pub os_version: Option<String>,
-    /// `active`, `pending_review`, `flagged` or `rejected`.
+    /// `active`, `pending_review`, `flagged`, `rejected`, `merged` or `archived`.
     pub status: String,
     /// Last change (RFC 3339).
     pub updated_at: String,
@@ -86,6 +87,12 @@ pub struct DeviceItem {
     pub offline_since: Option<String>,
     /// Newest non-superseded agent, if any.
     pub agent: Option<AgentBody>,
+    /// Device of the same client this one may be a clone of.
+    #[schema(value_type = Option<String>)]
+    pub possible_clone_of: Option<Uuid>,
+    /// Device this one was merged into (status `merged`).
+    #[schema(value_type = Option<String>)]
+    pub merged_into: Option<Uuid>,
 }
 
 /// A page of devices.
@@ -151,6 +158,8 @@ fn item(r: DeviceRow) -> DeviceItem {
         change_seq: r.change_seq,
         offline_since: r.offline_since.map(|t| t.to_rfc3339()),
         agent: r.agent.map(agent_body),
+        possible_clone_of: r.possible_clone_of,
+        merged_into: r.merged_into,
     }
 }
 
@@ -199,12 +208,19 @@ pub async fn list_devices(
     if !(1..=MAX_LIMIT).contains(&limit) {
         return Err(ApiError::BadRequest("limit must be 1..200".into()));
     }
-    if q.status
-        .as_deref()
-        .is_some_and(|s| !["active", "pending_review", "flagged", "rejected"].contains(&s))
-    {
+    if q.status.as_deref().is_some_and(|s| {
+        ![
+            "active",
+            "pending_review",
+            "flagged",
+            "rejected",
+            "merged",
+            "archived",
+        ]
+        .contains(&s)
+    }) {
         return Err(ApiError::BadRequest(
-            "status must be active, pending_review, flagged or rejected".into(),
+            "status must be active, pending_review, flagged, rejected, merged or archived".into(),
         ));
     }
     let updated_since = q

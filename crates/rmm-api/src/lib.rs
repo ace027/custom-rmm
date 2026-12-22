@@ -162,6 +162,8 @@ impl Modify for BearerAuth {
         admin::revoke_agent,
         admin::approve_device,
         admin::reject_device,
+        admin::merge_device,
+        admin::archive_device,
         admin::put_trust,
         fleet::list_agents,
         fleet::rollout,
@@ -312,6 +314,14 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/devices/{device_id}/reject",
             post(admin::reject_device),
         )
+        .route(
+            "/api/v1/devices/{device_id}/merge",
+            post(admin::merge_device),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/archive",
+            post(admin::archive_device),
+        )
         .route("/api/v1/trust/{kind}", put(admin::put_trust))
         .route("/api/v1/admin/agents", get(fleet::list_agents))
         .route("/api/v1/admin/rollout", get(fleet::rollout))
@@ -432,6 +442,8 @@ mod tests {
             "/api/v1/enrollment-tokens/{token_id}/revoke",
             "/api/v1/devices/{device_id}/approve",
             "/api/v1/devices/{device_id}/reject",
+            "/api/v1/devices/{device_id}/merge",
+            "/api/v1/devices/{device_id}/archive",
             "/api/v1/trust/{kind}",
             "/api/v1/admin/artifacts",
             "/api/v1/admin/agents",

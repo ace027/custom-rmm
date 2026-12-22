@@ -1258,7 +1258,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "`active`, `pending_review`, `flagged` or `rejected`. `rejected` devices\nare hidden unless asked for.",
+            "description": "`active`, `pending_review`, `flagged`, `rejected`, `merged` or\n`archived`. Without it, `rejected`, `merged` and `archived` devices are\nhidden, except with `since_seq`, which returns every status.",
             "required": false,
             "schema": {
               "type": [
@@ -1504,6 +1504,86 @@
         ]
       }
     },
+    "/api/v1/devices/{device_id}/archive": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Archive an active device that is not online: its agents are revoked.",
+        "operationId": "archive_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Device archived, its agents revoked and kick published"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The device cannot be archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Archived but the kick was not published; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/devices/{device_id}/events": {
       "get": {
         "tags": [
@@ -1699,6 +1779,93 @@
           },
           "503": {
             "description": "Command key missing or command not published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}/merge": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Merge a held duplicate into the device it may be a clone of.",
+        "operationId": "merge_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Duplicate merged; its agent moved to the original",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The device cannot be merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Merged but the kick was not published; retry",
             "content": {
               "application/json": {
                 "schema": {
@@ -3676,7 +3843,7 @@
             }
           },
           "409": {
-            "description": "Public key already enrolled",
+            "description": "Public key already enrolled, or device not eligible for reattach",
             "content": {
               "application/json": {
                 "schema": {
@@ -4528,6 +4695,13 @@
             "type": "string",
             "description": "Device id."
           },
+          "merged_into": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Device this one was merged into (status `merged`)."
+          },
           "offline_since": {
             "type": [
               "string",
@@ -4546,13 +4720,20 @@
             ],
             "description": "OS version, once inventoried."
           },
+          "possible_clone_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Device of the same client this one may be a clone of."
+          },
           "site_id": {
             "type": "string",
             "description": "Site."
           },
           "status": {
             "type": "string",
-            "description": "`active`, `pending_review`, `flagged` or `rejected`."
+            "description": "`active`, `pending_review`, `flagged`, `rejected`, `merged` or `archived`."
           },
           "updated_at": {
             "type": "string",
@@ -4874,6 +5055,19 @@
           "version": {
             "type": "string",
             "description": "Semantic version."
+          }
+        }
+      },
+      "MergeResponse": {
+        "type": "object",
+        "description": "Body of a successful merge.",
+        "required": [
+          "device_id"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "The device that was kept."
           }
         }
       },

@@ -56,7 +56,8 @@ pub struct DeviceMatch {
     pub device_id: Uuid,
     /// Owning client.
     pub client_id: Uuid,
-    /// The device's own status: `active`, `pending_review`, `flagged` or `rejected`.
+    /// The device's own status: `active`, `pending_review`, `flagged` or `rejected`
+    /// (`merged` and `archived` devices never match).
     pub device_status: String,
     /// Newest non-superseded agent, if any.
     pub agent_id: Option<Uuid>,
@@ -211,7 +212,7 @@ pub async fn consume_enrollment_token(
 
 /// Devices with this fingerprint and their newest non-superseded agent.
 pub async fn find_devices_by_fingerprint(tx: &mut Tx<'_>, fp: &[u8]) -> Result<Vec<DeviceMatch>> {
-    let rows = sqlx::query_as!(
+    let mut rows = sqlx::query_as!(
         DeviceMatch,
         r#"select d.id as "device_id!", d.client_id as "client_id!",
                   d.status as "device_status!",
@@ -228,6 +229,9 @@ pub async fn find_devices_by_fingerprint(tx: &mut Tx<'_>, fp: &[u8]) -> Result<V
     )
     .fetch_all(&mut **tx)
     .await?;
+    // Tombstones are not this hardware any more. Filtered here so the checked
+    // query (and its offline cache entry) stays as it is.
+    rows.retain(|m| !matches!(m.device_status.as_str(), "merged" | "archived"));
     Ok(rows)
 }
 
@@ -431,6 +435,232 @@ pub async fn reject_device(
     .map(agent_row)
     .collect::<Result<Vec<_>>>()?;
     Ok(Some((client_id, revoked)))
+}
+
+/// Result of [`merge_device`].
+#[derive(Debug, Clone)]
+pub enum MergeOutcome {
+    /// The duplicate was merged into `original`.
+    Merged {
+        /// Owning client.
+        client_id: Uuid,
+        /// Device that was kept.
+        original: Uuid,
+        /// Agents of the duplicate that moved to `original` and became `active`.
+        moved: Vec<AgentRow>,
+        /// Agents of `original` that became `superseded`.
+        superseded: Vec<AgentRow>,
+    },
+    /// Already merged earlier; nothing changed.
+    AlreadyMerged {
+        /// Device that was kept.
+        original: Uuid,
+        /// Superseded agents of `original`, so their kicks can be republished.
+        superseded: Vec<AgentRow>,
+    },
+    /// Unknown device or out of scope.
+    NotFound,
+    /// The device cannot be merged; the message says why. Nothing changed.
+    Conflict(&'static str),
+}
+
+/// Result of [`archive_device`].
+#[derive(Debug, Clone)]
+pub enum ArchiveOutcome {
+    /// The device was archived.
+    Archived {
+        /// Owning client.
+        client_id: Uuid,
+        /// Agents that became `revoked`.
+        revoked: Vec<AgentRow>,
+    },
+    /// Already archived earlier; nothing changed.
+    AlreadyArchived {
+        /// Revoked agents of the device, so their kicks can be republished.
+        revoked: Vec<AgentRow>,
+    },
+    /// Unknown device or out of scope.
+    NotFound,
+    /// The device cannot be archived; the message says why. Nothing changed.
+    Conflict(&'static str),
+}
+
+/// Agents of a device in `status`.
+async fn device_agents(tx: &mut Tx<'_>, device_id: Uuid, status: &str) -> Result<Vec<AgentRow>> {
+    sqlx::query(
+        "select id, client_id, device_id, status, nkey from tenant.agent
+         where device_id = $1 and status = $2",
+    )
+    .bind(device_id)
+    .bind(status)
+    .fetch_all(&mut **tx)
+    .await?
+    .iter()
+    .map(agent_row)
+    .collect()
+}
+
+/// Merge a held device into the active device of the same client it may be a
+/// clone of: that original's live agents become `superseded`, the duplicate's
+/// held agents move to it as `active`, and the duplicate becomes a `merged`
+/// tombstone. History stays on the original.
+pub async fn merge_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<MergeOutcome> {
+    let Some(first) = sqlx::query("select possible_clone_of from tenant.device where id = $1")
+        .bind(device_id)
+        .fetch_optional(&mut **tx)
+        .await?
+    else {
+        return Ok(MergeOutcome::NotFound);
+    };
+    let clone_of: Option<Uuid> = first.try_get("possible_clone_of")?;
+    let mut ids = vec![device_id];
+    ids.extend(clone_of);
+    // Lock both in id order, then judge the locked rows only.
+    let rows = sqlx::query(
+        "select id, client_id, status, hostname, possible_clone_of, merged_into
+         from tenant.device where id = any($1) order by id for update",
+    )
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    let find = |id: Uuid| {
+        rows.iter()
+            .find(|r| r.try_get::<Uuid, _>("id").is_ok_and(|v| v == id))
+    };
+    let Some(dup) = find(device_id) else {
+        return Ok(MergeOutcome::NotFound);
+    };
+    if let Some(original) = dup.try_get::<Option<Uuid>, _>("merged_into")? {
+        return Ok(MergeOutcome::AlreadyMerged {
+            original,
+            superseded: device_agents(tx, original, "superseded").await?,
+        });
+    }
+    let status: String = dup.try_get("status")?;
+    if !matches!(status.as_str(), "pending_review" | "flagged") {
+        return Ok(MergeOutcome::Conflict("device is not held for review"));
+    }
+    if dup.try_get::<Option<Uuid>, _>("possible_clone_of")? != clone_of {
+        return Ok(MergeOutcome::Conflict("device changed; retry"));
+    }
+    let Some((original, orig)) = clone_of.and_then(|id| Some((id, find(id)?))) else {
+        return Ok(MergeOutcome::Conflict(
+            "device has no original to merge into",
+        ));
+    };
+    let client_id: Uuid = dup.try_get("client_id")?;
+    if orig.try_get::<Uuid, _>("client_id")? != client_id {
+        return Ok(MergeOutcome::Conflict(
+            "the original belongs to another client",
+        ));
+    }
+    if orig.try_get::<String, _>("status")? != "active" {
+        return Ok(MergeOutcome::Conflict("the original device is not active"));
+    }
+    let hostname: String = dup.try_get("hostname")?;
+
+    let superseded = // Audited: only compile-time column/RETURNING constants are interpolated;
+    // every value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "update tenant.agent set status = 'superseded'
+         where device_id = $1 and status in ('active', 'suspect_clone') {AGENT_RETURNING}"
+    )))
+    .bind(original)
+    .fetch_all(&mut **tx)
+    .await?
+    .iter()
+    .map(agent_row)
+    .collect::<Result<Vec<_>>>()?;
+    let moved = // Audited: only compile-time column/RETURNING constants are interpolated;
+    // every value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "update tenant.agent set device_id = $2, status = 'active'
+         where device_id = $1 and status = 'suspect_clone' {AGENT_RETURNING}"
+    )))
+    .bind(device_id)
+    .bind(original)
+    .fetch_all(&mut **tx)
+    .await?
+    .iter()
+    .map(agent_row)
+    .collect::<Result<Vec<_>>>()?;
+    sqlx::query("update tenant.device set hostname = $2 where id = $1")
+        .bind(original)
+        .bind(hostname)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query(
+        "update tenant.device set possible_clone_of = $2
+         where possible_clone_of = $1 and status in ('pending_review', 'flagged')",
+    )
+    .bind(device_id)
+    .bind(original)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("update tenant.device set status = 'merged', merged_into = $2 where id = $1")
+        .bind(device_id)
+        .bind(original)
+        .execute(&mut **tx)
+        .await?;
+    Ok(MergeOutcome::Merged {
+        client_id,
+        original,
+        moved,
+        superseded,
+    })
+}
+
+/// Archive an `active` device that is not online: it becomes an `archived`
+/// tombstone and its live agents are `revoked`. `offline_since` is left alone,
+/// since clearing it would emit `device.online`.
+pub async fn archive_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<ArchiveOutcome> {
+    let Some(dev) = sqlx::query(
+        "select client_id, status, offline_since is null as not_offline
+         from tenant.device where id = $1 for update",
+    )
+    .bind(device_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(ArchiveOutcome::NotFound);
+    };
+    match dev.try_get::<String, _>("status")?.as_str() {
+        "active" => {}
+        "archived" => {
+            return Ok(ArchiveOutcome::AlreadyArchived {
+                revoked: device_agents(tx, device_id, "revoked").await?,
+            });
+        }
+        "pending_review" | "flagged" => {
+            return Ok(ArchiveOutcome::Conflict(
+                "device is held for review; merge or reject it",
+            ));
+        }
+        _ => return Ok(ArchiveOutcome::Conflict("device is not active")),
+    }
+    if dev.try_get("not_offline")? && !device_agents(tx, device_id, "active").await?.is_empty() {
+        return Ok(ArchiveOutcome::Conflict("device is online"));
+    }
+    sqlx::query("update tenant.device set status = 'archived' where id = $1")
+        .bind(device_id)
+        .execute(&mut **tx)
+        .await?;
+    let revoked = // Audited: only compile-time column/RETURNING constants are interpolated;
+    // every value is a bind parameter.
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "update tenant.agent set status = 'revoked'
+         where device_id = $1 and status in ('active', 'suspect_clone') {AGENT_RETURNING}"
+    )))
+    .bind(device_id)
+    .fetch_all(&mut **tx)
+    .await?
+    .iter()
+    .map(agent_row)
+    .collect::<Result<Vec<_>>>()?;
+    Ok(ArchiveOutcome::Archived {
+        client_id: dev.try_get("client_id")?,
+        revoked,
+    })
 }
 
 /// Set a client's status (`active` or `disabled`); false if unknown.

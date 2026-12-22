@@ -159,7 +159,7 @@ fn short_field(name: &str, v: &str, max: usize) -> Result<(), ApiError> {
         (status = 201, description = "Enrolled; body is an EnrollResponse", body = serde_json::Value),
         (status = 400, description = "Invalid request", body = ErrorBody),
         (status = 401, description = "Bad token or proof", body = ErrorBody),
-        (status = 409, description = "Public key already enrolled", body = ErrorBody),
+        (status = 409, description = "Public key already enrolled, or device not eligible for reattach", body = ErrorBody),
         (status = 429, description = "Rate limited", body = ErrorBody)
     )
 )]
@@ -262,14 +262,17 @@ pub async fn enroll(
             device_id,
             old_agent_id,
         } => {
-            // The stored status of the matched device; decide() only
-            // reattaches to an `active` one. Fail closed otherwise.
-            let stored = matches
-                .iter()
-                .find(|m| m.device_id == *device_id)
-                .map(|m| m.device_status.clone())
-                .filter(|s| s == "active")
-                .ok_or_else(|| ApiError::Conflict("device not eligible for reattach".into()))?;
+            // decide() only reattaches to an `active` device, but it may have
+            // been archived since it was matched: lock it and look again.
+            // Fail closed otherwise.
+            let stored: String =
+                sqlx::query_scalar("SELECT status FROM tenant.device WHERE id = $1 FOR UPDATE")
+                    .bind(*device_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(ApiError::internal)?
+                    .filter(|s: &String| s == "active")
+                    .ok_or_else(|| ApiError::Conflict("device not eligible for reattach".into()))?;
             if let Some(old) = old_agent_id {
                 repo::supersede_agent(&mut tx, *old).await?;
             }
