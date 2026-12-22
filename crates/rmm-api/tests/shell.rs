@@ -880,6 +880,11 @@ async fn valid_open_publishes_one_shell_open_with_the_stored_grant(pool: PgPool)
         .unwrap();
     let row = shell::shell_session(&mut tx, &id).await.unwrap().unwrap();
     assert_eq!(row.status, "opening");
+    let cred = shell::credential(&mut tx, &row.cred_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(cred.last_used_at.is_some());
     match cmd.body {
         CommandBody::ShellOpen { grant, assertion } => {
             assert_eq!(grant.0, row.grant_cbor, "grant bytes are the stored ones");

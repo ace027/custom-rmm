@@ -499,6 +499,7 @@ pub async fn open_session(
         return Err(ApiError::Conflict("grant was already used".into()));
     }
 
+    shell::touch_credential(&mut tx, &row.cred_id).await?;
     let cmd_id = random16()?;
     shell::set_open_cmd(&mut tx, grant_id, &cmd_id).await?;
     let policy_hash: [u8; 32] =

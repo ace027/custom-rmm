@@ -4455,6 +4455,13 @@
             "type": "string",
             "description": "Credential id, unpadded base64url."
           },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it last opened a shell (RFC 3339), if ever."
+          },
           "revoked_at": {
             "type": [
               "string",

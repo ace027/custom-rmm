@@ -1139,6 +1139,7 @@ async fn technicians_list_and_revoke_only_their_own_keys(pool: PgPool) {
     assert_eq!(items[0]["alg"], -7);
     assert_eq!(items[0]["revoked_at"], Value::Null);
     assert!(items[0]["created_at"].is_string());
+    assert_eq!(items[0]["last_used_at"], Value::Null);
     assert!(!v.to_string().contains("pubkey"));
 
     // Someone else's key and an unknown key change nothing.

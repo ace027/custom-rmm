@@ -342,6 +342,8 @@ pub struct CredentialItem {
     pub created_at: String,
     /// Revocation time (RFC 3339), if revoked.
     pub revoked_at: Option<String>,
+    /// When it last opened a shell (RFC 3339), if ever.
+    pub last_used_at: Option<String>,
 }
 
 /// The caller's hardware keys.
@@ -377,6 +379,7 @@ pub async fn list_credentials(
             aaguid: (!c.aaguid.is_empty()).then(|| data_encoding::HEXLOWER.encode(&c.aaguid)),
             created_at: c.created_at.to_rfc3339(),
             revoked_at: c.revoked_at.map(|t| t.to_rfc3339()),
+            last_used_at: c.last_used_at.map(|t| t.to_rfc3339()),
         })
         .collect();
     Ok(Json(CredentialList { items }))

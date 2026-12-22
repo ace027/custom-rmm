@@ -231,10 +231,12 @@ pub struct CredentialRow {
     pub created_at: DateTime<Utc>,
     /// Revocation time, if revoked.
     pub revoked_at: Option<DateTime<Utc>>,
+    /// When it last opened a shell.
+    pub last_used_at: Option<DateTime<Utc>>,
 }
 
 const CRED_COLS: &str = "cred_id, tech_id, alg, cose_pubkey, aaguid, sign_count, \
-                         attestation_fmt, created_at, revoked_at";
+                         attestation_fmt, created_at, revoked_at, last_used_at";
 
 fn cred_row(r: &PgRow) -> Result<CredentialRow> {
     Ok(CredentialRow {
@@ -247,6 +249,7 @@ fn cred_row(r: &PgRow) -> Result<CredentialRow> {
         attestation_fmt: r.try_get("attestation_fmt")?,
         created_at: r.try_get("created_at")?,
         revoked_at: r.try_get("revoked_at")?,
+        last_used_at: r.try_get("last_used_at")?,
     })
 }
 
@@ -312,6 +315,15 @@ pub async fn revoke_credential(tx: &mut Tx<'_>, cred_id: &[u8]) -> Result<bool> 
     .execute(&mut **tx)
     .await?;
     Ok(res.rows_affected() == 1)
+}
+
+/// Record that a credential just opened a shell.
+pub async fn touch_credential(tx: &mut Tx<'_>, cred_id: &[u8]) -> Result<()> {
+    sqlx::query("update msp.webauthn_credential set last_used_at = now() where cred_id = $1")
+        .bind(cred_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 /// Every credential of a technician, revoked ones included, oldest first.
