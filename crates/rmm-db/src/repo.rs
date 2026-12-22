@@ -503,7 +503,8 @@ async fn device_agents(tx: &mut Tx<'_>, device_id: Uuid, status: &str) -> Result
 /// Merge a held device into the active device of the same client it may be a
 /// clone of: that original's live agents become `superseded`, the duplicate's
 /// held agents move to it as `active`, and the duplicate becomes a `merged`
-/// tombstone. History stays on the original.
+/// tombstone. History stays on the original. A duplicate older than the
+/// original's live agent is refused.
 pub async fn merge_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<MergeOutcome> {
     let Some(first) = sqlx::query("select possible_clone_of from tenant.device where id = $1")
         .bind(device_id)
@@ -565,6 +566,23 @@ pub async fn merge_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<MergeOutco
     {
         return Ok(MergeOutcome::Conflict(
             "the held device has no agent to move; reject it instead",
+        ));
+    }
+    // A newer agent on the original (say, a later duplicate merged first) is
+    // the live install; superseding it would strand the machine.
+    let newer: bool = sqlx::query_scalar(
+        "select exists(select 1 from tenant.agent
+         where device_id = $2 and status = 'active' and enrolled_at >
+           (select max(enrolled_at) from tenant.agent
+            where device_id = $1 and status = 'suspect_clone'))",
+    )
+    .bind(device_id)
+    .bind(original)
+    .fetch_one(&mut **tx)
+    .await?;
+    if newer {
+        return Ok(MergeOutcome::Conflict(
+            "the original has a newer agent; reject this device instead",
         ));
     }
     let hostname: String = dup.try_get("hostname")?;

@@ -1156,6 +1156,30 @@ async fn merge_without_an_agent_to_move_keeps_the_originals_agent(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn merge_of_an_older_clone_keeps_the_newer_agent(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (first, older) = held_clone(&ctx).await;
+    let tok = make_token(&ctx, ctx.client, ctx.site, 1, true).await;
+    let newer = enroll_ok(&ctx, &signed_request(&tok, 3, strong_hw("SN-1"), now())).await;
+    let held = get_json(&ctx, &format!("/api/v1/devices/{}", newer.device_id)).await;
+    assert_eq!(held["possible_clone_of"], first.device_id.to_string());
+
+    assert_eq!(
+        act(&ctx, newer.device_id, "merge").await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        act(&ctx, older.device_id, "merge").await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(agent_status(&ctx.pool, newer.agent_id).await, "active");
+    assert_eq!(
+        agent_status(&ctx.pool, older.agent_id).await,
+        "suspect_clone"
+    );
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn merge_refuses_what_cannot_be_merged(pool: PgPool) {
     let ctx = setup(pool).await;
     let (first, second) = held_clone(&ctx).await;
