@@ -1136,6 +1136,26 @@ async fn merge_with_nothing_to_kick_returns_the_original(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn merge_without_an_agent_to_move_keeps_the_originals_agent(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (first, second) = held_clone(&ctx).await;
+    sqlx::query("update tenant.agent set status = 'revoked' where id = $1")
+        .bind(second.agent_id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        act(&ctx, second.device_id, "merge").await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(agent_status(&ctx.pool, first.agent_id).await, "active");
+    assert_eq!(
+        device_status(&ctx.pool, second.device_id).await,
+        "pending_review"
+    );
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn merge_refuses_what_cannot_be_merged(pool: PgPool) {
     let ctx = setup(pool).await;
     let (first, second) = held_clone(&ctx).await;

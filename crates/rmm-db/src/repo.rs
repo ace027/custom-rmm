@@ -557,6 +557,16 @@ pub async fn merge_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<MergeOutco
     if orig.try_get::<String, _>("status")? != "active" {
         return Ok(MergeOutcome::Conflict("the original device is not active"));
     }
+    // Without an agent to move, superseding the original's agent would leave
+    // the machine with none.
+    if device_agents(tx, device_id, "suspect_clone")
+        .await?
+        .is_empty()
+    {
+        return Ok(MergeOutcome::Conflict(
+            "the held device has no agent to move; reject it instead",
+        ));
+    }
     let hostname: String = dup.try_get("hostname")?;
 
     let superseded = // Audited: only compile-time column/RETURNING constants are interpolated;
