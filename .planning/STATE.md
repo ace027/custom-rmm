@@ -1,13 +1,13 @@
 # Project State
 
 ## Current Position
-- **Phase**: 18 of 18 (planned)
-- **Status**: Phase 18 planned -- 1 plans across 1 waves
-- **Last Activity**: Phase 18 planning (2026-12-22)
+- **Phase**: 18 of 18 (executing)
+- **Status**: Phase 18 executing — Plan 18-01 complete
+- **Last Activity**: Plan 18-01 execution (2026-12-22)
 
 ## Progress
 ```
-[####################] 100% — 38/38 plans complete
+[####################] 100% — 39/39 plans complete
 ```
 
 ## Recent Decisions
@@ -94,3 +94,7 @@ See .planning/milestones/MILESTONE-2.md and .planning/archive/milestone-2/15-psa
 - Plan 17-01 (Wave 1): Shell rejection reason and hardware-key list and removal — PARTIAL: All planned code is in place and clippy, fmt, the test builds and the OpenAPI check pass. No test was run, because no DATABASE_URL is set here. Most of the plan was already in the tree (run_as, the li
 - Plan 17-02 (Wave 2): Shell as SYSTEM or the signed-in Windows user — BLOCKED: Required edits fall outside `files_modified` (`xtask/src/action_fixtures.rs`, `crates/rmm-agent-core/tests/shell_session.rs`) and inside `files_forbidden` (`crates/rmm-api/src/relay.rs`).
 - Plan 17-02 (Wave 2): Shell as SYSTEM or the signed-in Windows user — Complete
+
+## Phase 18 Results
+(build started 2026-12-22)
+- Plan 18-01 (Wave 1): Merge a held duplicate and archive a stale device — Complete with Warnings
