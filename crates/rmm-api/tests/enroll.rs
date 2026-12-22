@@ -1024,7 +1024,7 @@ async fn go_offline(pool: &PgPool, device: Uuid) {
 async fn merge_moves_the_agent_and_keeps_the_originals_history(pool: PgPool) {
     let ctx = setup(pool).await;
     let (first, second) = held_clone(&ctx).await;
-    sqlx::query("update tenant.device set hostname = 'pc-new' where id = $1")
+    sqlx::query("update tenant.device set hostname = 'pc-new', os_family = 'linux' where id = $1")
         .bind(second.device_id)
         .execute(&ctx.pool)
         .await
@@ -1070,6 +1070,7 @@ async fn merge_moves_the_agent_and_keeps_the_originals_history(pool: PgPool) {
     );
     let original = get_json(&ctx, &format!("/api/v1/devices/{}", first.device_id)).await;
     assert_eq!(original["hostname"], "pc-new");
+    assert_eq!(original["os_family"], "linux");
     assert_eq!(original["inventory"]["bios"], "x");
     assert_eq!(original["agent"]["id"], second.agent_id.to_string());
     assert_eq!(
@@ -1336,4 +1337,55 @@ async fn reattach_racing_an_archive_is_refused(pool: PgPool) {
         String::from_utf8_lossy(&body)
     );
     assert!(String::from_utf8_lossy(&body).contains("not eligible for reattach"));
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn reattach_racing_a_merge_is_refused(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let (first, second) = held_clone(&ctx).await;
+    sqlx::query("update tenant.agent set last_seen = now() - interval '48 hours' where id = $1")
+        .bind(first.agent_id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let tok = make_token(&ctx, ctx.client, ctx.site, 1, true).await;
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    repo::merge_device(&mut tx, second.device_id).await.unwrap();
+    // The enrollment matches the pre-merge agent, then waits for the lock.
+    let request = signed_request(&tok, 3, strong_hw("SN-1"), now());
+    let enroll = post_enroll(&ctx, &request);
+    let commit = async {
+        let waiting = "select count(*) from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock'";
+        for _ in 0..200 {
+            let n: i64 = sqlx::query_scalar(waiting)
+                .fetch_one(&ctx.pool)
+                .await
+                .unwrap();
+            if n > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        tx.commit().await.unwrap();
+    };
+    let ((code, body), ()) = tokio::join!(enroll, commit);
+    assert_eq!(
+        code,
+        StatusCode::CONFLICT,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(agent_status(&ctx.pool, second.agent_id).await, "active");
+    assert_eq!(
+        count(
+            &ctx.pool,
+            "select count(*) from tenant.agent where device_id = $1 and status = 'active'",
+            first.device_id
+        )
+        .await,
+        1
+    );
 }

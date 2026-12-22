@@ -263,8 +263,8 @@ pub async fn enroll(
             old_agent_id,
         } => {
             // decide() only reattaches to an `active` device, but it may have
-            // been archived since it was matched: lock it and look again.
-            // Fail closed otherwise.
+            // been archived or merged into since it was matched: lock it and
+            // look again. Fail closed otherwise.
             let stored: String =
                 sqlx::query_scalar("SELECT status FROM tenant.device WHERE id = $1 FOR UPDATE")
                     .bind(*device_id)
@@ -273,6 +273,17 @@ pub async fn enroll(
                     .map_err(ApiError::internal)?
                     .filter(|s: &String| s == "active")
                     .ok_or_else(|| ApiError::Conflict("device not eligible for reattach".into()))?;
+            // A merge may have moved a newer agent here while we waited;
+            // superseding only the matched one would leave two live agents.
+            let current = repo::find_devices_by_fingerprint(&mut tx, &fp).await?;
+            if !current
+                .iter()
+                .any(|m| m.device_id == *device_id && m.agent_id == *old_agent_id)
+            {
+                return Err(ApiError::Conflict(
+                    "device not eligible for reattach".into(),
+                ));
+            }
             if let Some(old) = old_agent_id {
                 repo::supersede_agent(&mut tx, *old).await?;
             }

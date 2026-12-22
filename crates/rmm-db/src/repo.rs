@@ -518,7 +518,7 @@ pub async fn merge_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<MergeOutco
     ids.extend(clone_of);
     // Lock both in id order, then judge the locked rows only.
     let rows = sqlx::query(
-        "select id, client_id, status, hostname, possible_clone_of, merged_into
+        "select id, client_id, status, hostname, os_family, possible_clone_of, merged_into
          from tenant.device where id = any($1) order by id for update",
     )
     .bind(ids)
@@ -586,6 +586,7 @@ pub async fn merge_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<MergeOutco
         ));
     }
     let hostname: String = dup.try_get("hostname")?;
+    let os_family: String = dup.try_get("os_family")?;
 
     let superseded = // Audited: only compile-time column/RETURNING constants are interpolated;
     // every value is a bind parameter.
@@ -612,9 +613,10 @@ pub async fn merge_device(tx: &mut Tx<'_>, device_id: Uuid) -> Result<MergeOutco
     .iter()
     .map(agent_row)
     .collect::<Result<Vec<_>>>()?;
-    sqlx::query("update tenant.device set hostname = $2 where id = $1")
+    sqlx::query("update tenant.device set hostname = $2, os_family = $3 where id = $1")
         .bind(original)
         .bind(hostname)
+        .bind(os_family)
         .execute(&mut **tx)
         .await?;
     sqlx::query(
