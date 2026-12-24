@@ -379,6 +379,9 @@ async fn bulk_output_is_bounded_by_credit_and_memory() {
     }
     println!("max unacked {max_unacked} bytes, reader lead {max_reader_lead} bytes");
 
+    // The loop can end before a tick acks the last chunks; with a full window
+    // unacked the session rightly holds back `Exit`.
+    ctl(&relay, ShellCtl::Ack { seq: last_seq }).await;
     pty.exit(0);
     let (_, last) = finish(&mut relay, Duration::from_secs(5)).await;
     assert_eq!(last, ShellOut::Exit { code: 0 });
