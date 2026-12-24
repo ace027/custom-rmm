@@ -1100,6 +1100,81 @@ async fn hardware_key_registers_once_and_appears_in_the_draft(pool: PgPool) {
     );
 }
 
+async fn creds(ctx: &Ctx, sub: &str) -> (StatusCode, Value) {
+    let req = Request::get("/api/v1/technicians/me/credentials")
+        .header("authorization", token(sub, &[]))
+        .body(Body::empty())
+        .unwrap();
+    call(&ctx.app, req).await
+}
+
+async fn remove(ctx: &Ctx, sub: &str, cred_id: &[u8]) -> StatusCode {
+    let req = Request::delete(format!(
+        "/api/v1/technicians/me/credentials/{}",
+        b64(cred_id)
+    ))
+    .header("authorization", token(sub, &[]))
+    .body(Body::empty())
+    .unwrap();
+    call(&ctx.app, req).await.0
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn technicians_list_and_revoke_only_their_own_keys(pool: PgPool) {
+    let ctx = setup(pool, true, true).await;
+    let a = Opts::default();
+    let b = Opts {
+        cred_seed: 22,
+        cred_id: vec![0xc2; 16],
+        ..Opts::default()
+    };
+    assert_eq!(register(&ctx, "alice", &a).await.0, StatusCode::CREATED);
+    assert_eq!(register(&ctx, "bob", &b).await.0, StatusCode::CREATED);
+
+    let (st, v) = creds(&ctx, "alice").await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let items = v["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["cred_id"], b64(&a.cred_id));
+    assert_eq!(items[0]["alg"], -7);
+    assert_eq!(items[0]["revoked_at"], Value::Null);
+    assert!(items[0]["created_at"].is_string());
+    assert_eq!(items[0]["last_used_at"], Value::Null);
+    assert!(!v.to_string().contains("pubkey"));
+
+    // Someone else's key and an unknown key change nothing.
+    assert_eq!(
+        remove(&ctx, "alice", &b.cred_id).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(remove(&ctx, "alice", &[9; 16]).await, StatusCode::NOT_FOUND);
+    assert_eq!(
+        creds(&ctx, "bob").await.1["items"][0]["revoked_at"],
+        Value::Null
+    );
+
+    assert_eq!(
+        remove(&ctx, "alice", &a.cred_id).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        remove(&ctx, "alice", &a.cred_id).await,
+        StatusCode::NOT_FOUND
+    );
+    let (_, v) = creds(&ctx, "alice").await;
+    assert!(v["items"][0]["revoked_at"].is_string());
+
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    assert_eq!(
+        repo::count_audit(&mut tx, "technician.credential_revoked", "technician:alice")
+            .await
+            .unwrap(),
+        1
+    );
+}
+
 #[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn rejected_attestations_do_not_register(pool: PgPool) {
     let ctx = setup(pool, true, true).await;

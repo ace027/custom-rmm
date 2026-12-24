@@ -1,10 +1,10 @@
 {
   "metadata": {
     "map_schema_version": "2.0",
-    "generated_at": "2026-12-20T12:07:35Z",
-    "analyzed_commit": "58b8fcd",
+    "generated_at": "2026-12-21T12:23:46Z",
+    "analyzed_commit": "cce5032",
     "source_file_count": 185,
-    "source_fingerprint": "0f94010650853d8e",
+    "source_fingerprint": "43b4aa14e5d98c68",
     "scope": "project-root"
   },
   "entry_points": [],
@@ -2123,7 +2123,7 @@
       "name": "devices.rs",
       "path": "crates/rmm-api/src/devices.rs",
       "kind": "module",
-      "summary": "Rust module, 293 lines",
+      "summary": "Rust module, 294 lines",
       "related_chunks": [
         "map:crates-rmm-api-src-devices:001",
         "map:crates-rmm-api-src-devices:002",
@@ -2411,7 +2411,7 @@
       "name": "repo.rs",
       "path": "crates/rmm-db/src/repo.rs",
       "kind": "module",
-      "summary": "Rust module, 541 lines",
+      "summary": "Rust module, 542 lines",
       "related_chunks": [
         "map:crates-rmm-db-src-repo:001",
         "map:crates-rmm-db-src-repo:002",
@@ -7973,7 +7973,7 @@
       "name": "AgentBody",
       "path": "crates/rmm-api/src/devices.rs",
       "kind": "struct",
-      "line": 48,
+      "line": 49,
       "summary": "struct AgentBody",
       "related_chunks": [
         "map:crates-rmm-api-src-devices:001"
@@ -7983,7 +7983,7 @@
       "name": "DeviceItem",
       "path": "crates/rmm-api/src/devices.rs",
       "kind": "struct",
-      "line": 62,
+      "line": 63,
       "summary": "struct DeviceItem",
       "related_chunks": [
         "map:crates-rmm-api-src-devices:002"
@@ -7993,7 +7993,7 @@
       "name": "DevicePage",
       "path": "crates/rmm-api/src/devices.rs",
       "kind": "struct",
-      "line": 92,
+      "line": 93,
       "summary": "struct DevicePage",
       "related_chunks": [
         "map:crates-rmm-api-src-devices:002"
@@ -8003,7 +8003,7 @@
       "name": "DeviceDetailBody",
       "path": "crates/rmm-api/src/devices.rs",
       "kind": "struct",
-      "line": 103,
+      "line": 104,
       "summary": "struct DeviceDetailBody",
       "related_chunks": [
         "map:crates-rmm-api-src-devices:002"

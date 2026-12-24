@@ -140,6 +140,43 @@ async fn device_events(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn presence_events_and_payload(pool: PgPool) {
+    let s = seed(&pool, "A", 1).await;
+    for sql in [
+        "update tenant.device set offline_since = now() where id = $1",
+        "update tenant.device set offline_since = null where id = $1",
+        "update tenant.device set offline_since = null where id = $1",
+        "update tenant.device set offline_since = now() where id = $1",
+    ] {
+        let mut tx = tx_as(&pool, "rmm_ingest", Scope::Service("test")).await;
+        sqlx::query(sql)
+            .bind(s.device)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    assert_eq!(
+        events(&pool).await[1..],
+        [
+            ev("device.offline", s.device),
+            ev("device.online", s.device),
+            ev("device.offline", s.device),
+        ]
+    );
+    let mut tx = tx_as(&pool, "rmm_api", Scope::Service("test")).await;
+    let rows = webhooks::outbox_after(&mut tx, 0, 1000).await.unwrap();
+    let online = rows
+        .iter()
+        .find(|r| r.event_type == "device.online")
+        .unwrap();
+    let p = webhooks::event_payload(online);
+    assert_eq!(p["seq"], online.id);
+    assert_eq!(p["data"]["client_id"], s.client.to_string());
+    assert!(p["occurred_at"].as_str().unwrap().ends_with('Z'));
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn action_run_events(pool: PgPool) {
     let s = seed(&pool, "A", 1).await;
     let cid = [9u8; 32];
@@ -179,7 +216,11 @@ async fn action_run_events(pool: PgPool) {
     tx.commit().await.unwrap();
     assert_eq!(
         events(&pool).await[1..],
-        [ev("action_run.queued", cmd), ev("action_run.finished", cmd)]
+        [
+            ev("action_run.queued", cmd),
+            ev("action_run.updated", cmd),
+            ev("action_run.finished", cmd)
+        ]
     );
 }
 

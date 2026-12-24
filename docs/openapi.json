@@ -1258,7 +1258,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "`active`, `pending_review`, `flagged` or `rejected`. `rejected` devices\nare hidden unless asked for.",
+            "description": "`active`, `pending_review`, `flagged`, `rejected`, `merged` or\n`archived`. Without it, `rejected`, `merged` and `archived` devices are\nhidden, except with `since_seq`, which returns every status.",
             "required": false,
             "schema": {
               "type": [
@@ -1504,6 +1504,86 @@
         ]
       }
     },
+    "/api/v1/devices/{device_id}/archive": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Archive an active device that is not online: its agents are revoked.",
+        "operationId": "archive_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Device archived, its agents revoked and kick published"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The device cannot be archived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Archived but the kick was not published; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/devices/{device_id}/events": {
       "get": {
         "tags": [
@@ -1699,6 +1779,93 @@
           },
           "503": {
             "description": "Command key missing or command not published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}/merge": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Merge a held duplicate into the device it may be a clone of.",
+        "operationId": "merge_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Duplicate merged; its agent moved to the original",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The device cannot be merged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Merged but the kick was not published; retry",
             "content": {
               "application/json": {
                 "schema": {
@@ -2837,6 +3004,42 @@
         }
       }
     },
+    "/api/v1/technicians/me/credentials": {
+      "get": {
+        "tags": [
+          "technicians"
+        ],
+        "summary": "List the calling technician's hardware keys.",
+        "operationId": "list_credentials",
+        "responses": {
+          "200": {
+            "description": "The caller's keys, without public keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/technicians/me/credentials/register/begin": {
       "post": {
         "tags": [
@@ -2953,6 +3156,66 @@
           },
           "503": {
             "description": "Attestation or trust manifest not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/technicians/me/credentials/{cred_id}": {
+      "delete": {
+        "tags": [
+          "technicians"
+        ],
+        "summary": "Revoke one of the calling technician's own hardware keys.",
+        "operationId": "revoke_credential",
+        "parameters": [
+          {
+            "name": "cred_id",
+            "in": "path",
+            "description": "Credential id (unpadded base64url)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Key revoked"
+          },
+          "400": {
+            "description": "Malformed credential id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not one of the caller's active keys",
             "content": {
               "application/json": {
                 "schema": {
@@ -3580,7 +3843,7 @@
             }
           },
           "409": {
-            "description": "Public key already enrolled",
+            "description": "Public key already enrolled, or device not eligible for reattach",
             "content": {
               "application/json": {
                 "schema": {
@@ -4163,6 +4426,67 @@
           }
         }
       },
+      "CredentialItem": {
+        "type": "object",
+        "description": "One of the caller's hardware keys (never its public key).",
+        "required": [
+          "cred_id",
+          "alg",
+          "created_at"
+        ],
+        "properties": {
+          "aaguid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Authenticator AAGUID (lowercase hex), if recorded."
+          },
+          "alg": {
+            "type": "integer",
+            "format": "int32",
+            "description": "COSE algorithm."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Registration time (RFC 3339)."
+          },
+          "cred_id": {
+            "type": "string",
+            "description": "Credential id, unpadded base64url."
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it last opened a shell (RFC 3339), if ever."
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Revocation time (RFC 3339), if revoked."
+          }
+        }
+      },
+      "CredentialList": {
+        "type": "object",
+        "description": "The caller's hardware keys.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CredentialItem"
+            },
+            "description": "Keys, oldest first, revoked ones included."
+          }
+        }
+      },
       "DeadLetterItem": {
         "type": "object",
         "description": "A delivery that exhausted its retries.",
@@ -4378,6 +4702,13 @@
             "type": "string",
             "description": "Device id."
           },
+          "merged_into": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Device this one was merged into (status `merged`)."
+          },
           "offline_since": {
             "type": [
               "string",
@@ -4396,13 +4727,20 @@
             ],
             "description": "OS version, once inventoried."
           },
+          "possible_clone_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Device of the same client this one may be a clone of."
+          },
           "site_id": {
             "type": "string",
             "description": "Site."
           },
           "status": {
             "type": "string",
-            "description": "`active`, `pending_review`, `flagged` or `rejected`."
+            "description": "`active`, `pending_review`, `flagged`, `rejected`, `merged` or `archived`."
           },
           "updated_at": {
             "type": "string",
@@ -4611,6 +4949,10 @@
             "description": "Longest session length in seconds (default 3600, at most 14400).",
             "minimum": 0
           },
+          "run_as": {
+            "$ref": "#/components/schemas/RunAs",
+            "description": "`system` (default) or `user`, the user signed in at the Windows\nconsole. The device refuses `user` when nobody is signed in there or\nit does not run Windows."
+          },
           "shell": {
             "type": "string",
             "description": "`sh`, `cmd` or `powershell`."
@@ -4720,6 +5062,19 @@
           "version": {
             "type": "string",
             "description": "Semantic version."
+          }
+        }
+      },
+      "MergeResponse": {
+        "type": "object",
+        "description": "Body of a successful merge.",
+        "required": [
+          "device_id"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "The device that was kept."
           }
         }
       },
@@ -5107,6 +5462,14 @@
             "description": "Signing secret (`whsec_...`); the previous one stays valid for 24 hours."
           }
         }
+      },
+      "RunAs": {
+        "type": "string",
+        "description": "The account a shell runs as.",
+        "enum": [
+          "system",
+          "user"
+        ]
       },
       "RunItem": {
         "type": "object",

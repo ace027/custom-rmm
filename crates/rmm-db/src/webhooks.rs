@@ -12,7 +12,9 @@ pub const EVENT_TYPES: &[&str] = &[
     "device.created",
     "device.updated",
     "device.offline",
+    "device.online",
     "action_run.queued",
+    "action_run.updated",
     "action_run.finished",
     "enrollment_token.used",
     "client.offboarded",
@@ -202,12 +204,13 @@ pub fn resource_url(resource_type: &str, resource_id: &str) -> String {
     format!("{base}/{resource_id}")
 }
 
-/// Thin webhook payload: id, type and the resource reference only.
+/// Thin webhook payload: id, type, ordering key, time and the resource reference.
 pub fn event_payload(row: &OutboxRow) -> JsonValue {
     let text = |s: String| JsonValue::String(s);
     let mut data = Default::default();
     let mut top = Default::default();
     insert(&mut data, "id", text(row.resource_id.clone()));
+    insert(&mut data, "client_id", text(row.client_id.to_string()));
     insert(
         &mut data,
         "url",
@@ -215,6 +218,12 @@ pub fn event_payload(row: &OutboxRow) -> JsonValue {
     );
     insert(&mut top, "id", text(row.event_id.to_string()));
     insert(&mut top, "type", text(row.event_type.clone()));
+    insert(&mut top, "seq", JsonValue::from(row.id));
+    insert(
+        &mut top,
+        "occurred_at",
+        text(row.created_at.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()),
+    );
     insert(&mut top, "data", JsonValue::Object(data));
     JsonValue::Object(top)
 }
@@ -261,8 +270,11 @@ mod tests {
             .map(|o| o.keys().cloned().collect())
             .unwrap_or_default();
         keys.sort();
-        assert_eq!(keys, ["data", "id", "type"]);
+        assert_eq!(keys, ["data", "id", "occurred_at", "seq", "type"]);
+        assert_eq!(p["seq"], 1);
+        assert_eq!(p["occurred_at"], "1970-01-01T00:00:00.000000Z");
         assert_eq!(p["data"]["url"], "/api/v1/integration/clients/C1");
-        assert_eq!(p["data"].as_object().map(|o| o.len()), Some(2));
+        assert_eq!(p["data"]["client_id"], Uuid::from_u128(8).to_string());
+        assert_eq!(p["data"].as_object().map(|o| o.len()), Some(3));
     }
 }

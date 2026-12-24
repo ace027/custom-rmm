@@ -23,6 +23,8 @@ use futures_util::StreamExt;
 use rmm_db::DbError;
 use rmm_db::actions;
 use rmm_db::repo;
+use rmm_db::shell;
+use rmm_recipe::definition::Stage;
 use rmm_recipe::result::{ActionResult, Outcome, TYPE_RESULT};
 use rmm_trust::envelope::Envelope;
 use rmm_trust::keys::PublicKey;
@@ -152,6 +154,8 @@ fn status_of(outcome: Outcome) -> &'static str {
 enum Verdict {
     Ack,
     Term,
+    /// Not applicable yet; deliver again.
+    Nak,
 }
 
 /// Verifies and records results.
@@ -179,6 +183,7 @@ impl ResultProcessor {
             match self.process_one(m).await {
                 Ok(Verdict::Ack) => out.acked.push(idx),
                 Ok(Verdict::Term) => out.termed.push(idx),
+                Ok(Verdict::Nak) => out.naked.push(idx),
                 Err(err) => {
                     ResultStats::bump(&self.stats.db_errors);
                     tracing::warn!(%err, "result not recorded, naking");
@@ -222,6 +227,23 @@ impl ResultProcessor {
             ResultStats::bump(&s.mismatch);
             tracing::warn!(%agent_id, %cmd_id, claimed = %result.agent_id, "result names another agent");
             return Ok(Verdict::Term);
+        }
+        // A refused shell open is not an action run: tie its reason to the session.
+        if let Some(code) = shell_refusal(&result) {
+            if shell::reject_shell_by_cmd(&mut tx, agent_id, cmd_id.as_bytes(), &code).await? {
+                tx.commit().await?;
+                ResultStats::bump(&s.applied);
+                return Ok(Verdict::Ack);
+            }
+            // The API publishes the command before it commits the session, so
+            // a quick refusal can get here first: try again for a short while.
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            if now.abs_diff(result.finished_at) <= SHELL_REFUSAL_RETRY_SECS {
+                return Ok(Verdict::Nak);
+            }
         }
         let Some(run) = actions::action_run(&mut tx, cmd_id).await? else {
             ResultStats::bump(&s.unknown_cmd);
@@ -279,6 +301,28 @@ impl ResultProcessor {
         ResultStats::bump(&s.applied);
         Ok(Verdict::Ack)
     }
+}
+
+/// How long after it was written a shell refusal without a matching session is
+/// delivered again.
+const SHELL_REFUSAL_RETRY_SECS: u64 = 30;
+
+/// The agent's refusal code when this is a rejected shell open: a failed
+/// `precheck` stage whose detail is `{"status":"rejected","reason":code}`.
+fn shell_refusal(result: &ActionResult) -> Option<String> {
+    if result.outcome == Outcome::Succeeded {
+        return None;
+    }
+    result
+        .stages
+        .iter()
+        .filter(|st| st.stage == Stage::Precheck && !st.ok)
+        .find_map(|st| {
+            let v: serde_json::Value = serde_json::from_str(&st.detail).ok()?;
+            (v["status"] == "rejected")
+                .then(|| v["reason"].as_str().map(str::to_owned))
+                .flatten()
+        })
 }
 
 /// The `RESULT` stream settings.

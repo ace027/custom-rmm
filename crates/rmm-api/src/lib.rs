@@ -162,6 +162,8 @@ impl Modify for BearerAuth {
         admin::revoke_agent,
         admin::approve_device,
         admin::reject_device,
+        admin::merge_device,
+        admin::archive_device,
         admin::put_trust,
         fleet::list_agents,
         fleet::rollout,
@@ -173,6 +175,8 @@ impl Modify for BearerAuth {
         actions::get_action_run,
         bulk::preview,
         bulk::execute,
+        technicians::list_credentials,
+        technicians::revoke_credential,
         technicians::register_begin,
         technicians::register_finish,
         technicians::techlist_draft,
@@ -222,6 +226,8 @@ impl Modify for BearerAuth {
         bulk::PreviewResponse,
         bulk::ExecuteResponse,
         technicians::AuthenticatorSelection,
+        technicians::CredentialItem,
+        technicians::CredentialList,
         technicians::RegisterBeginResponse,
         technicians::RegisterFinishRequest,
         technicians::RegisterFinishResponse,
@@ -229,6 +235,7 @@ impl Modify for BearerAuth {
         shell::GrantResponse,
         shell::OpenRequest,
         shell::OpenResponse,
+        shell::RunAs,
         integration::ClientBody,
         integration::SiteBody,
         integration::ClientResponse,
@@ -307,6 +314,14 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/devices/{device_id}/reject",
             post(admin::reject_device),
         )
+        .route(
+            "/api/v1/devices/{device_id}/merge",
+            post(admin::merge_device),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/archive",
+            post(admin::archive_device),
+        )
         .route("/api/v1/trust/{kind}", put(admin::put_trust))
         .route("/api/v1/admin/agents", get(fleet::list_agents))
         .route("/api/v1/admin/rollout", get(fleet::rollout))
@@ -329,6 +344,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/action-runs/{cmd_id}", get(actions::get_action_run))
         .route("/api/v1/bulk-actions/preview", post(bulk::preview))
         .route("/api/v1/bulk-actions", post(bulk::execute))
+        .route(
+            "/api/v1/technicians/me/credentials",
+            get(technicians::list_credentials),
+        )
+        .route(
+            "/api/v1/technicians/me/credentials/{cred_id}",
+            delete(technicians::revoke_credential),
+        )
         .route(
             "/api/v1/technicians/me/credentials/register/begin",
             post(technicians::register_begin),
@@ -419,6 +442,8 @@ mod tests {
             "/api/v1/enrollment-tokens/{token_id}/revoke",
             "/api/v1/devices/{device_id}/approve",
             "/api/v1/devices/{device_id}/reject",
+            "/api/v1/devices/{device_id}/merge",
+            "/api/v1/devices/{device_id}/archive",
             "/api/v1/trust/{kind}",
             "/api/v1/admin/artifacts",
             "/api/v1/admin/agents",
@@ -429,6 +454,8 @@ mod tests {
             "/api/v1/action-runs/{cmd_id}",
             "/api/v1/bulk-actions/preview",
             "/api/v1/bulk-actions",
+            "/api/v1/technicians/me/credentials",
+            "/api/v1/technicians/me/credentials/{cred_id}",
             "/api/v1/technicians/me/credentials/register/begin",
             "/api/v1/technicians/me/credentials/register/finish",
             "/api/v1/admin/techlist-draft",

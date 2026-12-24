@@ -143,6 +143,9 @@ A flat client → site → device hierarchy, with tags and dynamic groups for ev
 **Rules**
 
 - Device and agent are separate. A hardware fingerprint (SMBIOS UUID + serial) reattaches a reinstalled agent to the same device, keeping its history.
+- An enrollment that looks like a clone is held for review (`pending_review` or `flagged`). An admin approves or rejects it, or merges it (`POST /api/v1/devices/{device_id}/merge`): a held device and its original in the same client become one, the agent moving to the original, which keeps its history.
+- An admin archives an active device that is not online (`POST /api/v1/devices/{device_id}/archive`): its agents are revoked, and a later enrollment of that hardware is a new device.
+- Merged and archived devices keep their rows with status `merged` or `archived`. The default device list and fingerprint matching skip them; change sync (`since_seq`) returns them.
 - Commonly queried inventory (OS, RAM, disk, last boot) lives in typed columns so AI-generated SQL is reliable; platform detail goes in JSONB.
 - Every inventory change writes a `device_event`, which answers "what changed before this broke?"
 - RLS scopes technicians, the AI's read-only role, and MCP tokens to their allowed clients.
@@ -280,6 +283,9 @@ The MCP server is a thin adapter over the public API with no special privileges:
 Remote access ships in three tiers, easiest first: shell, then file transfer, then desktop.
 
 1. **Remote shell**: the agent spawns a PTY (ConPTY on Windows) and streams it over NATS to xterm.js. Ships first.
+   - The signed grant says which account the shell runs as (`run_as`): `system` (default, the agent's own account, SYSTEM for the installed service) or `user`, the user signed in at the Windows console. The choice is stored on the session and written to the audit and the recording header.
+   - `user` needs the agent to run as SYSTEM: `WTSQueryUserToken` refuses every other account. The shell gets the user's normal (not elevated) token, their environment and their profile directory. A user connected only over Remote Desktop is not at the console.
+   - The agent refuses `user` with `no_user_session` when it cannot get a console user's token, and with `unsupported` on Linux and macOS.
 2. **File transfer**: chunked over the same channel.
 3. **Remote desktop**: video over WebRTC (`webrtc-rs` or `str0m`), NATS only for signaling, self-hosted coturn as relay. Capture with DXGI Desktop Duplication (Windows), ScreenCaptureKit (Mac), X11/PipeWire (Linux). Hardware H.264 where available, openh264 fallback.
 

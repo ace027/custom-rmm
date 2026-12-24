@@ -24,7 +24,7 @@ use rmm_db::telemetry::agent_for_telemetry;
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_proto::shell::MAX_DURATION_SECS;
 use rmm_proto::subjects::sid_from_grant_id;
-use rmm_trust::docs::{Command, CommandBody, ShellGrant, TrustManifest, decode_doc};
+use rmm_trust::docs::{self, Command, CommandBody, ShellGrant, TrustManifest, decode_doc};
 use rmm_trust::keys::{Bytes as KeyBytes, PublicKey};
 use rmm_trust::store::{Clock, DocKind, SeqStore, TrustStore};
 use rmm_trust::webauthn::{Assertion, Expected, parse_cose_key, shell_challenge, verify_assertion};
@@ -131,6 +131,36 @@ pub fn parse_grant_id(s: &str) -> Result<[u8; 16], ApiError> {
         .ok_or_else(|| ApiError::BadRequest("grant id must be 16 bytes".into()))
 }
 
+/// The account a shell runs as.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RunAs {
+    /// The agent's own account (SYSTEM for the installed Windows service).
+    #[default]
+    System,
+    /// The user signed in at the Windows console.
+    User,
+}
+
+impl RunAs {
+    /// The value stored on the session and in the audit.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::User => "user",
+        }
+    }
+
+    /// The grant field: `System` is left out, so agents that predate the
+    /// field keep accepting those grants.
+    fn in_grant(self) -> Option<docs::RunAs> {
+        match self {
+            Self::System => None,
+            Self::User => Some(docs::RunAs::User),
+        }
+    }
+}
+
 /// Request for a shell grant.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -144,6 +174,11 @@ pub struct GrantRequest {
     /// than one non-revoked credential.
     #[serde(default)]
     pub credential_id_b64url: Option<String>,
+    /// `system` (default) or `user`, the user signed in at the Windows
+    /// console. The device refuses `user` when nobody is signed in there or
+    /// it does not run Windows.
+    #[serde(default)]
+    pub run_as: RunAs,
 }
 
 /// A grant waiting for its WebAuthn assertion.
@@ -230,6 +265,7 @@ pub async fn issue_grant(
         shell: req.shell.clone(),
         record: true,
         e2e_pubkey: None,
+        run_as: req.run_as.in_grant(),
     };
     grant.validate().map_err(ApiError::internal)?;
     let grant_cbor = to_canonical_vec(&grant).map_err(ApiError::internal)?;
@@ -244,6 +280,7 @@ pub async fn issue_grant(
             shell: req.shell.clone(),
             max_duration: i32::try_from(max_duration).map_err(ApiError::internal)?,
             grant_cbor: grant_cbor.clone(),
+            run_as: req.run_as.as_str().into(),
         },
     )
     .await?;
@@ -258,6 +295,7 @@ pub async fn issue_grant(
             "tech_id": tech,
             "shell": req.shell,
             "max_duration": max_duration,
+            "run_as": req.run_as.as_str(),
         }),
     )
     .await?;
@@ -297,6 +335,43 @@ pub async fn create_grant(
 ) -> Result<(StatusCode, Json<GrantResponse>), ApiError> {
     let resp = issue_grant(&state, &claims, agent_id, &req).await?;
     Ok((StatusCode::CREATED, Json(resp)))
+}
+
+/// The `closed` frame the browser gets when the agent refused the shell:
+/// `reason` is the agent's code (`ShellReject::as_str` in rmm-agent-core) when
+/// known, else `other` (the raw code goes into `message`).
+pub fn rejection_frame(code: &str) -> serde_json::Value {
+    let message = match code {
+        "unknown_tech" => {
+            "You are not on this device's technician list yet; wait a minute and retry, or ask an admin to resync technicians"
+        }
+        "unknown_credential" => {
+            "This hardware key is not on this device's technician list yet; wait a minute and retry"
+        }
+        "out_of_scope" => "The device does not list its client among yours; ask an admin",
+        "bad_assertion" => "The device could not verify the hardware key's signature; try again",
+        "expired" => "The request expired before the device opened the shell; try again",
+        "replay" => "This shell request was already used; open a new one",
+        "bad_grant" | "binding" => {
+            "The device did not accept the shell request; its agent may need an update"
+        }
+        "max_duration" => "The requested session is longer than the device allows",
+        "shell_not_allowed" => "This shell is not available on the device",
+        "unsupported" => "A shell as the signed-in user needs Windows",
+        "no_user_session" => {
+            "No user session is available on the device; someone must be signed in at its console, and the agent must run as a service"
+        }
+        "too_many_sessions" => "The device already has its maximum number of open shells",
+        "spawn_failed" => "The device could not start the shell",
+        other => {
+            return serde_json::json!({
+                "type": "closed",
+                "reason": "other",
+                "message": format!("The device refused the shell ({other})"),
+            });
+        }
+    };
+    serde_json::json!({"type": "closed", "reason": code, "message": message})
 }
 
 /// The authenticator's response to `navigator.credentials.get`.
@@ -424,7 +499,9 @@ pub async fn open_session(
         return Err(ApiError::Conflict("grant was already used".into()));
     }
 
+    shell::touch_credential(&mut tx, &row.cred_id).await?;
     let cmd_id = random16()?;
+    shell::set_open_cmd(&mut tx, grant_id, &cmd_id).await?;
     let policy_hash: [u8; 32] =
         Sha256::digest(to_canonical_vec(&manifest.capability_ceiling).map_err(ApiError::internal)?)
             .into();
@@ -467,6 +544,7 @@ pub async fn open_session(
             "session_id": sid_from_grant_id(grant_id),
             "tech_id": tech,
             "shell": row.shell,
+            "run_as": row.run_as,
             "cmd_id": data_encoding::HEXLOWER.encode(&cmd_id),
         }),
     )

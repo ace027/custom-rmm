@@ -1,21 +1,21 @@
 # Codebase Map
 
-**Analyzed:** 2026-12-20
-**Generated At:** 2026-12-20T12:07:35Z
+**Analyzed:** 2026-12-21
+**Generated At:** 2026-12-21T12:23:46Z
 **Map Schema Version:** 2.0
-**Analyzed Commit:** 58b8fcd
+**Analyzed Commit:** cce5032
 **Source File Count:** 185
-**Source Fingerprint:** 0f94010650853d8e
+**Source Fingerprint:** 43b4aa14e5d98c68
 **Scope:** project-root
 **Root:** /home/user/custom-rmm
 **Confidence:** MEDIUM
 
 ```yaml
 map_schema_version: "2.0"
-generated_at: "2026-12-20T12:07:35Z"
-analyzed_commit: "58b8fcd"
+generated_at: "2026-12-21T12:23:46Z"
+analyzed_commit: cce5032
 source_file_count: 185
-source_fingerprint: "0f94010650853d8e"
+source_fingerprint: "43b4aa14e5d98c68"
 source_fingerprint_kind: content
 scope: project-root
 ```

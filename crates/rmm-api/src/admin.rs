@@ -336,6 +336,124 @@ pub async fn reject_device(
     Ok(kick_response(publish_kicks(&state, &revoked).await))
 }
 
+/// Body of a successful merge.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MergeResponse {
+    /// The device that was kept.
+    #[schema(value_type = String)]
+    pub device_id: Uuid,
+}
+
+/// Merge a held duplicate into the device it may be a clone of.
+#[utoipa::path(
+    post,
+    path = "/api/v1/devices/{device_id}/merge",
+    params(("device_id" = String, Path, description = "Device id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Duplicate merged; its agent moved to the original", body = MergeResponse),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
+        (status = 404, description = "Unknown device", body = ErrorBody),
+        (status = 409, description = "The device cannot be merged", body = ErrorBody),
+        (status = 503, description = "Merged but the kick was not published; retry", body = ErrorBody)
+    )
+)]
+pub async fn merge_device(
+    State(state): State<AppState>,
+    RequireRole(claims, _): RequireRole<Admin>,
+    Path(device_id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    let actor = claims.actor();
+    let mut tx = begin_scoped(&state.pool, &Scope::Service("admin-device"), &actor).await?;
+    let (original, superseded) = match repo::merge_device(&mut tx, device_id).await? {
+        repo::MergeOutcome::Merged {
+            client_id,
+            original,
+            moved,
+            superseded,
+        } => {
+            let ids = |rows: &[repo::AgentRow]| rows.iter().map(|a| a.id).collect::<Vec<_>>();
+            repo::insert_audit(
+                &mut tx,
+                &actor,
+                "device.merge",
+                Some(client_id),
+                &format!("device:{device_id}"),
+                &serde_json::json!({
+                    "merged_into": original,
+                    "moved": ids(&moved),
+                    "superseded": ids(&superseded),
+                }),
+            )
+            .await?;
+            (original, superseded)
+        }
+        repo::MergeOutcome::AlreadyMerged {
+            original,
+            superseded,
+        } => (original, superseded),
+        repo::MergeOutcome::NotFound => {
+            return Err(ApiError::NotFound("unknown device".into()));
+        }
+        repo::MergeOutcome::Conflict(why) => return Err(ApiError::Conflict(why.into())),
+    };
+    tx.commit().await?;
+    if publish_kicks(&state, &superseded).await {
+        Ok(Json(MergeResponse {
+            device_id: original,
+        })
+        .into_response())
+    } else {
+        Ok(kick_response(false))
+    }
+}
+
+/// Archive an active device that is not online: its agents are revoked.
+#[utoipa::path(
+    post,
+    path = "/api/v1/devices/{device_id}/archive",
+    params(("device_id" = String, Path, description = "Device id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Device archived, its agents revoked and kick published"),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
+        (status = 404, description = "Unknown device", body = ErrorBody),
+        (status = 409, description = "The device cannot be archived", body = ErrorBody),
+        (status = 503, description = "Archived but the kick was not published; retry", body = ErrorBody)
+    )
+)]
+pub async fn archive_device(
+    State(state): State<AppState>,
+    RequireRole(claims, _): RequireRole<Admin>,
+    Path(device_id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    let actor = claims.actor();
+    let mut tx = begin_scoped(&state.pool, &Scope::Service("admin-device"), &actor).await?;
+    let revoked = match repo::archive_device(&mut tx, device_id).await? {
+        repo::ArchiveOutcome::Archived { client_id, revoked } => {
+            repo::insert_audit(
+                &mut tx,
+                &actor,
+                "device.archive",
+                Some(client_id),
+                &format!("device:{device_id}"),
+                &serde_json::json!({"revoked": revoked.iter().map(|a| a.id).collect::<Vec<_>>()}),
+            )
+            .await?;
+            revoked
+        }
+        repo::ArchiveOutcome::AlreadyArchived { revoked } => revoked,
+        repo::ArchiveOutcome::NotFound => {
+            return Err(ApiError::NotFound("unknown device".into()));
+        }
+        repo::ArchiveOutcome::Conflict(why) => return Err(ApiError::Conflict(why.into())),
+    };
+    tx.commit().await?;
+    Ok(kick_response(publish_kicks(&state, &revoked).await))
+}
+
 struct SystemClock;
 
 impl Clock for SystemClock {

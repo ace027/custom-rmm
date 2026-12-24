@@ -19,11 +19,11 @@ use rmm_agent_core::shell::{
 use rmm_agent_core::shell_verify::{ShellReject, VerifiedGrant, verify_shell_open};
 use rmm_agent_core::store::{STORE_KEY_FILE, Store};
 use rmm_platform::PlatformError;
-use rmm_platform::pty::{Pty, ShellKind};
+use rmm_platform::pty::{Pty, RunAs, ShellKind};
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_proto::shell::ShellOut;
 use rmm_recipe::result::{ActionResult, Outcome, RejectReason};
-use rmm_trust::docs::{Command, CommandBody, ShellGrant};
+use rmm_trust::docs::{self, Command, CommandBody, ShellGrant};
 use rmm_trust::envelope::{
     ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_COMMAND, signing_message,
 };
@@ -124,6 +124,7 @@ fn grant(n: u8) -> ShellGrant {
         shell: SHELL.into(),
         record: true,
         e2e_pubkey: None,
+        run_as: None,
     }
 }
 
@@ -566,17 +567,30 @@ struct Chain {
     link: Arc<MemoryLink>,
     manager: ShellManager,
     ptys: Arc<Mutex<VecDeque<IdlePty>>>,
+    /// The account of every spawn asked for.
+    spawned_as: Arc<Mutex<Vec<RunAs>>>,
     _dir: TempDir,
 }
 
 impl Chain {
     fn new() -> Self {
+        Self::with_console_user(true)
+    }
+
+    /// Without a console user, spawning as the user fails like the platform.
+    fn with_console_user(present: bool) -> Self {
         let dir = TempDir::new();
         let store = Arc::new(store(&dir, true));
         let link = Arc::new(MemoryLink::new());
         let ptys: Arc<Mutex<VecDeque<IdlePty>>> = Arc::default();
         let made = Arc::clone(&ptys);
-        let factory: PtyFactory = Arc::new(move |_, _, _| {
+        let spawned_as: Arc<Mutex<Vec<RunAs>>> = Arc::default();
+        let asked = Arc::clone(&spawned_as);
+        let factory: PtyFactory = Arc::new(move |_, run_as, _, _| {
+            asked.lock().expect("lock").push(run_as);
+            if run_as == RunAs::User && !present {
+                return Err(PlatformError::NoUserSession("nobody".into()));
+            }
             let p = IdlePty::default();
             made.lock().expect("lock").push_back(p.clone());
             Ok(Box::new(p) as Box<dyn Pty>)
@@ -594,6 +608,7 @@ impl Chain {
             link,
             manager,
             ptys,
+            spawned_as,
             _dir: dir,
         }
     }
@@ -696,6 +711,54 @@ async fn co_signed_open_starts_and_a_replayed_grant_is_refused() {
     let r = c.handle(signed(&shell_open(0x41, bytes, &a)), true).await;
     assert_eq!(r.reason, Some(RejectReason::Replay));
     assert_eq!(c.manager.active(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn run_as_reaches_the_spawn_or_is_refused() {
+    let c = Chain::with_console_user(false);
+    // No run_as: the agent's own account, as before.
+    let bytes = enc(&grant(0x80));
+    let a = assertion(&bytes, &ALICE);
+    let r = c.handle(signed(&shell_open(0x81, bytes, &a)), true).await;
+    assert_eq!(r.outcome, Outcome::Succeeded, "{r:?}");
+    assert_eq!(*c.spawned_as.lock().expect("lock"), [RunAs::System]);
+
+    let mut g = grant(0x82);
+    g.run_as = Some(docs::RunAs::User);
+    let bytes = enc(&g);
+    let a = assertion(&bytes, &ALICE);
+    let r = c.handle(signed(&shell_open(0x83, bytes, &a)), true).await;
+    if cfg!(windows) {
+        rejected_with(&r, "no_user_session");
+        assert_eq!(
+            *c.spawned_as.lock().expect("lock"),
+            [RunAs::System, RunAs::User]
+        );
+    } else {
+        rejected_with(&r, "unsupported");
+        assert_eq!(*c.spawned_as.lock().expect("lock"), [RunAs::System]);
+    }
+    assert_eq!(c.manager.active(), 1, "the refused open left no session");
+}
+
+/// The spawn error is reported as its own code, whatever the platform.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn spawn_without_a_console_user_is_no_user_session() {
+    let c = Chain::with_console_user(false);
+    let mut g = grant(0x84);
+    g.run_as = Some(docs::RunAs::User);
+    let v = VerifiedGrant {
+        tech_id: g.tech_id.clone(),
+        grant: g,
+        kind: KIND,
+    };
+    let m = c.manager.clone();
+    let r = tokio::task::spawn_blocking(move || m.open(v))
+        .await
+        .expect("open task");
+    assert_eq!(r, Err(ShellReject::NoUserSession));
+    assert_eq!(ShellReject::NoUserSession.as_str(), "no_user_session");
+    assert_eq!(c.manager.active(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

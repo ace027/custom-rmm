@@ -105,6 +105,7 @@ fn session(s: &Seed, tech: &str, cred_id: u8, gid: u8) -> NewShellSession {
         shell: "sh".into(),
         max_duration: 600,
         grant_cbor: vec![0xa0],
+        run_as: "system".into(),
     }
 }
 
@@ -427,4 +428,112 @@ async fn status_transitions_and_retention(pool: PgPool) {
             .unwrap()
             .is_some()
     );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn own_credentials_list_and_revoke(pool: PgPool) {
+    tech_with_cred(&pool, "alice", 1).await;
+    tech_with_cred(&pool, "bob", 2).await;
+    let mut tx = api(&pool, Scope::Clients(vec![])).await;
+    let mine = shell::list_credentials_for_tech(&mut tx, "alice")
+        .await
+        .unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0].cred_id, vec![1; 16]);
+    assert!(
+        !shell::revoke_own_credential(&mut tx, "alice", &[2; 16])
+            .await
+            .unwrap(),
+        "someone else's key is untouched"
+    );
+    assert!(
+        shell::revoke_own_credential(&mut tx, "alice", &[1; 16])
+            .await
+            .unwrap()
+    );
+    assert!(
+        !shell::revoke_own_credential(&mut tx, "alice", &[1; 16])
+            .await
+            .unwrap(),
+        "already revoked"
+    );
+    let mine = shell::list_credentials_for_tech(&mut tx, "alice")
+        .await
+        .unwrap();
+    assert!(mine[0].revoked_at.is_some());
+    assert!(
+        shell::credential(&mut tx, &[2; 16])
+            .await
+            .unwrap()
+            .unwrap()
+            .revoked_at
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn run_as_round_trips(pool: PgPool) {
+    let a = seed(&pool, "A", 1).await;
+    tech_with_cred(&pool, "alice", 1).await;
+    insert_session(&pool, session(&a, "alice", 1, 0x01)).await;
+    let mut user = session(&a, "alice", 1, 0x02);
+    user.run_as = "user".into();
+    insert_session(&pool, user).await;
+    let mut bad = session(&a, "alice", 1, 0x03);
+    bad.run_as = "root".into();
+    let mut tx = api(&pool, Scope::Clients(vec![a.client])).await;
+    for (id, want) in [(1u8, "system"), (2, "user")] {
+        let row = shell::shell_session(&mut tx, &[id; 16])
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.run_as, want);
+    }
+    assert!(shell::insert_shell_session(&mut tx, bad).await.is_err());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn refusal_is_tied_to_the_opening_command(pool: PgPool) {
+    let a = seed(&pool, "A", 1).await;
+    tech_with_cred(&pool, "alice", 1).await;
+    insert_session(&pool, session(&a, "alice", 1, 0x01)).await;
+    let mut tx = api(&pool, Scope::Clients(vec![a.client])).await;
+    shell::set_open_cmd(&mut tx, &[1; 16], &[9; 16])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = tx_as(&pool, "rmm_ingest", Scope::Service("ingest")).await;
+    let other = Uuid::from_u128(7);
+    // Wrong agent or unknown command changes nothing.
+    assert!(
+        !shell::reject_shell_by_cmd(&mut tx, other, &[9; 16], "busy")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !shell::reject_shell_by_cmd(&mut tx, a.agent, &[8; 16], "busy")
+            .await
+            .unwrap()
+    );
+    assert!(
+        shell::reject_shell_by_cmd(&mut tx, a.agent, &[9; 16], "unknown_tech")
+            .await
+            .unwrap()
+    );
+    // Already rejected: ignored.
+    assert!(
+        !shell::reject_shell_by_cmd(&mut tx, a.agent, &[9; 16], "busy")
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+
+    let mut tx = api(&pool, Scope::Clients(vec![a.client])).await;
+    let row = shell::shell_session(&mut tx, &[1; 16])
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.status, "rejected");
+    assert_eq!(row.close_reason.as_deref(), Some("unknown_tech"));
 }

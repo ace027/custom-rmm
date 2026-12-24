@@ -234,3 +234,38 @@ agent: ship-pipeline
 result: success
 pr: N/A
 verification: 9/9 passed
+| O-179 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 16 | 16-01 | engineering-backend-architect | implementation | success | 2 | real-time-device-presence-and-change-events, engineering | device.online event, richer webhook payload and configurable dev NATS URL: Complete |
+| O-180 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 16 | 16-02 | engineering-backend-architect | implementation | failed | 5 | real-time-device-presence-and-change-events, engineering | Real-time presence from NATS connect and disconnect events: Partial |
+| O-181 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 16 | 16-02 | engineering-backend-architect | implementation | success | 2 | real-time-device-presence-and-change-events, engineering | Real-time presence from NATS connect and disconnect events: Complete |
+| O-182 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 16 | 16-00 | testing-qa-verification-specialist | quality-review | success | 3 | review, testing | Phase 16 review PASSED in 2 cycle(s), 2 finding(s) |
+| O-183 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 16 | 16-00 | design-ui-designer | quality-review | success | 4 | review, design | Phase 16 review PASSED in 2 cycle(s), 2 finding(s) |
+| O-184 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-01 | engineering-backend-architect | implementation | failed | 5 | shell-rejection-reason-system-or-user-shell-and-key-management, engineering | Shell rejection reason and hardware-key list and removal: Partial |
+| O-185 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-01 | engineering-backend-architect | implementation | failed | 5 | shell-rejection-reason-system-or-user-shell-and-key-management, engineering | Shell rejection reason and hardware-key list and removal: Partial |
+| O-186 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-02 | engineering-security-engineer | implementation | failed | 5 | shell-rejection-reason-system-or-user-shell-and-key-management, engineering | Shell as SYSTEM or the signed-in Windows user: BLOCKED |
+| O-187 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-02 | engineering-security-engineer | implementation | success | 2 | shell-rejection-reason-system-or-user-shell-and-key-management, engineering | Shell as SYSTEM or the signed-in Windows user: Complete |
+| O-188 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-00 | testing-qa-verification-specialist | quality-review | success | 2 | review, testing | Phase 17 review PASSED in 1 cycle(s), 0 finding(s) |
+| O-189 | 2026-12-21 | claude/awesome-maxwell-n2mtoa | 17 | 17-00 | engineering-laravel-specialist | quality-review | success | 3 | review, engineering | Phase 17 review PASSED in 1 cycle(s), 0 finding(s) |
+| O-190 | 2026-12-22 | claude/awesome-maxwell-n2mtoa | 18 | 18-01 | engineering-backend-architect | implementation | partial | 3 | duplicate-device-handling, engineering | Merge a held duplicate and archive a stale device: Complete with Warnings |
+| O-191 | 2026-12-22 | claude/awesome-maxwell-n2mtoa | 18 | 18-00 | testing-qa-verification-specialist | quality-review | success | 3 | review, testing | Phase 18 review PASSED in 2 cycle(s), 2 finding(s) |
+| O-192 | 2026-12-22 | claude/awesome-maxwell-n2mtoa | 18 | 18-00 | engineering-senior-developer | quality-review | success | 4 | review, engineering | Phase 18 review PASSED in 2 cycle(s), 2 finding(s) |
+
+## Phase 18 — Shipped 2026-12-24
+task_type: ship
+agent: ship-pipeline
+result: success
+pr: N/A
+verification: 4/4 passed
+
+## Phase 18 — Shipped 2026-12-24
+task_type: ship
+agent: ship-pipeline
+result: success
+pr: N/A
+verification: 4/4 passed
+
+## Phase 18 — Shipped 2026-12-24
+task_type: ship
+agent: ship-pipeline
+result: success
+pr: N/A
+verification: 4/4 passed

@@ -92,6 +92,11 @@ Defined in `deploy/.env` (dev-only values; never reuse them elsewhere):
 `dev-up.sh`), and optionally `RMM_ROOT_PUBKEYS` / `RMM_ROOT_THRESHOLD` for
 trust artifact uploads.
 
+`RMM_NATS_PUBLIC_URL` is the NATS URL the API gives enrolling agents; it
+defaults to `wss://localhost:$RMM_HTTPS_PORT/nats`. For agents on other
+machines set it in `deploy/.env` (for example `wss://192.168.250.10:8443/nats`)
+and put that host in `RMM_DEV_CERT_SANS`.
+
 Server processes read `RMM_API_LISTEN` (default `0.0.0.0:8080`),
 `RMM_HEALTH_LISTEN` (ingest `0.0.0.0:8081`, authd `0.0.0.0:8082`),
 `RMM_NATS_USER`, `RMM_NATS_PASSWORD`, `RMM_DATABASE_URL`, `RUST_LOG` and
@@ -223,6 +228,38 @@ intervals, restarts it, and checks that every queued sample arrives, that
 `ts_private.metrics` has no duplicate `(time, metric)` rows, that a hard-killed
 agent restarted while offline still delivers its queue exactly once, and that
 `agent-store.db` holds no metric name in clear.
+
+## Device presence
+
+authd's `sys` connection subscribes to the RMM account's connect and
+disconnect advisories (`$SYS.ACCOUNT.RMM.CONNECT` / `.DISCONNECT`) and, for
+connections whose server-assigned user is `agent:<uuid>`, publishes
+`{"agent_id", "online", "at"}` on `rmm.internal.presence` (core NATS, queue
+group `authd`). Ingest applies each message in its own transaction
+(`rmm_db::offline::mark_presence`): a connect clears
+`tenant.device.offline_since` and moves the agent's `last_seen` up to the
+event time; a disconnect sets `offline_since` to the event time unless the
+agent was seen after it (a quick reconnect). Revoked and superseded agents are
+ignored. Each transition writes a `device.offline` or `device.online` outbox
+row, so webhooks follow. Agents cannot publish on `rmm.internal.>` (their JWT
+allows only their own subjects).
+
+The minutely offline sweep stays as the fallback: a half-open connection (no
+disconnect advisory) goes offline 5 minutes after the last heartbeat, and
+events missed while NATS or ingest were down are converged by the next sweep.
+A device taken offline by a disconnect comes back only when its agent is seen
+after that disconnect.
+
+To watch it, run an agent, then stop it (Ctrl-C or kill the process) and
+poll the device; it goes offline within about 10 s, and starting the agent
+again clears it within about 10 s:
+
+```
+watch -n 1 "docker compose -f deploy/compose.yaml exec -T timescale psql -U rmm -d rmm -Atc \
+  \"SELECT hostname, offline_since FROM tenant.device ORDER BY hostname\""
+```
+
+`RUST_LOG=rmm_server=debug` on ingest logs each applied presence event.
 
 ## Agent local store and offline queue
 

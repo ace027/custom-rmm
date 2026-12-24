@@ -10,7 +10,7 @@ use std::fmt::Debug;
 
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_trust::docs::{
-    ArtifactRevocations, Command, CommandBody, ShellGrant, TechnicianList, TrustManifest,
+    ArtifactRevocations, Command, CommandBody, RunAs, ShellGrant, TechnicianList, TrustManifest,
     decode_doc,
 };
 use rmm_trust::envelope::Envelope;
@@ -198,6 +198,44 @@ fn text_where_bytes_expected_rejected() {
     assert!(decode_doc::<TrustManifest>(&bytes).is_err());
 }
 
+#[test]
+fn shell_grant_run_as() {
+    let case = load()
+        .into_iter()
+        .find(|c| c.doc == "shell-grant")
+        .expect("shell-grant");
+    let old = hex::decode(case.cbor_hex).expect("hex");
+    let mut grant: ShellGrant = decode_doc(&old).expect("grant without run_as");
+    assert_eq!(grant.run_as, None);
+    assert_eq!(to_canonical_vec(&grant).expect("encode"), old);
+
+    grant.run_as = Some(RunAs::User);
+    let bytes = to_canonical_vec(&grant).expect("encode");
+    assert_ne!(bytes, old);
+    assert_eq!(decode_doc::<ShellGrant>(&bytes).expect("decode"), grant);
+
+    // Anything but a known value fails closed, an explicit null included.
+    let with = |v: ciborium::Value| {
+        let ciborium::Value::Map(mut entries) =
+            rmm_proto::canonical::check_canonical(&bytes).expect("canonical")
+        else {
+            panic!("map");
+        };
+        for (k, old) in &mut entries {
+            if k.as_text() == Some("run_as") {
+                *old = v.clone();
+            }
+        }
+        let b = rmm_proto::canonical::encode_value(&ciborium::Value::Map(entries)).expect("enc");
+        decode_doc::<ShellGrant>(&b)
+    };
+    assert!(with(ciborium::Value::Text("user".into())).is_ok());
+    for bad in ["root", "User", ""] {
+        assert!(with(ciborium::Value::Text(bad.into())).is_err(), "{bad}");
+    }
+    assert!(with(ciborium::Value::Null).is_err());
+}
+
 #[cfg(feature = "sign")]
 mod regen {
     use std::collections::BTreeMap;
@@ -349,6 +387,7 @@ mod regen {
             shell: "powershell".into(),
             record: true,
             e2e_pubkey: None,
+            run_as: None,
         };
         let invoke = command(
             1,

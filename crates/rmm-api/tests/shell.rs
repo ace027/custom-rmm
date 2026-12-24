@@ -22,7 +22,7 @@ use rmm_db::shell::{self, NewCredential, NewShellSession};
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_proto::subjects::sid_from_grant_id;
 use rmm_trust::docs::{
-    ArtifactRevocations, Cert, CommandBody, Role, ShellGrant, TrustManifest, decode_doc,
+    ArtifactRevocations, Cert, CommandBody, Role, RunAs, ShellGrant, TrustManifest, decode_doc,
 };
 use rmm_trust::envelope::{
     ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_MANIFEST, TYPE_REVOCATIONS,
@@ -550,6 +550,7 @@ async fn grant_limits_and_challenge(pool: PgPool) {
         json!({"shell": "zsh"}),
         json!({"shell": "sh", "credential_id_b64url": b64(&[1, 2, 3])}),
         json!({"shell": "sh", "surprise": true}),
+        json!({"shell": "sh", "run_as": "root"}),
     ] {
         let (s, v) = grant(&ctx, body.clone()).await;
         assert!(
@@ -577,6 +578,56 @@ async fn grant_limits_and_challenge(pool: PgPool) {
     assert_eq!(parsed.client_id, ctx.client.to_string());
     assert_eq!(parsed.open_by - parsed.issued_at, 60);
     assert!(parsed.record);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn run_as_is_granted_stored_and_audited(pool: PgPool) {
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    for (body, want, in_grant) in [
+        (json!({"shell": "cmd"}), "system", None),
+        (json!({"shell": "cmd", "run_as": "system"}), "system", None),
+        (
+            json!({"shell": "cmd", "run_as": "user"}),
+            "user",
+            Some(RunAs::User),
+        ),
+    ] {
+        let (s, g) = grant(&ctx, body).await;
+        assert_eq!(s, StatusCode::CREATED, "{g}");
+        let decode = |k: &str| {
+            data_encoding::BASE64URL_NOPAD
+                .decode(g[k].as_str().unwrap().as_bytes())
+                .unwrap()
+        };
+        let id = decode("grant_id_b64url");
+        let parsed: ShellGrant = decode_doc(&decode("grant_cbor_b64url")).unwrap();
+        assert_eq!(parsed.run_as, in_grant);
+
+        let a = assertion_for(&cred_key(), &decode("challenge_b64url"), 0x05);
+        let grant_id: [u8; 16] = id.as_slice().try_into().unwrap();
+        open_session(&ctx.state, &claims(TECH), &grant_id, &open_body(&a))
+            .await
+            .unwrap();
+        let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+            .await
+            .unwrap();
+        let row = shell::shell_session(&mut tx, &id).await.unwrap().unwrap();
+        assert_eq!(row.run_as, want);
+        drop(tx);
+        for action in ["shell.grant", "shell.open"] {
+            let detail: Value = sqlx::query(
+                "select detail from msp.audit_event where action = $1 and detail->>'session_id' = $2",
+            )
+            .bind(action)
+            .bind(sid_from_grant_id(&id))
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap()
+            .get(0);
+            assert_eq!(detail["run_as"], want, "{action}");
+        }
+    }
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
@@ -702,6 +753,7 @@ async fn expired_grant_is_410(pool: PgPool) {
         shell: "sh".into(),
         record: true,
         e2e_pubkey: None,
+        run_as: None,
     };
     let grant_cbor = to_canonical_vec(&grant).unwrap();
     let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
@@ -718,6 +770,7 @@ async fn expired_grant_is_410(pool: PgPool) {
             shell: "sh".into(),
             max_duration: 60,
             grant_cbor: grant_cbor.clone(),
+            run_as: "system".into(),
         },
     )
     .await
@@ -827,6 +880,11 @@ async fn valid_open_publishes_one_shell_open_with_the_stored_grant(pool: PgPool)
         .unwrap();
     let row = shell::shell_session(&mut tx, &id).await.unwrap().unwrap();
     assert_eq!(row.status, "opening");
+    let cred = shell::credential(&mut tx, &row.cred_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(cred.last_used_at.is_some());
     match cmd.body {
         CommandBody::ShellOpen { grant, assertion } => {
             assert_eq!(grant.0, row.grant_cbor, "grant bytes are the stored ones");
@@ -1011,8 +1069,18 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
     let sid = sid_from_grant_id(&id);
 
     let keys = rec_keys();
-    let mut rec =
-        Recorder::create(&dir, ctx.client, &sid, "agent tech", 80, 24, &keys, 1 << 20).unwrap();
+    let mut rec = Recorder::create(
+        &dir,
+        ctx.client,
+        &sid,
+        "agent tech",
+        "user",
+        80,
+        24,
+        &keys,
+        1 << 20,
+    )
+    .unwrap();
     rec.output(b"hello secretmarker ").unwrap();
     rec.resize(100, 30).unwrap();
     rec.output("wor".as_bytes()).unwrap();
@@ -1044,6 +1112,7 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
     assert_eq!(head["version"], 2);
     assert_eq!(head["width"], 80);
     assert_eq!(head["title"], "agent tech");
+    assert_eq!(head["run_as"], "user");
     let kinds: Vec<_> = events.iter().map(|e| e[1].as_str().unwrap()).collect();
     assert_eq!(kinds, ["o", "r", "o", "o"]);
     assert_eq!(events[0][2], "hello secretmarker ");
@@ -1141,6 +1210,7 @@ fn recorder_limit_and_no_key() {
             client,
             "aa",
             "t",
+            "system",
             80,
             24,
             &RecordingKeys::default(),
@@ -1150,7 +1220,8 @@ fn recorder_limit_and_no_key() {
     );
     assert!(!dir.exists());
     // The limit counts plaintext; reaching it errors without recording the event.
-    let mut rec = Recorder::create(&dir, client, "bb", "t", 80, 24, &rec_keys(), 200).unwrap();
+    let mut rec =
+        Recorder::create(&dir, client, "bb", "t", "system", 80, 24, &rec_keys(), 200).unwrap();
     rec.output(b"fits").unwrap();
     let err = rec.output(&[b'x'; 300]).unwrap_err();
     assert!(is_limit(&err));
@@ -1319,6 +1390,124 @@ async fn relay_closes_without_a_recording_key(pool: PgPool) {
         "recording_unavailable",
     )
     .await;
+}
+
+/// The browser's first text frame from a relay for a session the agent
+/// refused with `code`, refused before (`early`) or after the browser connects.
+/// Needs the dev NATS (`RMM_TEST_NATS_URL`).
+async fn refusal_note(pool: PgPool, code: &str, early: bool) -> Option<Value> {
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::time::timeout;
+
+    let Ok(url) = std::env::var("RMM_TEST_NATS_URL") else {
+        println!("skipping refusal test: RMM_TEST_NATS_URL is unset");
+        return None;
+    };
+    let server = async_nats::ConnectOptions::with_user_and_password(
+        "api".into(),
+        std::env::var("RMM_NATS_API_PASSWORD").unwrap_or_else(|_| "dev-only-nats-api".into()),
+    )
+    .connect(url.as_str())
+    .await
+    .expect("connect api");
+
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (id, challenge, _) = fresh_grant(&ctx).await;
+    let a = assertion_for(&cred_key(), &challenge, 0x05);
+    let grant_id: [u8; 16] = id.as_slice().try_into().unwrap();
+    let opened = open_session(&ctx.state, &claims(TECH), &grant_id, &open_body(&a))
+        .await
+        .unwrap();
+    let refuse = |pool: PgPool, id: Vec<u8>, code: String| async move {
+        sqlx::query(
+            "update tenant.shell_session set status = 'rejected', closed_at = now(),
+             close_reason = $2 where grant_id = $1",
+        )
+        .bind(id)
+        .bind(code)
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    if early {
+        refuse(ctx.pool.clone(), id.clone(), code.to_owned()).await;
+    }
+
+    let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
+    let mut state = ctx.state.clone().with_recording_dir(&dir);
+    state.nats = Some(server);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = rmm_api::router(state);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let mut sock = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "GET /api/v1/shell-sessions/{}/ws?ticket={} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\
+         Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n",
+        opened.session_id, opened.ticket
+    );
+    sock.write_all(req.as_bytes()).await.unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(sock.read_u8().await.unwrap());
+    }
+    assert!(head.starts_with(b"HTTP/1.1 101"), "{head:?}");
+    if !early {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        refuse(ctx.pool.clone(), id.clone(), code.to_owned()).await;
+    }
+    let note: Value = timeout(Duration::from_secs(10), async {
+        loop {
+            let (b0, b1) = (sock.read_u8().await.unwrap(), sock.read_u8().await.unwrap());
+            let len = match b1 & 0x7f {
+                126 => u64::from(sock.read_u16().await.unwrap()),
+                127 => sock.read_u64().await.unwrap(),
+                n => u64::from(n),
+            };
+            let mut payload = vec![0; usize::try_from(len).unwrap()];
+            sock.read_exact(&mut payload).await.unwrap();
+            assert_ne!(b0 & 0x0f, 8, "closed without a note");
+            if b0 & 0x0f == 1 {
+                break serde_json::from_slice(&payload).unwrap();
+            }
+        }
+    })
+    .await
+    .expect("no closed note from the relay");
+    assert_eq!(status_of(&ctx, &id).await, "rejected");
+    let _ = std::fs::remove_dir_all(&dir);
+    Some(note)
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn refusal_before_connect_reaches_the_browser(pool: PgPool) {
+    if let Some(n) = refusal_note(pool, "unknown_tech", true).await {
+        assert_eq!(n["type"], "closed");
+        assert_eq!(n["reason"], "unknown_tech");
+        assert!(n["message"].as_str().unwrap().contains("technician list"));
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn refusal_while_waiting_reaches_the_browser(pool: PgPool) {
+    if let Some(n) = refusal_note(pool, "unknown_tech", false).await {
+        assert_eq!(n["reason"], "unknown_tech");
+    }
+}
+
+#[test]
+fn unknown_refusal_codes_map_to_other() {
+    let f = rmm_api::shell::rejection_frame("brand_new");
+    assert_eq!(f["reason"], "other");
+    assert!(f["message"].as_str().unwrap().contains("brand_new"));
+    assert_eq!(
+        rmm_api::shell::rejection_frame("no_user_session")["reason"],
+        "no_user_session"
+    );
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----

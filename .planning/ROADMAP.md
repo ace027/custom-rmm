@@ -17,6 +17,9 @@
 - [x] Phase 13: Agent resource-budget check in CI (2 plans)
 - [x] Phase 14: API contract check and end-to-end PSA simulator (2 plans)
 - [x] Phase 15: PSA integration prerequisites (2 plans)
+- [x] Phase 16: Real-time device presence and change events
+- [x] Phase 17: Shell rejection reason, SYSTEM or user shell, and key management
+- [x] Phase 18: Duplicate device handling
 
 ## Phase Details
 
@@ -170,22 +173,79 @@
 - [ ] `docs/openapi.json` regenerated (additive only) and the PSA simulator covers the new endpoint
 **Plans**: 2
 
+### Phase 16: Real-time device presence and change events
+**Goal**: Device online/offline status changes within seconds, and the PSA is told about device and action-run changes as they happen.
+**Requirements**: REQ-17
+**Design**: .planning/BACKLOG.md FR-1 (with the PSA's FR-1)
+**Recommended Agents**: engineering-backend-architect, engineering-infrastructure-devops, testing-api-tester
+**Success Criteria**:
+- [ ] Stopping an agent marks its device offline within about 10 s from NATS disconnect events; restarting marks it online within about 10 s; a half-open connection still goes offline through the existing 5-minute sweep
+- [ ] Signed webhooks are emitted for `device.online`, `device.offline`, `device.updated` and `action_run.updated`, each carrying device id, client id, a monotonic change sequence and a timestamp, so duplicates and reordering are safe for the receiver
+- [ ] Events are scoped per client like the existing webhooks, audited, and covered by tests; `docs/openapi.json` stays additive
+- [ ] The dev NATS public URL is configurable from `deploy/.env` (no longer hard-coded to localhost)
+**Plans**: TBD
+
+### Phase 17: Shell rejection reason, SYSTEM or user shell, and key management
+**Goal**: A rejected shell tells the technician why; Windows shells can run as SYSTEM or the signed-in user; technicians can see and remove their own hardware keys.
+**Requirements**: REQ-18
+**Design**: issues #16 and #18; .planning/BACKLOG.md FR-5
+**Recommended Agents**: engineering-security-engineer, engineering-backend-architect
+**Success Criteria**:
+- [ ] A shell the agent rejects during grant verification (e.g. `unknown_tech`) ends the relay with `{"type":"closed","reason":...}` carrying the reason, with no race against the browser connecting (issue #16)
+- [ ] The shell grant carries a `run_as` choice (`system` or `user`); the Windows agent opens the user shell in the active console session via the user's token, refuses `user` when no one is signed in, and the choice is in the grant, the audit and the recording; a SYSTEM shell may require a stricter role
+- [ ] `GET /api/v1/technicians/me/credentials` lists the caller's keys (no key material) and `DELETE /api/v1/technicians/me/credentials/{id}` removes one, audited (issue #18)
+- [ ] Tests cover each; `docs/openapi.json` regenerated (additive)
+**Plans**: TBD
+
+### Phase 18: Duplicate device handling
+**Goal**: A re-enrolled machine does not leave duplicate device rows.
+**Requirements**: REQ-19
+**Design**: .planning/BACKLOG.md FR-2
+**Recommended Agents**: engineering-backend-architect, testing-api-tester
+**Success Criteria**:
+- [ ] A held device that matches an existing one (`possible_clone_of`) can be merged into the original: history, inventory and the new agent move to the original and the duplicate row goes away; audited
+- [ ] A stale device with no live agent can be removed (or archived) and drops out of the default device list
+- [ ] Device change events let the PSA keep one asset per physical device after a merge; tests cover merge and removal
+**Plans**: TBD
+
+## Milestones
+
+### Milestone 1: v1 backend
+- **Phases**: 0-0
+- **Goal**: A security-first RMM backend and Windows agent: signed catalog actions and scripts only, outbound-only agent, tenant-isolated Postgres, installer and production deployment profile.
+- **Status**: Archived
+- **Completed**: 2026-12-17
+
+### Milestone 2: PSA integration API
+- **Phases**: 1-15
+- **Goal**: The API surface the PSA needs: token classification and role scoping, client/site upsert and offboarding, device, event, action-run, metrics, catalog and on-behalf-of action APIs, signed webhooks with the notify service, audit, scans, bulk actions and the PSA prerequisites.
+- **Status**: Archived
+- **Completed**: 2026-12-21
+
+### Milestone 3: Real-time, shell and device hygiene
+- **Phases**: 16-18
+- **Goal**: Real-time device presence and change events, shell rejection reasons, SYSTEM-or-user shells, hardware-key listing and removal, and duplicate device handling. Serves PSA milestone 8.
+- **Status**: Planned
+
 ## Progress
 
 | Phase | Plans | Completed | Status |
 |-------|-------|-----------|--------|
-| 1 | 2 | 2 | Complete |
-| 2 | 2 | 2 | Complete |
-| 3 | 2 | 2 | Complete |
-| 4 | 2 | 2 | Complete |
-| 5 | 2 | 2 | Complete |
-| 6 | 2 | 2 | Complete |
-| 7 | 2 | 2 | Complete |
-| 8 | 2 | 2 | Complete |
-| 9 | 4 | 4 | Complete |
-| 10 | 2 | 2 | Complete |
-| 11 | 3 | 3 | Complete |
-| 12 | 2 | 2 | Complete |
-| 13 | 2 | 2 | Complete |
-| 14 | 3 | 3 | Shipped |
-| 15 | 2 | 2 | Shipped |
+| 1 | 2 | 2 | Complete (Archived) |
+| 2 | 2 | 2 | Complete (Archived) |
+| 3 | 2 | 2 | Complete (Archived) |
+| 4 | 2 | 2 | Complete (Archived) |
+| 5 | 2 | 2 | Complete (Archived) |
+| 6 | 2 | 2 | Complete (Archived) |
+| 7 | 2 | 2 | Complete (Archived) |
+| 8 | 2 | 2 | Complete (Archived) |
+| 9 | 4 | 4 | Complete (Archived) |
+| 10 | 2 | 2 | Complete (Archived) |
+| 11 | 3 | 3 | Complete (Archived) |
+| 12 | 2 | 2 | Complete (Archived) |
+| 13 | 2 | 2 | Complete (Archived) |
+| 14 | 3 | 3 | Complete (Archived) |
+| 15 | 2 | 2 | Complete (Archived) |
+| 16 | 2 | 2 | Complete |
+| 17 | 2 | 2 | Complete |
+| 18 | 1 | 1 | Shipped |

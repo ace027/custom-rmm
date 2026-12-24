@@ -337,7 +337,7 @@ async fn delivers_thin_signed_payload() {
         .map(String::as_str)
         .collect();
     top.sort_unstable();
-    assert_eq!(top, ["data", "id", "type"]);
+    assert_eq!(top, ["data", "id", "occurred_at", "seq", "type"]);
     assert_eq!(body["type"], "device.created");
     let mut data: Vec<&str> = body["data"]
         .as_object()
@@ -346,7 +346,7 @@ async fn delivers_thin_signed_payload() {
         .map(String::as_str)
         .collect();
     data.sort_unstable();
-    assert_eq!(data, ["id", "url"]);
+    assert_eq!(data, ["client_id", "id", "url"]);
     assert_eq!(body["data"]["id"], s.device.to_string());
     assert_eq!(body["data"]["url"], format!("/api/v1/devices/{}", s.device));
 
