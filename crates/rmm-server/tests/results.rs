@@ -536,6 +536,13 @@ fn a_refused_shell_open_stores_the_agents_reason_on_the_session() {
         )
         .await
         .unwrap();
+        // This database is shared: a live key would put the technician in the
+        // techlist draft that scripts/e2e-shell.sh signs.
+        assert!(
+            shell::revoke_credential(&mut tx, cred.as_bytes())
+                .await
+                .unwrap()
+        );
         shell::insert_shell_session(
             &mut tx,
             NewShellSession {
