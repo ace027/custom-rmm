@@ -248,4 +248,4 @@
 | 15 | 2 | 2 | Complete (Archived) |
 | 16 | 2 | 2 | Complete |
 | 17 | 2 | 2 | Complete |
-| 18 | 1 | 1 | Complete |
+| 18 | 1 | 1 | Shipped |
