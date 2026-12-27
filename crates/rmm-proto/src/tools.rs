@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 /// The `shell` of a grant that opens the tools instead of a terminal.
 pub const SHELL_NAME: &str = "tools";
-/// Longest request line, in bytes.
-pub const MAX_REQUEST: usize = 128 * 1024;
+/// Longest request line, in bytes. Holds the largest value as hex.
+pub const MAX_REQUEST: usize = 256 * 1024;
 /// Longest response line, in bytes.
 pub const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 /// Largest registry value that can be written, changed or deleted, in bytes.
@@ -515,6 +515,10 @@ pub struct DeleteKey {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "params")]
 pub enum Op {
+    /// Answered at once. The relay asks until it hears back, because nothing
+    /// sent before the agent listens is delivered.
+    #[serde(rename = "session.hello")]
+    Hello,
     /// All services.
     #[serde(rename = "services.list")]
     ServicesList,
@@ -560,6 +564,7 @@ impl Op {
     /// The wire name, e.g. `services.stop`.
     pub fn name(&self) -> &'static str {
         match self {
+            Self::Hello => "session.hello",
             Self::ServicesList => "services.list",
             Self::ServicesStart(_) => "services.start",
             Self::ServicesStop(_) => "services.stop",
@@ -580,7 +585,8 @@ impl Op {
     pub fn is_write(&self) -> bool {
         // No wildcard: a new operation has to be classified here.
         match self {
-            Self::ServicesList
+            Self::Hello
+            | Self::ServicesList
             | Self::ProcessesList
             | Self::RegistryList(_)
             | Self::RegistryGetValue(_) => false,
@@ -600,7 +606,8 @@ impl Op {
 /// One request line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
-    /// Chosen by the caller and repeated in the response.
+    /// Chosen by the caller and repeated in the response. The relay keeps 0
+    /// for itself.
     pub id: u32,
     /// What to do.
     #[serde(flatten)]

@@ -121,6 +121,7 @@ impl Tools {
 
     fn read(&self, op: &Op) -> Outcome<Value> {
         let value = match op {
+            Op::Hello => Some(json!({ "version": 1 })),
             Op::ServicesList => to_json(&self.manager.services()?),
             Op::ProcessesList => to_json(&self.processes()?),
             Op::RegistryList(k) => to_json(&self.list_key(&k.path)?),
@@ -165,7 +166,8 @@ impl Tools {
             Op::RegistryDeleteValue(v) => self.delete_value(&v.path, &v.name),
             Op::RegistryCreateKey(k) => self.create_key(&k.path),
             Op::RegistryDeleteKey(k) => self.delete_key(k),
-            Op::ServicesList
+            Op::Hello
+            | Op::ServicesList
             | Op::ProcessesList
             | Op::RegistryList(_)
             | Op::RegistryGetValue(_) => Err(ToolError::invalid("not a change")),

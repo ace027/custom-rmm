@@ -325,6 +325,9 @@ fn unknown_requests_are_answered_under_their_id() {
         (&v["id"], &v["error"]["code"]),
         (&json!(3), &json!("invalid"))
     );
+    w.write_all(b"{\"id\":0,\"op\":\"session.hello\"}\n")
+        .expect("write");
+    assert_eq!(read_response(r.as_mut())["result"]["version"], 1);
     w.write_all(b"nonsense\n").expect("write");
     assert_eq!(read_response(r.as_mut())["id"], 0);
     drop(w);
