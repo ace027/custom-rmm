@@ -54,6 +54,10 @@ class Problem(Exception):
     """Something a person can act on. Shown without a traceback."""
 
 
+def describe(err):
+    return str(err) if isinstance(err, Problem) else f"{type(err).__name__}: {err}"
+
+
 def say(text=""):
     print(text, flush=True)
 
@@ -313,7 +317,10 @@ class Kit:
         path = self.lib / app / "state.json"
         if path.exists():
             return json.loads(path.read_text())
-        return {"current": None, "previous": None, "failed": [], "in_progress": None}
+        # previous: the release whose data the snapshot holds, so the one that `undo` can go back to.
+        # in_progress: an update or restore that must be undone if it is interrupted.
+        # opening: `current` was chosen, but may not be running completely yet.
+        return {"current": None, "previous": None, "failed": [], "in_progress": None, "opening": False}
 
     def save_state(self, app, **changes):
         state = {**self.state(app), **changes}
@@ -368,6 +375,8 @@ class Kit:
             seq = release["seq"]
             if seq <= (state["current"] or 0) or seq in state["failed"]:
                 return None
+            if app == KIT_APP and seq < self.version:
+                raise Problem(f"{app} {seq} is older than this server kit")
             if not self.folder(app, seq).exists():
                 step(f"downloading {app} {release['tag']}")
                 need = 3 * sum(f["size"] for f in release["files"].values())
@@ -459,7 +468,7 @@ class Kit:
         values = self.read_env(app)
         values[name] = prompts.setting(found[0], required=found[0].get("required", False))
         self.write_env(app, values)
-        self.start_all(app, seq)
+        self.open(app, seq)
 
     def facts(self, app, seq):
         """Public values that other steps need, such as the offline signing."""
@@ -542,6 +551,7 @@ class Kit:
         if old:
             size = sum(int(run(["du", "-sb", p], capture=True).stdout.split()[0])
                        for _, p in self.snapshot_volumes(app, old))  # fmt: skip
+            self.save_state(app, previous=None)
             shutil.rmtree(self.lib / app / "snapshot", ignore_errors=True)
             self.need_space(self.lib, size)
         self.save_state(app, in_progress={"from": old, "to": seq, "copied": False})
@@ -556,21 +566,27 @@ class Kit:
             if not old:
                 for command in self.spec(app, seq).get("first_install", []):
                     self.compose(app, seq, "run", "--rm", "--no-deps", "-T", *command, capture=True)
-        except (Problem, KeyboardInterrupt) as err:
-            self.undo(app, f"did not start ({err})")
+        except (Exception, KeyboardInterrupt) as err:
+            self.undo(app, f"did not start ({describe(err)})")
             raise Problem(f"{app} {seq} was not installed") from err
         # From here on people use the new release, so nothing undoes it automatically.
-        self.save_state(app, current=seq, previous=old, in_progress=None)
+        self.save_state(app, current=seq, previous=old, in_progress=None, opening=True)
         self.after_commit(app, seq)
 
     def after_commit(self, app, seq):
         try:
-            self.start_all(app, seq)
-            self.edge()
-        except Problem as err:
-            raise Problem(f"{app} {seq} passed its test, but part of it did not start: {err}") from err
+            self.open(app, seq)
+        except Exception as err:
+            raise Problem(f"{app} {seq} passed its test, but part of it did not start: {describe(err)}") from err
         self.prune(app)
         step(f"{app} {seq} is running")
+
+    def open(self, app, seq):
+        """Start all of the current release and let people in. `recover` finishes this if it is interrupted."""
+        self.save_state(app, opening=True)
+        self.start_all(app, seq)
+        self.edge()
+        self.save_state(app, opening=False)
 
     def undo(self, app, why):
         """Go back to the release and database from before the update in progress."""
@@ -586,20 +602,31 @@ class Kit:
         if progress["copied"]:
             self.restore_snapshot(app, old)
         failed = self.state(app)["failed"] + ([new] if new != old else [])
-        self.save_state(app, current=old, failed=failed[-50:], in_progress=None)
-        self.start_all(app, old)
-        self.edge()
+        self.save_state(app, current=old, failed=failed[-50:], in_progress=None, opening=True)
+        try:
+            self.open(app, old)
+        except Exception as err:
+            raise Problem(f"{app} {new} was undone ({why}), but part of {old} did not start: {describe(err)}") from err
         self.alert(f"{app} {new} did not work and was undone ({why}). {old} is running with its data from before.")
 
     def recover(self):
-        """After a power cut in the middle of an update, put the old release back."""
+        """After a power cut: undo an update that was not finished, and finish opening the current release.
+
+        Returns the apps that still need a person.
+        """
+        problems = []
         for app in self.config["apps"]:
-            if self.state(app)["in_progress"]:
-                try:
-                    self.undo(app, "the update was interrupted")
-                except Problem as err:
-                    self.alert(f"{app}: an interrupted update could not be undone: {err}")
-                    raise
+            try:
+                state = self.state(app)
+                if state["in_progress"]:
+                    self.undo(app, "it was interrupted")
+                elif state["opening"]:
+                    step(f"starting the rest of {app} {state['current']}")
+                    self.open(app, state["current"])
+            except Exception as err:
+                self.alert(f"{app} was interrupted and could not be put right: {describe(err)}")
+                problems.append(app)
+        return problems
 
     def undo_last(self, app):
         state = self.state(app)
@@ -626,24 +653,33 @@ class Kit:
         problems = []
         for app in apps:
             try:
+                if self.state(app)["in_progress"]:
+                    raise Problem("an earlier update is not undone yet")
                 seq = self.fetch(app)
                 if seq is None:
                     say(f"{app}: nothing new")
                 else:
                     self.apply(app, seq)
-            except Problem as err:
-                self.alert(f"{app} update: {err}")
+            except Exception as err:
+                self.alert(f"{app} update: {describe(err)}")
                 problems.append(app)
         if problems:
             raise Problem(f"not updated: {', '.join(problems)}")
+
+    @property
+    def version(self):
+        """Release that the installed kit came from; its folder is named after it. 0 in a checkout."""
+        name = (self.code / "current").resolve().name
+        return int(name) if name.isdigit() else 0
 
     def update_kit(self):
         """Replace this program first, when a release brings another one. True if it changed."""
         with tempfile.TemporaryDirectory(dir=self.lib) as tmp:
             tmp = Path(tmp)
             release = self.releases.latest(KIT_APP, tmp)
-            config = self.config
-            if "kit.tar.gz" not in release["files"] or release["seq"] <= config.get("kit_seq", 0):
+            if not self.version:
+                raise Problem("this server kit was not installed by install.sh")
+            if "kit.tar.gz" not in release["files"] or release["seq"] <= self.version:
                 return False
             archive = self.releases.file(KIT_APP, release, "kit.tar.gz", tmp)
             dest = self.code / str(release["seq"])
@@ -654,7 +690,6 @@ class Kit:
             new.unlink(missing_ok=True)
             new.symlink_to(dest)
             os.replace(new, link)
-            self.save_config({**config, "kit_seq": release["seq"]})
         return True
 
     # ---- the public side
@@ -838,17 +873,20 @@ class Kit:
         if not recipient:
             raise Problem("there is no backup key yet. Run: sudo mspctl setup")
         partial = dest.with_name(dest.name + ".partial")
-        with open(partial, "wb") as out:
-            os.fchmod(out.fileno(), 0o600)
-            src = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                   env={**os.environ, **(env or {})})  # fmt: skip
-            age = subprocess.Popen(["age", "-r", recipient], stdin=src.stdout, stdout=out)
-            src.stdout.close()
-            failed = age.wait() | src.wait()
-            os.fsync(out.fileno())
-        if failed:
-            partial.unlink()
-            raise Problem(f"the backup {dest.name} failed")
+        try:
+            with open(partial, "wb") as out:
+                os.fchmod(out.fileno(), 0o600)
+                src = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                       env={**os.environ, **(env or {})})  # fmt: skip
+                age = subprocess.Popen(["age", "-r", recipient], stdin=src.stdout, stdout=out)
+                src.stdout.close()
+                failed = age.wait() | src.wait()
+                os.fsync(out.fileno())
+            if failed:
+                raise Problem(f"the backup {dest.name} failed")
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
         os.replace(partial, dest)
 
     def backup(self, app):
@@ -909,13 +947,13 @@ class Kit:
         for app in self.config["apps"]:
             try:
                 self.backup(app)
-            except Problem as err:
-                problems.append(f"{app}: {err}")
+            except Exception as err:
+                problems.append(f"{app}: {describe(err)}")
         try:
             self.recovery_file()
             self.offsite()
-        except Problem as err:
-            problems.append(str(err))
+        except Exception as err:
+            problems.append(describe(err))
         if problems:
             self.alert("backup failed. " + "; ".join(problems))
             raise Problem("the backup is not complete")
@@ -935,7 +973,8 @@ class Kit:
         run(["age", "-d", "-i", key, "-o", "/dev/null", dump], capture=True)  # right key, whole file
         say(f"This replaces the {app} database with the backup from {stamp}.")
         confirm(app)
-        self.save_state(app, in_progress={"from": seq, "to": seq, "copied": False})
+        # The snapshot is about to hold today's data, not the data of the release before.
+        self.save_state(app, previous=None, in_progress={"from": seq, "to": seq, "copied": False})
         try:
             self.compose(app, seq, "down", "--timeout", "60")
             self.take_snapshot(app, seq)
@@ -957,10 +996,10 @@ class Kit:
                 if archive.exists() and path:
                     self.decrypt(key, archive, ["tar", "-C", path, "-xpf", "-"])
             self.start_trial(app, seq)
-        except (Problem, KeyboardInterrupt) as err:
-            self.undo(app, f"the restore failed ({err})")
+        except (Exception, KeyboardInterrupt) as err:
+            self.undo(app, f"the restore failed ({describe(err)})")
             raise Problem("the backup was not restored; the data from before is back") from err
-        self.save_state(app, in_progress=None)
+        self.save_state(app, in_progress=None, opening=True)
         self.after_commit(app, seq)
 
     def decrypt(self, key, source, cmd, env=None):
@@ -980,8 +1019,8 @@ class Kit:
             say(f"  last backup  {state.get('last_backup', 'never')}")
             if state["failed"]:
                 say(f"  undone       {', '.join(map(str, state['failed']))}")
-            if state["in_progress"]:
-                say("  an update was interrupted. Run: sudo mspctl recover")
+            if state["in_progress"] or state["opening"]:
+                say("  not finished. If no update is running now: sudo mspctl recover")
             if state["current"]:
                 fmt = "  {{.Service}}  {{.Status}}"
                 say(self.compose(app, state["current"], "ps", "-a", "--format", fmt, capture=True).stdout.rstrip())
@@ -1099,8 +1138,8 @@ def setup_app(kit, app, prompts):
         entry["host"] = prompts.text(f"{app}_host", f"Web address for the {app.upper()}, such as {app}.example.com",
                                      pattern=HOST_RE.pattern).lower()  # fmt: skip
         kit.save_config(config)
-    if kit.state(app)["in_progress"]:
-        kit.recover()
+    if kit.state(app)["in_progress"] and app in kit.recover():
+        raise Problem(f"{app} was interrupted and could not be put right")
     current = kit.state(app)["current"]
     seq = current or kit.fetch(app)
 
@@ -1119,8 +1158,7 @@ def setup_app(kit, app, prompts):
         say(f"When you have it, run: sudo mspctl setup {app}")
         return
     if current:
-        kit.start_all(app, current)
-        kit.edge()
+        kit.open(app, current)
     else:
         kit.apply(app, seq)
     if kit.config.get("access") == "tunnel":
@@ -1179,7 +1217,7 @@ def main(argv=None):
     p = sub.add_parser("show", help="public keys that the offline signing needs")
     p.add_argument("app", choices=apps)
     sub.add_parser("status", help="what runs here")
-    sub.add_parser("recover", help="finish undoing an interrupted update")
+    sub.add_parser("recover", help="after an interruption: undo the update, or finish starting")
     args = parser.parse_args(argv)
 
     if os.geteuid() != 0:
@@ -1196,8 +1234,8 @@ def main(argv=None):
             if not args.kit_done:
                 try:
                     changed = kit.update_kit()
-                except Problem as err:
-                    kit.alert(f"server kit update: {err}")
+                except Exception as err:
+                    kit.alert(f"server kit update: {describe(err)}")
                     raise
                 if changed:
                     current = str(kit.code / "current" / "mspctl")
@@ -1222,7 +1260,9 @@ def main(argv=None):
                 raise Problem(f"{args.app} is not set up here")
             kit.facts(args.app, seq or int(folders[-1].name))
         elif args.command == "recover":
-            kit.recover()
+            problems = kit.recover()
+            if problems:
+                raise Problem(f"not put right: {', '.join(problems)}")
 
 
 if __name__ == "__main__":

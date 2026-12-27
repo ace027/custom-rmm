@@ -39,7 +39,7 @@ It asks a few questions, makes every password and key itself, and starts the app
 
 If you leave out an optional answer, set it later with `sudo mspctl set rmm NAME`. That also changes `RMM_BULK_DEVICE_CAP` and `RMM_RECORDING_RETENTION_DAYS`, which it does not ask about.
 
-For an install without anyone present, put the answers in a JSON file and use `sudo bash install.sh --answers file.json`. The names are those in `app.json`, plus `apps`, `rmm_host`, `psa_host`, `timezone`, `access` (`tunnel` or `ports`), `cloudflare_token`, `alert_url`, `offsite` and `backup_recipient` (the public half of a key made with `age-keygen` somewhere else).
+For an install without anyone present, put the answers in a JSON file and use `sudo bash install.sh --answers file.json`. The names are those in `app.json`, plus `apps`, `rmm_host`, `psa_host`, `timezone`, `access` (`tunnel` or `ports`), `cloudflare_token`, `alert_url`, `offsite` and `backup_recipient` (the public half of a key made with `age-keygen` somewhere else). The file can hold secrets: make it readable by root only (`sudo chmod 600`), and delete it after the install.
 
 Set `RMM_WEBAUTHN_AAGUIDS` and put the maker's attestation root in `/etc/msp/rmm/webauthn-root.pem` before technicians register security keys. Until then registration is off.
 
@@ -67,9 +67,9 @@ To ask for a second look before publishing, add yourself as a required reviewer 
 4. **Tests** the new release while nobody can reach it and it sends nothing out.
 5. **Opens** it. From this moment nothing is undone automatically, because that would lose what people did since.
 
-If step 3 or 4 fails, the old release comes back with the copied data, and that release is not tried again. If the power goes out in the middle, the server does the same when it starts. Agents keep their data while the server is away and send it afterwards.
+If step 3 or 4 fails, the old release comes back with the copied data, and that release is not tried again. If the power goes out before step 5, the server does the same when it starts; during step 5, it finishes opening the new release. Agents keep their data while the server is away and send it afterwards.
 
-To go back after step 5: `sudo mspctl undo rmm`. **This loses everything since the update.** The copy is kept for seven days.
+To go back after step 5: `sudo mspctl undo rmm`. **This loses everything since the update.** The copy is kept for seven days. There is only one, so a later update attempt or a restore replaces it, and `undo` then refuses.
 
 ## Every night
 
@@ -99,7 +99,7 @@ Copy the backup key to the server for this, and delete it afterwards.
 sudo mspctl restore rmm 20270131T083000Z --key /root/backup.key
 ```
 
-If it fails, the data from before comes back.
+If it fails, the database and the RMM's message queue from before come back. Artifacts and recordings that were already unpacked from the backup stay.
 
 On a new server, bring back the settings first, or the old recordings and stored secrets stay unreadable:
 

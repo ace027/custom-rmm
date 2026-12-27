@@ -54,7 +54,9 @@ class RmmServer(ServerTest):
         mspctl.setup_app(kit, "rmm", mspctl.Prompts({**ANSWERS, "RMM_ROOT_PUBKEYS": ROOT_KEY}))
         self.assertEqual(kit.state("rmm")["current"], 1)
         self.assertEqual({**kit.read_env("rmm"), "RMM_ROOT_PUBKEYS": ""}, settings)
-        self.assertIn('"status":"ok"', self.curl("/healthz"))
+        # Caddy makes its first certificate just after it starts.
+        first = self.curl("/healthz", "--retry", "10", "--retry-delay", "1", "--retry-all-errors")
+        self.assertIn('"status":"ok"', first)
         stamp = kit.state("rmm")["last_backup"]
 
         # A caller cannot choose the address that the limits count.

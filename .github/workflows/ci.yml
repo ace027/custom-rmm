@@ -199,6 +199,7 @@ jobs:
         run: |
           shellcheck server-kit/install.sh
           python3 -I server-kit/tests/test_checks.py
+          python3 -I server-kit/tests/test_undo.py
       # A hosted runner is a real Ubuntu 24.04 server, so set it up like one.
       - name: Set up the server itself
         run: sudo python3 -I server-kit/tests/check_host_setup.py --throwaway-machine

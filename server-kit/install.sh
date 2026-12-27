@@ -41,6 +41,8 @@ import json, sys
 r = json.load(open(sys.argv[1]))
 print(int(r["seq"]), r["tag"], r["files"]["kit.tar.gz"]["sha256"])' release.json)
 [[ $tag =~ ^[a-z0-9.-]+$ && $sum =~ ^[0-9a-f]{64}$ ]] || die "the release description is not valid"
+installed=$(basename "$(readlink /usr/local/lib/msp/current || true)")
+[[ ! $installed =~ ^[0-9]+$ ]] || ((seq >= installed)) || die "this server has kit $installed, which is newer than $seq"
 get "https://github.com/$repo/releases/download/$tag/kit.tar.gz" kit.tar.gz
 echo "$sum  kit.tar.gz" | sha256sum -c --quiet - || die "the server kit does not match the signed release"
 

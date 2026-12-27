@@ -83,6 +83,36 @@ class Checks(unittest.TestCase):
             self.assertIsNone(kit.fetch("rmm"))
         source.file.assert_not_called()
 
+    def installed_kit(self, seq):
+        kit = mspctl.Kit(self.dir, mock.Mock())
+        (kit.code / str(seq)).mkdir(parents=True)
+        (kit.code / "current").symlink_to(kit.code / str(seq))
+        return kit
+
+    def test_kit_update(self):
+        kit = self.installed_kit(7)
+        files = {"kit.tar.gz": {"sha256": "0" * 64, "size": 1}}
+        for seq in (5, 7):
+            kit.releases.latest.return_value = {**GOOD, "seq": seq, "files": files}
+            self.assertFalse(kit.update_kit())
+        kit.releases.file.assert_not_called()
+
+        archive = self.dir / "kit.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(KIT / "mspctl", arcname="mspctl")
+        kit.releases.latest.return_value = {**GOOD, "seq": 8, "files": files}
+        kit.releases.file.return_value = archive
+        self.assertTrue(kit.update_kit())
+        self.assertEqual(kit.version, 8)
+        self.assertFalse(kit.update_kit())
+
+    def test_first_install_matches_the_kit(self):
+        kit = self.installed_kit(7)
+        kit.releases.latest.return_value = {**GOOD, "seq": 5}
+        with self.assertRaises(mspctl.Problem):
+            kit.fetch("rmm")
+        kit.releases.file.assert_not_called()
+
     def test_downloads_stay_on_https(self):
         with self.assertRaises(mspctl.Problem):
             mspctl.download("http://example.com/x", self.dir / "x", 10)
