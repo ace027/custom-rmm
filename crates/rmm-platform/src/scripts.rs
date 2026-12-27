@@ -394,14 +394,19 @@ mod tests {
         // PowerShell sets this one itself.
         want.insert("psexecutionpolicypreference".into());
         assert_eq!(got, want);
-        // PowerShell adds the account's and the machine's module folders.
-        let modules: Vec<String> = modules.trim().split(';').map(str::to_lowercase).collect();
-        assert_eq!(modules.len(), 3, "{modules:?}");
-        assert!(modules[2].ends_with(r"system32\windowspowershell\v1.0\modules"));
+        // PowerShell itself adds the machine's module folder and, where the
+        // account has a Documents folder, the account's own. Nothing else.
+        let modules = modules.trim().to_lowercase();
+        let modules: Vec<&str> = modules.split(';').collect();
+        let [own @ .., machine, system] = &modules[..] else {
+            panic!("module folders: {modules:?}");
+        };
+        assert!(system.ends_with(r"\system32\windowspowershell\v1.0\modules"));
+        assert!(machine.ends_with(r"\program files\windowspowershell\modules"));
         assert!(
-            modules
-                .iter()
-                .all(|m| m.ends_with(r"windowspowershell\modules") || m.ends_with(r"v1.0\modules"))
+            own.is_empty()
+                || matches!(own, [o] if o.ends_with(r"\documents\windowspowershell\modules")),
+            "{modules:?}"
         );
     }
 
