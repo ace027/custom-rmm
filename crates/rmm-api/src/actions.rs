@@ -18,6 +18,7 @@ use axum::http::StatusCode;
 use ed25519_dalek::{Signer, SigningKey};
 use rand::TryRng;
 use rmm_db::actions::{self, NewActionRun};
+use rmm_db::drafts;
 use rmm_db::repo::{self, Tx};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::telemetry::agent_for_telemetry;
@@ -114,7 +115,7 @@ impl SeqStore for MemSeq {
 /// Rebuild the trust store from the stored artifacts (manifest first). An
 /// artifact that no longer verifies is skipped, so an expired revocation list
 /// simply is not applied.
-async fn load_trust(tx: &mut Tx<'_>, state: &AppState) -> Result<TrustStore, ApiError> {
+pub(crate) async fn load_trust(tx: &mut Tx<'_>, state: &AppState) -> Result<TrustStore, ApiError> {
     let roots = state
         .roots
         .keys
@@ -154,7 +155,10 @@ fn is_revoked(store: &TrustStore, envelope_bytes: &[u8], content_id: &[u8; 32]) 
 
 /// Verify a definition envelope: type, catalog signature, strict decoding,
 /// static validation and revocation. Returns the definition and its content id.
-fn check_definition(store: &TrustStore, bytes: &[u8]) -> Result<(Definition, [u8; 32]), ApiError> {
+pub(crate) fn check_definition(
+    store: &TrustStore,
+    bytes: &[u8],
+) -> Result<(Definition, [u8; 32]), ApiError> {
     let env = Envelope::from_bytes(bytes).map_err(unprocessable)?;
     if env.r#type != TYPE_DEFINITION {
         return Err(unprocessable("not a definition envelope"));
@@ -197,6 +201,17 @@ pub async fn store_definition(
     let store = load_trust(&mut tx, state).await?;
     let (def, content_id) = check_definition(&store, body)?;
     let version = i32::try_from(def.version).map_err(|_| unprocessable("version out of range"))?;
+    // One content per id and version, so a version always names one action.
+    drafts::lock_action(&mut tx, &def.id).await?;
+    let stored = drafts::definitions_of(&mut tx, &def.id).await?;
+    if stored.iter().all(|(_, id, _)| id[..] != content_id)
+        && stored.iter().any(|(v, _, _)| *v == version)
+    {
+        return Err(ApiError::Conflict(format!(
+            "{} version {version} is already stored with different content",
+            def.id
+        )));
+    }
     let new = actions::put_definition(
         &mut tx,
         &content_id,
@@ -207,6 +222,7 @@ pub async fn store_definition(
         actor,
     )
     .await?;
+    drafts::mark_published(&mut tx, &content_id, actor).await?;
     repo::insert_audit(
         &mut tx,
         actor,
@@ -237,6 +253,7 @@ pub async fn store_definition(
         (status = 200, description = "Definition already stored", body = CatalogEntry),
         (status = 401, description = "Not authenticated", body = ErrorBody),
         (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
+        (status = 409, description = "This id and version is stored with different content", body = ErrorBody),
         (status = 422, description = "Not catalog-signed, invalid or revoked", body = ErrorBody)
     )
 )]
@@ -416,7 +433,12 @@ pub(crate) async fn check_invocation(
     let manifest = store
         .manifest()
         .ok_or_else(|| unprocessable("no trusted manifest is stored"))?;
-    if !manifest.capability_ceiling.contains(&def.capability) {
+    // Same rule as the agent: the definition's own capability and every block's.
+    let outside = |cap: &str| !manifest.capability_ceiling.iter().any(|c| c == cap);
+    let blocks = def
+        .all_steps()
+        .filter_map(|(_, st)| BLOCKS.iter().find(|b| b.name == st.block));
+    if outside(&def.capability) || blocks.map(|b| b.capability).any(outside) {
         return Err(unprocessable("capability is outside the signed ceiling"));
     }
     if !params.is_null() && !params.is_object() {

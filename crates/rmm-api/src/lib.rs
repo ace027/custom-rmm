@@ -12,6 +12,7 @@ pub mod catalog;
 pub mod cursor;
 pub mod devices;
 pub mod distribution;
+pub mod drafts;
 pub mod enroll;
 pub mod fleet;
 pub mod history;
@@ -171,6 +172,18 @@ impl Modify for BearerAuth {
         artifacts::download_artifact,
         actions::put_catalog,
         catalog::list_catalog,
+        drafts::list_blocks,
+        drafts::get_definition,
+        drafts::list_drafts,
+        drafts::create_draft,
+        drafts::get_draft,
+        drafts::save_draft,
+        drafts::delete_draft,
+        drafts::validate_draft,
+        drafts::submit_draft,
+        drafts::withdraw_draft,
+        drafts::reject_draft,
+        drafts::signing_request,
         actions::issue_action,
         actions::get_action_run,
         bulk::preview,
@@ -217,6 +230,21 @@ impl Modify for BearerAuth {
         artifacts::UploadResponse,
         actions::CatalogEntry,
         catalog::CatalogItem,
+        drafts::BlockArg,
+        drafts::BlockItem,
+        drafts::CapabilityItem,
+        drafts::CatalogLimits,
+        drafts::BlockList,
+        drafts::DefinitionBody,
+        drafts::CreateDraftRequest,
+        drafts::SaveDraftRequest,
+        drafts::SubmitDraftRequest,
+        drafts::RejectDraftRequest,
+        drafts::DraftItem,
+        drafts::DraftBody,
+        drafts::ValidationResult,
+        drafts::ValidationIssue,
+        drafts::SigningRequest,
         actions::IssueRequest,
         actions::IssueResponse,
         actions::ActionRunResponse,
@@ -337,6 +365,38 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/catalog",
             put(actions::put_catalog).get(catalog::list_catalog),
         )
+        .route("/api/v1/catalog/blocks", get(drafts::list_blocks))
+        .route("/api/v1/catalog/{content_id}", get(drafts::get_definition))
+        .route(
+            "/api/v1/catalog/drafts",
+            get(drafts::list_drafts).post(drafts::create_draft),
+        )
+        .route(
+            "/api/v1/catalog/drafts/{id}",
+            get(drafts::get_draft)
+                .put(drafts::save_draft)
+                .delete(drafts::delete_draft),
+        )
+        .route(
+            "/api/v1/catalog/drafts/{id}/validate",
+            post(drafts::validate_draft),
+        )
+        .route(
+            "/api/v1/catalog/drafts/{id}/submit",
+            post(drafts::submit_draft),
+        )
+        .route(
+            "/api/v1/catalog/drafts/{id}/withdraw",
+            post(drafts::withdraw_draft),
+        )
+        .route(
+            "/api/v1/catalog/drafts/{id}/reject",
+            post(drafts::reject_draft),
+        )
+        .route(
+            "/api/v1/catalog/drafts/{id}/signing-request",
+            get(drafts::signing_request),
+        )
         .route(
             "/api/v1/agents/{agent_id}/actions",
             post(actions::issue_action),
@@ -450,6 +510,15 @@ mod tests {
             "/api/v1/admin/rollout",
             "/v1/artifacts/{sha256_hex}",
             "/api/v1/catalog",
+            "/api/v1/catalog/blocks",
+            "/api/v1/catalog/{content_id}",
+            "/api/v1/catalog/drafts",
+            "/api/v1/catalog/drafts/{id}",
+            "/api/v1/catalog/drafts/{id}/validate",
+            "/api/v1/catalog/drafts/{id}/submit",
+            "/api/v1/catalog/drafts/{id}/withdraw",
+            "/api/v1/catalog/drafts/{id}/reject",
+            "/api/v1/catalog/drafts/{id}/signing-request",
             "/api/v1/agents/{agent_id}/actions",
             "/api/v1/action-runs/{cmd_id}",
             "/api/v1/bulk-actions/preview",

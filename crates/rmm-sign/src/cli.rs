@@ -24,6 +24,7 @@ use crate::aaguid;
 use crate::card_backend;
 use crate::drafts::{DocType, check_techlist_hardware, load_draft, pretty_payload};
 use crate::file_backend::{self, FileError};
+use crate::review;
 
 /// Where the signing key lives.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +135,42 @@ enum Cmd {
         #[arg(long = "allow-aaguid", value_name = "HEX")]
         allow_aaguid: Vec<String>,
     },
+    /// Pin the root public keys in a local trust file used by `review`.
+    Pin {
+        /// Comma separated root public keys (hex).
+        #[arg(long, value_delimiter = ',', required = true)]
+        roots: Vec<String>,
+        /// Number of root signatures a manifest needs.
+        #[arg(long)]
+        root_threshold: u8,
+        /// Trust file to create (must not exist).
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Show the full action in a signing request, then sign it.
+    ///
+    /// The request comes from the server and is not trusted: everything shown
+    /// is decoded from the bytes that get signed. Always asks before signing.
+    Review {
+        /// Signing request downloaded from the server.
+        #[arg(long)]
+        request: PathBuf,
+        /// Local trust file created by `pin`.
+        #[arg(long)]
+        trust: PathBuf,
+        /// file:<path> | card[:<ident>]
+        #[arg(long)]
+        backend: Backend,
+        /// Fail unless the signing key id (hex) matches.
+        #[arg(long)]
+        expect_key_id: Option<String>,
+        /// Output envelope, to upload to the server.
+        #[arg(long)]
+        out: PathBuf,
+        /// Overwrite --out if it exists.
+        #[arg(long)]
+        force: bool,
+    },
     /// Verify an envelope against root keys.
     Verify {
         /// Comma separated root public keys (hex).
@@ -190,6 +227,26 @@ pub fn run() -> Result<()> {
             force,
             allow_aaguid,
         }),
+        Cmd::Pin {
+            roots,
+            root_threshold,
+            out,
+        } => review::pin(roots, root_threshold, &out),
+        Cmd::Review {
+            request,
+            trust,
+            backend,
+            expect_key_id,
+            out,
+            force,
+        } => review::review(&review::ReviewArgs {
+            request,
+            trust,
+            backend,
+            expect_key_id,
+            out,
+            force,
+        }),
         Cmd::Verify {
             roots,
             root_threshold,
@@ -209,7 +266,7 @@ pub fn exit_code(e: &anyhow::Error) -> u8 {
     }
 }
 
-fn parse_hex32(label: &str, s: &str) -> Result<[u8; 32]> {
+pub(crate) fn parse_hex32(label: &str, s: &str) -> Result<[u8; 32]> {
     let raw = hex::decode(s.trim()).with_context(|| format!("{label} is not valid hex"))?;
     raw.as_slice()
         .try_into()
@@ -295,7 +352,7 @@ fn write_secret(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
     Ok(())
 }
 
-fn open_backend(
+pub(crate) fn open_backend(
     backend: &Backend,
     expect: Option<&str>,
     for_signing: bool,
@@ -339,7 +396,7 @@ fn doc_type_of(env: &Envelope) -> Result<DocType> {
 }
 
 /// Unified diff of `old` to `new` (an empty `old` yields the whole document).
-fn unified_diff(old: &str, new: &str, old_label: &str) -> String {
+pub(crate) fn unified_diff(old: &str, new: &str, old_label: &str) -> String {
     TextDiff::from_lines(old, new)
         .unified_diff()
         .context_radius(3)
@@ -347,7 +404,7 @@ fn unified_diff(old: &str, new: &str, old_label: &str) -> String {
         .to_string()
 }
 
-fn confirm() -> Result<()> {
+pub(crate) fn confirm() -> Result<()> {
     eprint!("Type 'yes' to sign: ");
     std::io::stderr().flush().ok();
     let mut line = String::new();
@@ -474,7 +531,7 @@ fn sign(a: &SignArgs) -> Result<()> {
     Ok(())
 }
 
-fn write_out(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
+pub(crate) fn write_out(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
     let werr = |e: std::io::Error| anyhow!("cannot write {}: {e}", path.display());
     if !force {
         let mut f = OpenOptions::new()
@@ -512,7 +569,7 @@ fn write_out(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
     Ok(())
 }
 
-fn now_unix() -> Result<u64> {
+pub(crate) fn now_unix() -> Result<u64> {
     Ok(std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .context("system clock is before 1970")?

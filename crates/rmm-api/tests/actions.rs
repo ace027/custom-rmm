@@ -68,6 +68,10 @@ const COMMAND: u8 = 9;
 const ROGUE: u8 = 10;
 
 fn manifest() -> Vec<u8> {
+    manifest_with(&["service", "files.write"])
+}
+
+fn manifest_with(ceiling: &[&str]) -> Vec<u8> {
     let cert = |k: &SigningKey, roles: Vec<Role>, label: &str| Cert {
         key_id: public(k).key_id(),
         pubkey: Bytes(public(k).to_bytes().to_vec()),
@@ -99,7 +103,7 @@ fn manifest() -> Vec<u8> {
         revoked_keys: vec![],
         console_rp_id: "console.test".into(),
         console_origins: vec!["https://console.test".into()],
-        capability_ceiling: vec!["service".into(), "files.write".into()],
+        capability_ceiling: ceiling.iter().map(|c| (*c).to_owned()).collect(),
         revocation_mirrors: vec![],
     };
     sign_env(TYPE_MANIFEST, to_canonical_vec(&doc).unwrap(), &key(ROOT))
@@ -689,6 +693,21 @@ async fn other_client_scope_sees_nothing(pool: PgPool) {
     .await
     .unwrap_err();
     assert!(matches!(err, ApiError::NotFound(_)), "{err:?}");
+}
+
+/// The spooler action is a `service` action that also uses a file block.
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn every_block_must_be_inside_the_ceiling(pool: PgPool) {
+    let ctx = setup(pool, true).await;
+    assert_eq!(
+        put(&ctx, "/api/v1/trust/manifest", manifest_with(&["service"])).await,
+        StatusCode::NO_CONTENT
+    );
+    let (env, cid) = definition(CATALOG, |_| {});
+    assert_eq!(upload(&ctx, env).await, StatusCode::CREATED);
+    let (s, b) = post_action(&ctx, ctx.agent, json!({"definition_content_id": hex(&cid)})).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(b["error"], "capability is outside the signed ceiling");
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----
