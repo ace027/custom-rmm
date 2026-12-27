@@ -3870,7 +3870,7 @@
         ],
         "responses": {
           "101": {
-            "description": "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written), recording_limit (the recording reached RMM_RECORDING_MAX_BYTES), recording_storage_low (less than RMM_RECORDING_MIN_FREE_BYTES free on the recording volume) and no_answer (the device neither opened nor refused the shell in time)"
+            "description": "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. In a tools session every frame is JSON text: {\"type\":\"ready\"} first, then one response per request (docs/live-tools.md). The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written), recording_limit (the recording reached RMM_RECORDING_MAX_BYTES), recording_storage_low (less than RMM_RECORDING_MIN_FREE_BYTES free on the recording volume) and no_answer (the device neither opened nor refused the shell in time)"
           },
           "401": {
             "description": "Ticket unknown, used, expired or for another session",
@@ -6192,7 +6192,7 @@
           },
           "shell": {
             "type": "string",
-            "description": "`sh`, `cmd` or `powershell`."
+            "description": "`sh`, `cmd`, `powershell`, or `tools` for the live management tools\n(services, processes and registry; Windows only, always as `system`)."
           }
         },
         "additionalProperties": false

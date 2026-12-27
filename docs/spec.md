@@ -291,7 +291,7 @@ Remote access ships in three tiers, easiest first: shell, then file transfer, th
 
 **Background tools** in the session view: processes, services, registry, event log.
 
-- Services, processes and the registry (Windows) use a shell session whose grant names the shell `tools`: same hardware-key grant, technician scope check, time limits and indicator, always as the agent's account. JSON request and response lines replace the terminal; `crates/rmm-proto/src/tools.rs` defines them.
+- Services, processes and the registry (Windows) use a shell session whose grant names the shell `tools`: same hardware-key grant, technician scope check, time limits and indicator, always as the agent's account. JSON request and response lines replace the terminal; see [live-tools.md](live-tools.md).
 - Every change answers with the state before and after it. The agent refuses a registry change whose previous content is too large to report in full (64 KiB).
 - The agent also refuses to stop its own service or processes, to change that service's registry key in any control set, to end processes Windows needs, to delete the keys right under `HKLM\SYSTEM`, and to open `HKLM\SAM` and `HKLM\SECURITY`.
 - The device logs every change with its target (service, process, or registry path and value name), never with registry data.

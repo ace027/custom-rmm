@@ -12,6 +12,10 @@
 //! A browser that vanishes without one (no close frame, or silent for 45 s)
 //! gets no `Close`: the relay just stops pinging and the agent ends the
 //! session itself with `liveness`.
+//!
+//! A tools session (shell `tools`) uses the same relay without a terminal or
+//! a recording: browser text frames are requests, and every change is written
+//! to the audit log (see [`crate::tools`]).
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -33,14 +37,20 @@ use tokio::time::Instant;
 use crate::recording::{Recorder, is_limit, is_storage_low};
 use crate::shell::{parse_grant_id, ticket_hash};
 use crate::state::AppState;
+use crate::tools::{Fatal, ToolsRelay};
 use crate::{ApiError, ErrorBody};
 
 /// Largest browser frame accepted.
 const MAX_WS_MESSAGE: usize = 64 * 1024;
+/// Largest browser frame accepted in a tools session.
+const MAX_WS_TOOLS: usize = rmm_proto::tools::MAX_REQUEST;
 /// A browser silent for this long is treated as gone.
 const BROWSER_SILENCE: Duration = Duration::from_secs(45);
 /// Slack past the grant's `max_duration` before the relay gives up by itself.
 const MAX_DURATION_GRACE: Duration = Duration::from_secs(30);
+/// How long the relay waits for the results of changes that were under way
+/// when the browser left. A service restart takes at most two minutes.
+const CHANGE_GRACE: Duration = Duration::from_secs(130);
 /// How often a not-yet-open session is checked for an agent refusal.
 const REFUSAL_POLL: Duration = Duration::from_secs(1);
 /// How long past the grant's `open_by` the relay waits for the first sign of
@@ -72,6 +82,7 @@ enum End {
     /// Neither output nor a refusal came while the command was valid.
     NoAnswer,
     Rejected(Option<String>),
+    Tools(Fatal),
 }
 
 impl End {
@@ -85,6 +96,7 @@ impl End {
             Self::Link => "link".into(),
             Self::Recording => "recording_unavailable".into(),
             Self::RecordingLimit => crate::recording::LIMIT_REASON.into(),
+            Self::Tools(f) => f.as_str().into(),
             Self::StorageLow => crate::recording::STORAGE_LOW_REASON.into(),
             Self::NoAnswer => "no_answer".into(),
             Self::Rejected(c) => c.clone().unwrap_or_else(|| "other".into()),
@@ -124,7 +136,7 @@ struct BrowserCtl {
         ("ticket" = String, Query, description = "Single-use ticket from open")
     ),
     responses(
-        (status = 101, description = "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written), recording_limit (the recording reached RMM_RECORDING_MAX_BYTES), recording_storage_low (less than RMM_RECORDING_MIN_FREE_BYTES free on the recording volume) and no_answer (the device neither opened nor refused the shell in time)"),
+        (status = 101, description = "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. In a tools session every frame is JSON text: {\"type\":\"ready\"} first, then one response per request (docs/live-tools.md). The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written), recording_limit (the recording reached RMM_RECORDING_MAX_BYTES), recording_storage_low (less than RMM_RECORDING_MIN_FREE_BYTES free on the recording volume) and no_answer (the device neither opened nor refused the shell in time)"),
         (status = 401, description = "Ticket unknown, used, expired or for another session", body = ErrorBody),
         (status = 404, description = "Unknown session", body = ErrorBody),
         (status = 409, description = "Session is not waiting for a browser", body = ErrorBody),
@@ -165,9 +177,14 @@ pub async fn shell_ws(
             "session is not waiting for a browser".into(),
         ));
     }
+    let max_message = if is_tools(&row) {
+        MAX_WS_TOOLS
+    } else {
+        MAX_WS_MESSAGE
+    };
     Ok(ws
-        .max_message_size(MAX_WS_MESSAGE)
-        .max_frame_size(MAX_WS_MESSAGE)
+        .max_message_size(max_message)
+        .max_frame_size(max_message)
         .on_upgrade(move |socket| relay(state, nats, row, socket)))
 }
 
@@ -182,13 +199,31 @@ async fn publish(nats: &Client, subject: &str, payload: Result<Vec<u8>, impl std
     }
 }
 
+/// Send bytes to the agent's input in chunks it accepts.
+async fn send_input(nats: &Client, subject: &str, bytes: &[u8]) {
+    for chunk in bytes.chunks(MAX_CHUNK) {
+        let msg = ShellIn::Data {
+            data: WireBytes(chunk.to_vec()),
+        };
+        publish(nats, subject, msg.to_cbor()).await;
+    }
+}
+
 fn control_json(value: &serde_json::Value) -> Message {
     Message::Text(value.to_string().into())
 }
 
+fn is_tools(row: &ShellSessionRow) -> bool {
+    row.shell == rmm_proto::tools::SHELL_NAME
+}
+
 /// Tell the browser the agent refused the shell, then close normally.
-async fn send_rejection(socket: &mut WebSocket, code: Option<&str>) {
-    let frame = crate::shell::rejection_frame(code.unwrap_or("other"));
+async fn send_rejection(socket: &mut WebSocket, row: &ShellSessionRow, code: Option<&str>) {
+    let mut frame = crate::shell::rejection_frame(code.unwrap_or("other"));
+    if is_tools(row) && code == Some("shell_not_allowed") {
+        frame["message"] =
+            "The live tools need Windows and a current agent; this device's agent has none".into();
+    }
     let _ = socket.send(control_json(&frame)).await;
     let _ = socket.send(Message::Close(None)).await;
 }
@@ -225,7 +260,7 @@ fn answer_deadline(row: &ShellSessionRow) -> Instant {
 
 async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: WebSocket) {
     if let Some(Answer::Refused(code)) = answer(&state, &row).await {
-        send_rejection(&mut socket, code.as_deref()).await;
+        send_rejection(&mut socket, &row, code.as_deref()).await;
         return;
     }
     let sid = sid_from_grant_id(&row.grant_id);
@@ -252,27 +287,33 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     // Make sure the subscription is live before the agent is told anything.
     let _ = nats.flush().await;
 
+    let mut tools = is_tools(&row).then(|| ToolsRelay::new(&state, &row));
     let title = format!("{} {}", row.agent_id, row.tech_id);
     let mut failed = End::Recording;
-    let mut rec = match Recorder::create(
-        &state.recording_dir,
-        row.client_id,
-        &sid,
-        &title,
-        &row.run_as,
-        80,
-        24,
-        &state.recording_keys,
-        state.recording_max_bytes,
-        state.recording_min_free,
-    ) {
-        Ok(r) => Some(r),
-        Err(err) => {
-            tracing::error!(%err, %sid, "cannot create the recording; closing the session");
-            if is_storage_low(&err) {
-                failed = End::StorageLow;
+    // Tools have no terminal to record; their changes are in the audit log.
+    let mut rec = if tools.is_some() {
+        None
+    } else {
+        match Recorder::create(
+            &state.recording_dir,
+            row.client_id,
+            &sid,
+            &title,
+            &row.run_as,
+            80,
+            24,
+            &state.recording_keys,
+            state.recording_max_bytes,
+            state.recording_min_free,
+        ) {
+            Ok(r) => Some(r),
+            Err(err) => {
+                tracing::error!(%err, %sid, "cannot create the recording; closing the session");
+                if is_storage_low(&err) {
+                    failed = End::StorageLow;
+                }
+                None
             }
-            None
         }
     };
 
@@ -288,10 +329,13 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     let mut refused = tokio::time::interval(REFUSAL_POLL);
     refused.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
-    let end = if rec.is_none() {
+    let end = if rec.is_none() && tools.is_none() {
         failed
     } else {
         loop {
+            // A tools session is only usable once the agent answered the hello:
+            // its report that the session started can come before it listens.
+            let waiting = !opened || tools.as_ref().is_some_and(|t| !t.is_ready());
             tokio::select! {
                 msg = sub.next() => {
                     let Some(msg) = msg else { break End::Link };
@@ -300,6 +344,20 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                         set_status(&state, &row, &["opening", "open"], "open", None).await;
                     }
                     match ShellOut::from_cbor(&msg.payload) {
+                        Ok(ShellOut::Data { seq, data }) if let Some(t) = tools.as_mut() => {
+                            let frames = match t.output(&data.0).await {
+                                Ok(f) => f,
+                                Err(f) => break End::Tools(f),
+                            };
+                            let mut sent = true;
+                            for f in &frames {
+                                sent = sent && socket.send(control_json(f)).await.is_ok();
+                            }
+                            if !sent {
+                                break End::BrowserGone;
+                            }
+                            publish(&nats, &ctl_subj, ShellCtl::Ack { seq }.to_cbor()).await;
+                        }
                         Ok(ShellOut::Data { seq, data }) => {
                             if let Some(r) = rec.as_mut()
                                 && let Err(err) = r.output(&data.0)
@@ -322,12 +380,22 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                     match frame {
                         None | Some(Err(_)) => break End::BrowserGone,
                         Some(Ok(Message::Close(_))) => break End::BrowserClosed,
+                        Some(Ok(Message::Text(text))) if let Some(t) = tools.as_mut() => {
+                            match t.request(&text).await {
+                                Ok(line) => send_input(&nats, &in_subj, &line).await,
+                                Err(answer) => {
+                                    if socket.send(control_json(&answer)).await.is_err() {
+                                        break End::BrowserGone;
+                                    }
+                                }
+                            }
+                        }
+                        Some(Ok(Message::Binary(_))) if tools.is_some() => {
+                            tracing::debug!(%sid, "ignored a binary frame in a tools session");
+                        }
                         Some(Ok(Message::Binary(bytes))) => {
                             // Keystrokes go to the agent but never into the recording.
-                            for chunk in bytes.chunks(MAX_CHUNK) {
-                                let msg = ShellIn::Data { data: WireBytes(chunk.to_vec()) };
-                                publish(&nats, &in_subj, msg.to_cbor()).await;
-                            }
+                            send_input(&nats, &in_subj, &bytes).await;
                         }
                         Some(Ok(Message::Text(text))) => {
                             match serde_json::from_str::<BrowserCtl>(&text) {
@@ -349,18 +417,23 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                     }
                 }
-                _ = refused.tick(), if !opened => {
-                    match answer(&state, &row).await {
-                        Some(Answer::Started) => {
-                            opened = true;
-                            // Stamps `opened_at`, which the result consumer cannot.
-                            set_status(&state, &row, &["open"], "open", None).await;
+                _ = refused.tick(), if waiting => {
+                    if !opened {
+                        match answer(&state, &row).await {
+                            Some(Answer::Started) => {
+                                opened = true;
+                                // Stamps `opened_at`, which the result consumer cannot.
+                                set_status(&state, &row, &["open"], "open", None).await;
+                            }
+                            Some(Answer::Refused(code)) => break End::Rejected(code),
+                            None => {}
                         }
-                        Some(Answer::Refused(code)) => break End::Rejected(code),
-                        None => {}
+                    }
+                    if tools.is_some() {
+                        send_input(&nats, &in_subj, &ToolsRelay::hello()).await;
                     }
                 }
-                () = tokio::time::sleep_until(answer_by), if !opened => break End::NoAnswer,
+                () = tokio::time::sleep_until(answer_by), if waiting => break End::NoAnswer,
                 _ = ping.tick() => {
                     if last_rx.elapsed() > BROWSER_SILENCE {
                         break End::BrowserGone;
@@ -375,6 +448,39 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
         }
     };
 
+    // The browser left while a change was under way: wait for its result, so
+    // the audit log gets it. Closing now would make the agent drop it.
+    if let Some(t) = tools.as_mut()
+        && matches!(end, End::BrowserClosed | End::BrowserGone)
+        && t.is_changing()
+    {
+        let drained = tokio::time::timeout(CHANGE_GRACE, async {
+            while t.is_changing() {
+                tokio::select! {
+                    msg = sub.next() => {
+                        let Some(msg) = msg else { break };
+                        match ShellOut::from_cbor(&msg.payload) {
+                            Ok(ShellOut::Data { seq, data }) => {
+                                if t.output(&data.0).await.is_err() {
+                                    break;
+                                }
+                                publish(&nats, &ctl_subj, ShellCtl::Ack { seq }.to_cbor()).await;
+                            }
+                            Ok(_) => break,
+                            Err(_) => {}
+                        }
+                    }
+                    _ = ping.tick() => {
+                        publish(&nats, &ctl_subj, ShellCtl::Ping.to_cbor()).await;
+                    }
+                }
+            }
+        });
+        if drained.await.is_err() {
+            tracing::warn!(%sid, "a change did not finish after the browser left");
+        }
+    }
+
     // Tell the agent to stop unless it ended itself or the browser vanished
     // (then the agent's liveness timer ends the session).
     if matches!(
@@ -386,11 +492,12 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
             | End::StorageLow
             | End::NoAnswer
             | End::Link
+            | End::Tools(_)
     ) {
         publish(&nats, &ctl_subj, ShellCtl::Close.to_cbor()).await;
     }
     if let End::Rejected(code) = &end {
-        send_rejection(&mut socket, code.as_deref()).await;
+        send_rejection(&mut socket, &row, code.as_deref()).await;
     } else if !matches!(end, End::BrowserClosed | End::BrowserGone) {
         let note = match &end {
             End::Exit(code) => serde_json::json!({"type": "exit", "code": code}),
@@ -403,6 +510,10 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
         };
         let _ = socket.send(control_json(&note)).await;
         let _ = socket.send(Message::Close(None)).await;
+    }
+
+    if let Some(t) = tools {
+        t.finish(&end.reason()).await;
     }
 
     // A refused or unanswered shell never ran: drop its empty recording instead of attaching it.

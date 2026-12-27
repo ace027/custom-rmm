@@ -1695,3 +1695,272 @@ VXKoEi3x+tP+S06CBQ7ab5OmWJi0HT0spk0KPoelLvsK0KwCiPHPxS7J/uqU2aJa
 XwIDAQAB
 -----END PUBLIC KEY-----
 ";
+
+// ------------------------------------------------------ live management tools
+
+/// Grants, co-signs and opens a tools session; returns its row and ticket.
+async fn open_tools(ctx: &Ctx) -> (shell::ShellSessionRow, rmm_api::shell::Opened) {
+    let (s, g) = grant(ctx, json!({"shell": "tools"})).await;
+    assert_eq!(s, StatusCode::CREATED, "{g}");
+    let decode = |k: &str| {
+        data_encoding::BASE64URL_NOPAD
+            .decode(g[k].as_str().unwrap().as_bytes())
+            .unwrap()
+    };
+    let parsed: ShellGrant = decode_doc(&decode("grant_cbor_b64url")).unwrap();
+    assert_eq!((parsed.shell.as_str(), parsed.record), ("tools", false));
+    let grant_id: [u8; 16] = decode("grant_id_b64url").try_into().unwrap();
+    let a = assertion_for(&cred_key(), &decode("challenge_b64url"), 0x05);
+    let opened = open_session(&ctx.state, &claims(TECH), &grant_id, &open_body(&a))
+        .await
+        .unwrap();
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    let row = shell::shell_session(&mut tx, &grant_id).await.unwrap();
+    (row.unwrap(), opened)
+}
+
+/// Audit details of `action`, oldest first; actor and target are checked.
+async fn audited(ctx: &Ctx, action: &str) -> Vec<Value> {
+    sqlx::query("select actor, target, client_id, detail from msp.audit_event where action = $1 order by id")
+        .bind(action)
+        .fetch_all(&ctx.pool)
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| {
+            assert_eq!(r.get::<String, _>("actor"), TECH);
+            assert_eq!(r.get::<String, _>("target"), format!("agent:{}", ctx.agent));
+            assert!(r.get::<Option<Uuid>, _>("client_id").is_some());
+            r.get("detail")
+        })
+        .collect()
+}
+
+const HELLO: &[u8] = b"{\"id\":0,\"ok\":true}\n";
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn tools_never_run_as_the_user(pool: PgPool) {
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (s, _) = grant(&ctx, json!({"shell": "tools", "run_as": "user"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn tools_changes_are_audited_and_reads_are_not(pool: PgPool) {
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (row, opened) = open_tools(&ctx).await;
+    let mut t = rmm_api::tools::ToolsRelay::new(&ctx.state, &row);
+
+    let stop = json!({"id": 5, "op": "services.stop", "params": {"name": "Spooler"}}).to_string();
+    let early = t.request(&stop).await.unwrap_err();
+    assert_eq!(early["error"]["code"], "not_ready");
+    let ready = t.output(HELLO).await.unwrap();
+    assert_eq!(ready, [json!({"type": "ready"})]);
+    assert!(t.output(HELLO).await.unwrap().is_empty(), "ready only once");
+
+    // A read passes through without an audit row.
+    let sent = t
+        .request("{\"id\":4,\"op\":\"services.list\",\"x\":1}")
+        .await;
+    assert_eq!(sent.unwrap(), b"{\"id\":4,\"op\":\"services.list\"}\n");
+    assert!(!t.is_changing());
+    let busy = t.request("{\"id\":4,\"op\":\"services.list\"}").await;
+    assert_eq!(busy.unwrap_err()["error"]["code"], "invalid");
+    for bad in [
+        "{\"id\":0,\"op\":\"services.list\"}",
+        "{\"id\":9,\"op\":\"x\"}",
+        "x",
+    ] {
+        assert_eq!(t.request(bad).await.unwrap_err()["ok"], false, "{bad}");
+    }
+    assert!(audited(&ctx, "tools.request").await.is_empty());
+
+    // A change is on record before it is sent, its result before it is shown.
+    t.request(&stop).await.unwrap();
+    assert!(t.is_changing());
+    let want = json!({
+        "session_id": opened.session_id, "tech_id": TECH, "request_id": 5,
+        "op": "services.stop", "params": {"name": "Spooler"},
+    });
+    assert_eq!(audited(&ctx, "tools.request").await, [want]);
+    let answer = json!({"id": 5, "ok": true, "before": {"status": "running"},
+                        "after": {"status": "stopped"}});
+    let bytes = format!("{answer}\n{}\n", json!({"id": 4, "ok": true, "result": []}));
+    let (a, b) = bytes.as_bytes().split_at(30);
+    assert!(t.output(a).await.unwrap().is_empty());
+    let frames = t.output(b).await.unwrap();
+    assert_eq!(
+        frames,
+        [answer.clone(), json!({"id": 4, "ok": true, "result": []})]
+    );
+    let results = audited(&ctx, "tools.result").await;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["outcome"], "succeeded");
+    assert_eq!(results[0]["before"], answer["before"]);
+    assert_eq!(results[0]["after"], answer["after"]);
+
+    // An answer nobody asked for is dropped.
+    let stray = format!("{answer}\n");
+    assert!(t.output(stray.as_bytes()).await.unwrap().is_empty());
+    assert_eq!(audited(&ctx, "tools.result").await.len(), 1);
+
+    // A change without an answer is on record as unknown.
+    t.request(&stop).await.unwrap();
+    t.finish("browser_disconnect").await;
+    let results = audited(&ctx, "tools.result").await;
+    assert_eq!(results[1]["outcome"], "unknown");
+    assert_eq!(results[1]["reason"], "browser_disconnect");
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn tools_do_nothing_that_cannot_be_audited(pool: PgPool) {
+    use rmm_api::tools::{Fatal, ToolsRelay};
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (row, _) = open_tools(&ctx).await;
+    let mut t = ToolsRelay::new(&ctx.state, &row);
+    t.output(HELLO).await.unwrap();
+    assert_eq!(t.output(b"garbage\n").await, Err(Fatal::Protocol));
+    let end = |id: u32| {
+        json!({"id": id, "op": "processes.end", "params": {"pid": 9, "started_at_ms": 1}})
+            .to_string()
+    };
+    t.request(&end(1)).await.unwrap();
+    ctx.state.pool.close().await;
+    let e = t.request(&end(2)).await.unwrap_err();
+    assert_eq!(e["error"]["code"], "refused");
+    let r = t.output(b"{\"id\":1,\"ok\":true}\n").await;
+    assert_eq!(r, Err(Fatal::Audit));
+}
+
+/// The browser asks for a change and leaves before the agent answers: the
+/// relay keeps the session until the result is on record.
+/// Needs the dev NATS (`RMM_TEST_NATS_URL`).
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn tools_result_is_audited_after_the_browser_left(pool: PgPool) {
+    use futures_util::StreamExt;
+    use rmm_proto::shell::{Bytes as WireBytes, ShellCtl, ShellIn, ShellOut};
+    use rmm_proto::subjects::{shell_ctl, shell_in, shell_out};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::time::timeout;
+
+    let Ok(url) = std::env::var("RMM_TEST_NATS_URL") else {
+        println!("skipping tools relay test: RMM_TEST_NATS_URL is unset");
+        return;
+    };
+    let connect = |user: &str, var: &str| {
+        let pass = std::env::var(var).unwrap_or_else(|_| format!("dev-only-nats-{user}"));
+        async_nats::ConnectOptions::with_user_and_password(user.into(), pass).connect(url.clone())
+    };
+    let server = connect("api", "RMM_NATS_API_PASSWORD").await.unwrap();
+    let agent = connect("ingest", "RMM_NATS_INGEST_PASSWORD").await.unwrap();
+
+    let ctx = setup(pool).await;
+    link_technician(&ctx).await;
+    let (row, opened) = open_tools(&ctx).await;
+    sqlx::query("update tenant.shell_session set status = 'open' where grant_id = $1")
+        .bind(&row.grant_id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let mut state = ctx.state.clone();
+    state.nats = Some(server);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = rmm_api::router(state);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let id = ctx.agent.to_string();
+    let out = shell_out(&id, &opened.session_id);
+    let mut input = agent
+        .subscribe(shell_in(&id, &opened.session_id))
+        .await
+        .unwrap();
+    let mut ctl = agent
+        .subscribe(shell_ctl(&id, &opened.session_id))
+        .await
+        .unwrap();
+    agent.flush().await.unwrap();
+    let answer = |seq: u64, text: String| {
+        let data = WireBytes((text + "\n").into_bytes());
+        agent.publish(
+            out.clone(),
+            ShellOut::Data { seq, data }.to_cbor().unwrap().into(),
+        )
+    };
+    let request = |m: async_nats::Message| {
+        let Ok(ShellIn::Data { data }) = ShellIn::from_cbor(&m.payload) else {
+            panic!("not input");
+        };
+        serde_json::from_slice::<Value>(&data.0).unwrap()
+    };
+
+    let mut sock = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "GET /api/v1/shell-sessions/{}/ws?ticket={} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\
+         Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n",
+        opened.session_id, opened.ticket
+    );
+    sock.write_all(req.as_bytes()).await.unwrap();
+
+    timeout(Duration::from_secs(20), async {
+        // The agent reported the start before it listens to the session: the
+        // hello is repeated until it is answered.
+        for _ in 0..3 {
+            let hello = request(input.next().await.unwrap());
+            assert_eq!(hello["op"], "session.hello");
+        }
+        answer(1, json!({"id": 0, "ok": true}).to_string())
+            .await
+            .unwrap();
+        // Read up to the ready frame, then send a masked text frame.
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"{\"type\":\"ready\"}") {
+            seen.push(sock.read_u8().await.unwrap());
+        }
+        let body = json!({"id": 1, "op": "services.stop", "params": {"name": "Spooler"}});
+        let body = body.to_string();
+        let mut frame = vec![0x81, 0x80 | u8::try_from(body.len()).unwrap(), 0, 0, 0, 0];
+        frame.extend(body.as_bytes());
+        sock.write_all(&frame).await.unwrap();
+        loop {
+            // Further hellos may have been under way.
+            if request(input.next().await.unwrap())["id"] == 1 {
+                break;
+            }
+        }
+        // The browser leaves; the agent answers later.
+        sock.write_all(&[0x88, 0x80, 0, 0, 0, 0]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(audited(&ctx, "tools.result").await.is_empty());
+        assert_eq!(status_of(&ctx, &row.grant_id).await, "open");
+        let done = json!({"id": 1, "ok": true, "after": {"status": "stopped"}});
+        answer(2, done.to_string()).await.unwrap();
+        // Only then is the agent told to close.
+        loop {
+            let m = ctl.next().await.unwrap();
+            if matches!(ShellCtl::from_cbor(&m.payload), Ok(ShellCtl::Close)) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("in time");
+    let results = audited(&ctx, "tools.result").await;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["outcome"], "succeeded");
+    assert_eq!(results[0]["after"]["status"], "stopped");
+    for _ in 0..50 {
+        if status_of(&ctx, &row.grant_id).await == "closed" {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the session was not closed");
+}

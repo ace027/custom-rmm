@@ -30,6 +30,9 @@
 #       plaintext e2e-shell-ok, hash and size match the database); the admin
 #       download is valid asciicast v2 with e2e-shell-ok in an output event, no
 #       input events, and not the marker typed with terminal echo off
+#   (9) a 'tools' session (the test platform simulates Windows) lists services,
+#       stops one and writes a registry value; each change is in the audit log
+#       with its state before and after, and the session has no recording
 #
 # The WebSocket goes straight to the API's loopback port (RMM_API_PORT):
 # deploy/nginx/nginx.conf does not forward upgrades on /api/ yet.
@@ -146,6 +149,7 @@ S1=$(q "insert into tenant.site (client_id, name) values ('$C1', 'site-a') retur
 # A tiny RFC 6455 client (stdlib only; websocat/websockets are not required).
 # Usage: wsclient.py URL STEP...   where a step is one of
 #   send:TEXT   binary frame (\n, \r, \x03 escapes)      expect:REGEX  wait for output
+#   text:TEXT   text frame, as is
 #   resize:CxR  text frame                               close         send a close frame
 #   hold        write READY and sleep (to be killed)     drain         read until the peer closes
 #   touch:FILE  create FILE                              waitfile:FILE wait for FILE to exist
@@ -267,6 +271,8 @@ for step in steps:
     deadline = time.time() + TIMEOUT
     if kind == "send":
         send(0x2, codecs.decode(arg, "unicode_escape").encode("latin-1"))
+    elif kind == "text":
+        send(0x1, arg.encode())
     elif kind == "resize":
         c, r = arg.split("x")
         send(0x1, json.dumps({"type": "resize", "cols": int(c), "rows": int(r)}).encode())
@@ -603,6 +609,25 @@ await_log "shell session closed.*liveness" "$LIVENESS_BUDGET" "(6)"
 [[ $(await_closed "$S6_ID" 20) == browser_disconnect ]] || fail "(6) close reason is '$(close_reason "$S6_ID")', want browser_disconnect"
 pass "(6) the agent closed the abandoned session with liveness $((SECONDS - T0)) s after the browser died (budget $LIVENESS_BUDGET s)"
 await_state idle 20
+
+# (9) Live management tools: no terminal, JSON requests, audited changes.
+open_shell "$AG" tools
+S9_ID=$SID
+WS_TIMEOUT=30 ws "$WS_URL" 'expect:"type":"ready"' \
+  'text:{"id":1,"op":"services.list"}' 'expect:"name":"spooler"' \
+  'text:{"id":2,"op":"services.stop","params":{"name":"Spooler"}}' 'expect:"id":2,"ok":true' \
+  'text:{"id":3,"op":"registry.set_value","params":{"path":"HKLM\\SOFTWARE\\RmmTest","name":"Port","value":{"type":"REG_DWORD","data":80}}}' \
+  'expect:"id":3,"ok":true' \
+  'text:{"id":4,"op":"registry.list","params":{"path":"HKLM\\SAM"}}' 'expect:"code":"refused"' \
+  close >/dev/null 2>"$WORK/ws9.err" || fail "(9) tools session: $(cat "$WORK/ws9.err")"
+[[ $(await_closed "$S9_ID" 20) == browser_closed ]] || fail "(9) close reason is '$(close_reason "$S9_ID")', want browser_closed"
+audit9() { q "select string_agg($2, ' ' order by id) from msp.audit_event where action = '$1' and detail->>'session_id' = '$S9_ID'"; }
+[[ $(audit9 tools.request "detail->>'op'") == "services.stop registry.set_value" ]] || fail "(9) audited requests: $(audit9 tools.request 'detail::text')"
+[[ $(audit9 tools.result "concat_ws(',', detail->>'outcome', detail->'before'->>'status', detail->'after'->>'status', detail->'after'->>'data')") \
+  == "succeeded,running,stopped succeeded,80" ]] || fail "(9) audited results: $(audit9 tools.result 'detail::text')"
+[[ $(q "select count(*) from tenant.shell_session where grant_id = decode('$S9_ID', 'hex') and recording_path is null") == 1 ]] \
+  || fail "(9) the tools session has a recording"
+pass "(9) a tools session changed a service and a registry value; both changes are audited with before and after"
 
 # (7) The technician leaves the techlist while the agent keeps running: the
 # server pushes a signed TrustUpdate, the agent closes the live session with
