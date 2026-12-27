@@ -26,6 +26,14 @@ It runs in Windows PowerShell 5.1 as SYSTEM, without a window, input or a profil
   if ($LASTEXITCODE -ne 0) { exit 1 }
   ```
 
+- **Wait for what you start.** When the script ends, also normally, every program it left running is ended too. With `Start-Process`, an installer would be cut off while the step reports success. Wait for it and check its exit code:
+
+  ```powershell
+  $p = Start-Process "$env:RMM_WORK_DIR\setup.exe" -ArgumentList '/quiet' -Wait -PassThru
+  if ($p.ExitCode -ne 0) { exit 1 }
+  ```
+
+- **Leave `retries` at 0 unless the script is safe to repeat.** A retry runs the whole script again, also after a timeout, in the same work folder.
 - **Do not redirect a program's error output** (`2>&1`, `2>$null`). With this first line, Windows PowerShell can end the script even when the program succeeded.
 - `param(...)` and `using` do not work, because they would have to come first.
 - **Parameters are variables:** `days_old` arrives as `$env:RMM_PARAM_DAYS_OLD`, always as text. An optional parameter that was not filled in is not set.
