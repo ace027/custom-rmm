@@ -18,6 +18,7 @@ pub mod fleet;
 pub mod history;
 pub mod integration;
 pub mod metrics;
+pub mod patches;
 pub mod recording;
 pub mod recording_crypto;
 pub mod relay;
@@ -208,6 +209,10 @@ impl Modify for BearerAuth {
         history::list_device_events,
         metrics::get_metrics,
         scan::inventory_scan,
+        scan::update_scan,
+        patches::device_updates,
+        patches::client_updates,
+        patches::patch_status,
         history::list_action_runs,
         history::list_enrollment_tokens,
         history::revoke_enrollment_token,
@@ -280,6 +285,12 @@ impl Modify for BearerAuth {
         devices::DeviceDetailBody,
         metrics::PointBody,
         metrics::MetricsBody,
+        patches::UpdateScanItem,
+        patches::DeviceUpdateItem,
+        patches::DeviceUpdatesBody,
+        patches::ClientUpdateItem,
+        patches::PatchStatusItem,
+        patches::PatchStatusPage,
         history::EventItem,
         history::EventPage,
         history::RunItem,
@@ -327,6 +338,19 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/devices/{device_id}/inventory-scan",
             post(scan::inventory_scan),
         )
+        .route(
+            "/api/v1/devices/{device_id}/update-scan",
+            post(scan::update_scan),
+        )
+        .route(
+            "/api/v1/devices/{device_id}/updates",
+            get(patches::device_updates),
+        )
+        .route(
+            "/api/v1/clients/{client_id}/updates",
+            get(patches::client_updates),
+        )
+        .route("/api/v1/patch-status", get(patches::patch_status))
         .route("/api/v1/action-runs", get(history::list_action_runs))
         .route(
             "/api/v1/agents/{agent_id}/revoke",
@@ -499,6 +523,10 @@ mod tests {
             "/api/v1/devices/{device_id}/events",
             "/api/v1/devices/{device_id}/metrics",
             "/api/v1/devices/{device_id}/inventory-scan",
+            "/api/v1/devices/{device_id}/update-scan",
+            "/api/v1/devices/{device_id}/updates",
+            "/api/v1/clients/{client_id}/updates",
+            "/api/v1/patch-status",
             "/api/v1/action-runs",
             "/api/v1/enrollment-tokens/{token_id}/revoke",
             "/api/v1/devices/{device_id}/approve",

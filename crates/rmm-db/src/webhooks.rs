@@ -13,6 +13,7 @@ pub const EVENT_TYPES: &[&str] = &[
     "device.updated",
     "device.offline",
     "device.online",
+    "device.updates_changed",
     "action_run.queued",
     "action_run.updated",
     "action_run.finished",
