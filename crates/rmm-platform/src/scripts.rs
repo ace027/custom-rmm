@@ -405,6 +405,31 @@ mod tests {
         );
     }
 
+    /// No folder an ordinary user can write to: neither the device's own
+    /// `Path` nor the shared temp folder.
+    #[test]
+    fn search_path_and_temp_folder_are_private() {
+        let d = Private::new("path");
+        let r = d.run(
+            "Write-Output $env:Path $env:TEMP $env:TMP $env:SystemRoot",
+            &[],
+            SLOW,
+        );
+        assert_eq!(r.code, Some(0), "{r:?}");
+        let lines: Vec<&str> = r.stdout.lines().map(str::trim).collect();
+        let [path, temp, tmp, windows] = lines[..] else {
+            panic!("four lines: {r:?}");
+        };
+        let inside = format!("{}\\", windows.to_lowercase());
+        for dir in path.split(';').map(str::to_lowercase) {
+            assert!(format!("{dir}\\").starts_with(&inside), "{dir}");
+            assert!(!dir.contains("temp"), "{dir}");
+        }
+        let own = d.0.join("tmp").to_string_lossy().to_lowercase();
+        assert_eq!(temp.to_lowercase(), own);
+        assert_eq!(tmp.to_lowercase(), own);
+    }
+
     #[test]
     fn a_time_limit_ends_the_script() {
         let d = Private::new("late");

@@ -35,6 +35,8 @@ It runs in Windows PowerShell 5.1 as SYSTEM, without a window, input or a profil
 
 The script sees only these variables, besides its parameters: `SystemRoot`, `windir`, `SystemDrive`, `ComSpec`, `Path` (Windows folders only), `PATHEXT`, `PSModulePath`, `ProgramData`, `ProgramFiles`, `ProgramFiles(x86)`, `CommonProgramFiles`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `COMPUTERNAME`, `OS`, `PROCESSOR_ARCHITECTURE`, `NUMBER_OF_PROCESSORS`, `TEMP`, `TMP` and `RMM_WORK_DIR`.
 
+**A script does not see the device's normal `Path`.** Start an installed program by its full path, such as `& "$env:ProgramFiles\Vendor\tool.exe"`. `TEMP` is a folder of this run that only SYSTEM can open. Both keep an ordinary user from planting a file that the script would then run as SYSTEM. For the same reason, do not run or load anything from a folder that ordinary users can write to.
+
 Set `timeout_s` to at least 120, also for a short script, and the action's own `timeout_s` to more than its steps need together. The first time PowerShell runs on a device it can spend up to a minute examining the installed modules.
 
 A time limit ends the script and the programs it started. It limits the script, not everything it set in motion: a script running as SYSTEM can still start something that outlives it through a scheduled task, a service, WMI or an MSI install. Look for these when you review a script.
