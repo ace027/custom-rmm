@@ -145,6 +145,100 @@ fn the_agents_own_service_and_processes_are_left_alone() {
     assert_eq!(f.pids(), before);
 }
 
+/// The four registry changes, aimed at `path`.
+fn registry_changes(path: &str) -> [(&'static str, Value); 4] {
+    let start = json!({"type": "REG_DWORD", "data": 4});
+    [
+        (
+            "registry.set_value",
+            json!({"path": path, "name": "Start", "value": start}),
+        ),
+        (
+            "registry.delete_value",
+            json!({"path": path, "name": "Start"}),
+        ),
+        ("registry.create_key", json!({"path": path})),
+        (
+            "registry.delete_key",
+            json!({"path": path, "recursive": true}),
+        ),
+    ]
+}
+
+/// Create the key `path` with a value `Start`.
+fn service_key(f: &Fixture, path: &str) -> RegPath {
+    let key = RegPath::parse(path).expect("path");
+    f.fake.create_key(&key).expect("create");
+    f.fake
+        .set_value(&key, "Start", &RegData::Dword(2))
+        .expect("set");
+    key
+}
+
+#[test]
+fn the_agents_own_service_key_is_left_alone() {
+    let f = agent_under_spooler();
+    for path in [
+        "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Spooler",
+        "HKEY_LOCAL_MACHINE\\system\\currentcontrolset\\SERVICES\\SPOOLER\\",
+        "HKLM\\SYSTEM\\ControlSet001\\Services\\Spooler",
+        "HKLM\\SYSTEM\\ControlSet002\\Services\\spooler\\Parameters\\Deep",
+    ] {
+        let key = service_key(&f, path);
+        for (op, params) in registry_changes(path) {
+            let e = f.ask(op, params).error.expect("must fail");
+            assert_eq!(e.code, "refused", "{op} {path}");
+            assert!(e.message.contains("runs the RMM agent"), "{op} {path}");
+        }
+        let start = f.fake.value(&key, "Start", 64).expect("value");
+        assert_eq!(start.expect("still there").data, RegData::Dword(2));
+    }
+    // Neither with a key above it.
+    for path in [
+        "HKLM\\SYSTEM",
+        "HKLM\\SYSTEM\\CurrentControlSet",
+        "HKLM\\SYSTEM\\ControlSet001\\Services",
+    ] {
+        let all = json!({"path": path, "recursive": true});
+        assert_eq!(f.err("registry.delete_key", all), "refused", "{path}");
+    }
+}
+
+#[test]
+fn other_service_keys_can_be_changed() {
+    let f = agent_under_spooler();
+    // A name that only starts like the agent's service is another service.
+    let path = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Spooler2";
+    service_key(&f, path);
+    let [set, delete, _, delete_key] = registry_changes(path);
+    f.ok(set.0, set.1);
+    f.ok(delete.0, delete.1);
+    f.ok(delete_key.0, delete_key.1);
+    f.ok("registry.create_key", json!({"path": path}));
+}
+
+#[test]
+fn service_keys_are_closed_when_the_agents_service_is_unknown() {
+    let f = fixture();
+    let path = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Other";
+    service_key(&f, path);
+    for (op, params) in registry_changes(path) {
+        assert_eq!(f.err(op, params), "refused", "{op}");
+    }
+    f.ok("registry.list", json!({"path": path}));
+}
+
+#[test]
+fn keys_windows_needs_to_start_are_not_deleted() {
+    let f = agent_under_spooler();
+    for path in ["HKLM\\SYSTEM\\Select", "HKLM\\system\\Setup"] {
+        let key = service_key(&f, path);
+        let all = json!({"path": path, "recursive": true});
+        assert_eq!(f.err("registry.delete_key", all), "refused", "{path}");
+        assert!(f.fake.key_exists(&key).expect("exists"));
+    }
+}
+
 #[test]
 fn ending_processes() {
     let f = fixture();

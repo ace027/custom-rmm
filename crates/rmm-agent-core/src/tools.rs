@@ -12,11 +12,15 @@
 //!
 //! Limits enforced here, whatever the server asks for:
 //! - the agent, the processes it runs under and their service are left alone,
-//!   so a session cannot cut off the device it manages;
+//!   so a session cannot cut off the device it manages; that includes the
+//!   service's registry key;
 //! - processes Windows cannot run without are not ended;
 //! - a registry change whose previous content is too large to report in full
 //!   is refused, because it could not be audited or undone;
 //! - keys near a root and key trees containing links are not deleted.
+//!
+//! Every change is logged on the device with its target, but without registry
+//! data, which can hold secrets.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Read, Write};
@@ -62,6 +66,55 @@ impl Change {
     }
 }
 
+/// What a change was aimed at, for the device's log. Registry data is left out:
+/// it can hold secrets.
+fn target(op: &Op, before: Option<&Value>) -> String {
+    match op {
+        Op::ServicesStart(s) | Op::ServicesStop(s) | Op::ServicesRestart(s) => s.name.clone(),
+        Op::ServicesSetStartType(s) => format!("{} to {:?}", s.name, s.start_type),
+        Op::ProcessesEnd(p) => {
+            // Every process of the tree; unknown when the request was refused.
+            let named: Vec<String> = before
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|b| format!("{} ({})", b["name"].as_str().unwrap_or("?"), b["pid"]))
+                .collect();
+            if named.is_empty() {
+                p.pid.to_string()
+            } else {
+                named.join(", ")
+            }
+        }
+        Op::RegistrySetValue(v) => format!("{} value {:?}", v.path, v.name),
+        Op::RegistryDeleteValue(v) => format!("{} value {:?}", v.path, v.name),
+        Op::RegistryCreateKey(k) => k.path.clone(),
+        Op::RegistryDeleteKey(k) => k.path.clone(),
+        Op::Hello
+        | Op::ServicesList
+        | Op::ProcessesList
+        | Op::RegistryList(_)
+        | Op::RegistryGetValue(_) => String::new(),
+    }
+}
+
+/// The part of a path below a control set's `Services` key, in lower case:
+/// empty for that key itself, `None` for a path elsewhere.
+fn below_services(path: &RegPath) -> Option<Vec<String>> {
+    let parts: Vec<String> = path.sub.split('\\').map(str::to_lowercase).collect();
+    match parts.as_slice() {
+        [system, set, services, rest @ ..]
+            if path.hive == Hive::LocalMachine
+                && system == "system"
+                && (set == "currentcontrolset" || set.starts_with("controlset"))
+                && services == "services" =>
+        {
+            Some(rest.to_vec())
+        }
+        _ => None,
+    }
+}
+
 fn to_json(v: &impl Serialize) -> Option<Value> {
     serde_json::to_value(v).ok()
 }
@@ -95,7 +148,12 @@ impl Tools {
     pub fn handle(&self, req: &Request) -> Response {
         if req.op.is_write() {
             let c = self.change(&req.op);
-            tracing::info!(op = req.op.name(), error = ?c.error, "management change");
+            tracing::info!(
+                op = req.op.name(),
+                target = ?target(&req.op, c.before.as_ref()),
+                error = ?c.error,
+                "management change"
+            );
             return Response {
                 id: req.id,
                 ok: c.error.is_none(),
@@ -358,8 +416,37 @@ impl Tools {
         Ok(v)
     }
 
+    /// Parse the path of a registry change, refusing the key of the service the
+    /// agent runs under: changing it cuts off the device at the next restart.
+    fn writable(&self, path: &str) -> Outcome<RegPath> {
+        let path = RegPath::parse(path)?;
+        let Some(below) = below_services(&path) else {
+            return Ok(path);
+        };
+        let own = self.own_processes(&self.manager.processes()?);
+        let services = self.manager.services()?;
+        let mut names = services
+            .iter()
+            .filter(|s| s.pid.is_some_and(|pid| own.contains(&pid)))
+            .map(|s| s.name.to_lowercase())
+            .peekable();
+        if names.peek().is_none() {
+            return Err(ToolError::refused(
+                "the RMM agent's own service is unknown, so the services in the registry are not \
+                 changed",
+            ));
+        }
+        if below.first().is_some_and(|key| names.any(|n| n == *key)) {
+            return Err(ToolError::refused(
+                "this key belongs to the service that runs the RMM agent; changing it here would \
+                 cut off the device",
+            ));
+        }
+        Ok(path)
+    }
+
     fn set_value(&self, req: &SetValue) -> Outcome<Change> {
-        let path = RegPath::parse(&req.path)?;
+        let path = self.writable(&req.path)?;
         req.value.encode()?;
         let before = self.whole_value(&path, &req.name)?;
         let error = self.manager.set_value(&path, &req.name, &req.value).err();
@@ -372,7 +459,7 @@ impl Tools {
     }
 
     fn delete_value(&self, path: &str, name: &str) -> Outcome<Change> {
-        let path = RegPath::parse(path)?;
+        let path = self.writable(path)?;
         let before = self
             .whole_value(&path, name)?
             .ok_or_else(|| ToolError::new("not_found", "the value does not exist"))?;
@@ -386,7 +473,7 @@ impl Tools {
     }
 
     fn create_key(&self, path: &str) -> Outcome<Change> {
-        let path = RegPath::parse(path)?;
+        let path = self.writable(path)?;
         if self.manager.key_exists(&path)? {
             return Err(ToolError::invalid(format!("{path} already exists")));
         }
@@ -457,12 +544,20 @@ impl Tools {
     }
 
     fn delete_key(&self, req: &DeleteKey) -> Outcome<Change> {
-        let path = RegPath::parse(&req.path)?;
+        let path = self.writable(&req.path)?;
+        let system = path
+            .sub
+            .split('\\')
+            .next()
+            .is_some_and(|k| k.eq_ignore_ascii_case("SYSTEM"));
         let min = match path.hive {
+            // Windows does not start without `Select`, `Setup` or a control set.
+            Hive::LocalMachine if system => 3,
             Hive::LocalMachine | Hive::Users => 2,
             Hive::ClassesRoot | Hive::CurrentConfig => 1,
         };
-        if path.depth() < min {
+        // The `Services` key of a control set holds the agent's own service.
+        if path.depth() < min || below_services(&path).is_some_and(|b| b.is_empty()) {
             return Err(ToolError::refused(format!("{path} is not deleted")));
         }
         let tree = self.tree(&path)?;
@@ -686,5 +781,26 @@ impl Pty for ToolsPty {
 
     fn try_wait(&mut self) -> Result<Option<i32>, PlatformError> {
         Ok(self.shared.broken.load(Ordering::SeqCst).then_some(1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_names_the_target_without_registry_data() {
+        let op = |v: Value| serde_json::from_value::<Request>(v).expect("request").op;
+        let set = op(json!({"id": 1, "op": "registry.set_value", "params": {
+            "path": "HKLM\\SOFTWARE\\X", "name": "Password",
+            "value": {"type": "REG_SZ", "data": "hunter2"}}}));
+        assert_eq!(target(&set, None), "HKLM\\SOFTWARE\\X value \"Password\"");
+        let end = op(json!({"id": 1, "op": "processes.end",
+            "params": {"pid": 5, "started_at_ms": 1, "tree": true}}));
+        assert_eq!(target(&end, None), "5");
+        let before = json!([{"name": "a.exe", "pid": 5}, {"name": "b.exe", "pid": 6}]);
+        assert_eq!(target(&end, Some(&before)), "a.exe (5), b.exe (6)");
+        let stop = op(json!({"id": 1, "op": "services.stop", "params": {"name": "Spooler"}}));
+        assert_eq!(target(&stop, None), "Spooler");
     }
 }
