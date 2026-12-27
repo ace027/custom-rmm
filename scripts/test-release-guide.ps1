@@ -123,6 +123,7 @@ $server = Start-Job -ArgumentList $Port, $dirs.server, $sign, (Join-Path $repo '
             $reply = [IO.File]::ReadAllText("$Dir/techlist-draft.json") | ConvertFrom-Json
         }
         elseif ($path -eq '/api/v1/admin/rollout') {
+            if ($release -and (Test-Path "$Dir/release-number.txt")) { $release.seq = [long][IO.File]::ReadAllText("$Dir/release-number.txt") }
             $reply = @{ total_active = 1; latest_release = $(if ($release) { @{ version = $release.version; seq = $release.seq } } else { $null }) }
         }
         elseif ($path -eq '/api/v1/admin/artifacts') {
@@ -149,18 +150,18 @@ $server = Start-Job -ArgumentList $Port, $dirs.server, $sign, (Join-Path $repo '
 }
 
 # The list that the server drafts: one technician with one hardware key.
-function Set-TechDraft([int]$Seq, [string]$CredId) {
+function Set-TechDraft([long]$Seq, [string]$CredId, [string]$Id = 'tech-1') {
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     $key = @{
         # A public key made for this test, and the model number of a YubiKey 5 FIPS.
         cred_id = $CredId; alg = -7; aaguid = '73bb0cd4e50249b89c6fb59445bf720b'
         cose_pubkey = 'a5010203262001215820602a364e990081d270fddc7b4ae128c643ba06f2834bf1fe3fd6fa35d7de488222582022fe55652a91b28776b93350112e0b9c9aa8f22c7b844d17b0a7cc2d0bc54e96'
     }
-    $list = @{ seq = $Seq; issued_at = $now - 60; expires_at = $now + 86400 * 30
-        techs = @(@{ tech_id = 'tech-1'; client_scope = @('*'); perms = @('shell'); creds = @($key) }) }
+    $list = @{ seq = $Seq; issued_at = $now - 60; expires_at = $now + 86400 * 3650
+        techs = @(@{ tech_id = $Id; client_scope = @('*'); perms = @('shell'); creds = @($key) }) }
     [IO.File]::WriteAllText((Join-Path $dirs.server 'techlist-draft.json'), (ConvertTo-Json $list -Depth 9))
 }
-Set-TechDraft 1 '0102030405060708090a0b0c0d0e0f10'
+Set-TechDraft 9000000000000 '0102030405060708090a0b0c0d0e0f10'
 
 function Get-PublicRoot { [IO.File]::ReadAllText((Join-Path $dirs.stick 'rmm-offline/root.pub')) }
 
@@ -245,6 +246,7 @@ $answers = [ordered]@{
     'Webhook address' = "http://localhost:$Port/api/v1/rmm/webhooks/1"
     'Save this webhook secret' = { Stop-Once 'webhook'; '' }
     'Did the PSA save it' = ''
+    'The server says that the last release' = ''
     'Release a new agent too' = ''
     '^Version ' = ''
     'Paste the token' = 'rmmenr_test'
@@ -278,11 +280,11 @@ $global:GuideAsked = 0
 $global:GuideTest = @{ scripts = 'n'; trips = 0; known = 'y'; stops = @(); offline = $false }
 
 # Runs the guide. With -Stops it has to stop with that message.
-function Invoke-Guide([string]$Stops) {
+function Invoke-Guide([string]$Stops, [string]$Version) {
     $global:LASTEXITCODE = 0
     $global:GuideAsked = 0
     $said = @(& (Join-Path $PSScriptRoot 'release-guide.ps1') -Rehearsal -Server "http://localhost:$Port" -Psa "http://localhost:$Port" `
-            -WorkDir $dirs.work -UsbPath $dirs.stick -BuildDir $dirs.build `
+            -WorkDir $dirs.work -UsbPath $dirs.stick -BuildDir $dirs.build -AgentVersion $Version `
             -CatalogKey "file:$(Join-Path $dirs.keys 'catalog.age')" -ReleaseKey "file:$(Join-Path $dirs.keys 'release.age')" 6>&1 |
             ForEach-Object { Write-Host $_; "$_" }) -join "`n"
     $global:GuideTest.said = $said
@@ -329,13 +331,24 @@ try {
     Assert 'a third run changes nothing' ((@(Get-Log) -match '^(PUT|POST) /api/v1/(trust|catalog|webhooks|admin)').Count -eq (@($log) -match '^(PUT|POST) /api/v1/(trust|catalog|webhooks|admin)').Count)
 
     # A changed technician list is shown, and only signed when it is expected.
-    Set-TechDraft 2 'ff02030405060708090a0b0c0d0e0f10'
+    Set-TechDraft 9000000000001 'ff02030405060708090a0b0c0d0e0f10'
     $global:GuideTest.known = 'n'
     Invoke-Guide -Stops 'Nothing was signed'
     Assert 'showed the change' ($global:GuideTest.said -match 'CHANGED: tech-1' -and $global:GuideTest.said -match '\+ hardware key ff02' -and $global:GuideTest.said -match '- hardware key 0102')
     $global:GuideTest.known = 'y'
     Invoke-Guide
     Assert 'published the change' (@(Get-Log | Where-Object { $_ -eq 'PUT /api/v1/trust/techlist' }).Count -eq 2)
+
+    $lines = @(& $sign inspect (Join-Path $dirs.server 'techlist.env'))
+    $list = $lines[[array]::IndexOf($lines, '{')..($lines.Count - 1)] -join "`n" | ConvertFrom-Json
+    Assert 'the list has the number and dates of this PC' ($list.seq -eq 2 -and $list.expires_at - $list.issued_at -le 31 * 86400)
+    Set-TechDraft 3 'ff02030405060708090a0b0c0d0e0f10' "tech-1`rtech-2"
+    Invoke-Guide -Stops 'odd characters'
+    Set-TechDraft 3 'ff02030405060708090a0b0c0d0e0f10'
+    $number = Join-Path $dirs.server 'release-number.txt'
+    [IO.File]::WriteAllText($number, '9000000000000')
+    Invoke-Guide -Version '0.4.0' -Stops 'release number on the server is not what you expect'
+    Remove-Item $number
 
     # What the server hands out is checked.
     $other = Join-Path $dirs.keys 'other.age'

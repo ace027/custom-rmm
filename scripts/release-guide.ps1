@@ -58,7 +58,10 @@ $Report = Join-Path $WorkDir 'report.txt'
 
 # ---------------------------------------------------------------- talking
 
-function Say([string]$Text, [string]$Color = 'Gray') { Write-Host $Text -ForegroundColor $Color }
+# Some text comes from the server, so nothing in it may move the cursor.
+function Say([string]$Text, [string]$Color = 'Gray') {
+    Write-Host ($Text.Replace("`r`n", "`n") -replace '[\x00-\x09\x0b-\x1f\x7f-\x9f]', '?') -ForegroundColor $Color
+}
 function Title([string]$Text) { Write-Host ''; Say "== $Text ==" 'Cyan' }
 function Good([string]$Text) { Say "  OK  $Text" 'Green'; Note "OK    $Text" }
 function Warn([string]$Text) { Say "  !   $Text" 'Yellow'; Note "NOTE  $Text" }
@@ -822,6 +825,12 @@ function Get-ReleaseVersion {
     if ([version]$wanted -lt [version]$FirstVersion) { throw "The first version of this agent is $FirstVersion." }
     if ([version]$wanted -eq $current) { Set-Setting 'releasing' $null; Good "Agent $wanted is already published"; return $null }
     if ([version]$wanted -lt $current) { throw "Agents do not go back from $current to $wanted. Use a higher version." }
+    # Agents refuse a lower number than they had, so a much higher one cannot be taken back.
+    $seen = [long]"0$(Get-Setting 'seen_release')"
+    if ($script:LatestSeq -gt $seen + 100 -and -not (Ask "The server says that the last release has number $($script:LatestSeq). This PC knows $seen. Go on from the server's number?" $false)) {
+        throw 'The release number on the server is not what you expect. Nothing was signed.'
+    }
+    $script:LatestSeq = [Math]::Max($script:LatestSeq, $seen)
     Set-Setting 'releasing' $wanted
     $wanted
 }
@@ -847,7 +856,7 @@ function Get-TechLines($Tech) {
 # what the signer agreed to before.
 function Compare-Techs([object[]]$Old, [object[]]$New) {
     foreach ($t in $New) {
-        $was = @($Old | Where-Object { $_.tech_id -eq $t.tech_id })
+        $was = @($Old | Where-Object { $_.tech_id -ceq $t.tech_id })
         $lines = @(Get-TechLines $t)
         if ($was.Count -eq 0) {
             "+ NEW: $($t.tech_id)"
@@ -856,11 +865,11 @@ function Compare-Techs([object[]]$Old, [object[]]$New) {
         elseif ((Get-Canonical $was[0]) -cne (Get-Canonical $t)) {
             "! CHANGED: $($t.tech_id)"
             $before = @(Get-TechLines $was[0])
-            $lines | Where-Object { $_ -notin $before } | ForEach-Object { "    + $_" }
-            $before | Where-Object { $_ -notin $lines } | ForEach-Object { "    - $_" }
+            $lines | Where-Object { $_ -cnotin $before } | ForEach-Object { "    + $_" }
+            $before | Where-Object { $_ -cnotin $lines } | ForEach-Object { "    - $_" }
         }
     }
-    foreach ($t in $Old) { if ($t.tech_id -notin @($New | ForEach-Object { $_.tech_id })) { "- REMOVED: $($t.tech_id)" } }
+    foreach ($t in $Old) { if ($t.tech_id -cnotin @($New | ForEach-Object { $_.tech_id })) { "- REMOVED: $($t.tech_id)" } }
 }
 
 function Step-Sign($Build, [string]$Version) {
@@ -879,9 +888,16 @@ function Step-Sign($Build, [string]$Version) {
 
     # Who may open a shell or run a script. The server drafts it from the registered hardware keys.
     $list = Get-Trust 'techlist'
+    # Only its technicians are used. The number and the dates are set here.
+    $techs = @((Get-Api '/api/v1/admin/techlist-draft').techs)
+    foreach ($t in $techs) {
+        foreach ($text in @($t.tech_id) + @($t.client_scope) + @($t.perms) + @($t.creds | ForEach-Object { $_.cred_id })) {
+            if ("$text" -cnotmatch '\A[\x21-\x7e]+\z') { throw "The server's draft of the technician list has a name with odd characters in it. Nothing was signed. Find out where it comes from." }
+        }
+    }
     $draft = Join-Path $WorkDir 'techlist.json'
-    Save-Text $draft (Invoke-Api 'GET' '/api/v1/admin/techlist-draft' -Expect 200).Text
-    $techs = @((Read-Json $draft).techs)
+    Save-Json $draft ([pscustomobject]@{
+            seq = $(if ($list) { $list.seq + 1 } else { 1 }); issued_at = $now - 60; expires_at = $now + 30 * $Day; techs = $techs })
     $before = @(if ($list) { $list.techs })
     if ($techs.Count -eq 0 -and $before.Count -eq 0) { Warn 'No technician has registered a hardware key yet, so nobody can run scripts. Register one in the PSA (Profile > Hardware keys), then start this guide again.' }
     else {
@@ -892,7 +908,7 @@ function Step-Sign($Build, [string]$Version) {
             foreach ($c in $changes) { Say "  $c" $(if ($c -match '^\S ') { 'Yellow' } else { 'Gray' }) }
             if (-not (Ask 'Do you know who made each of these changes, and are they right?' $false)) { throw 'Nothing was signed. Find out where the change comes from: this list decides who can control every PC.' }
         }
-        if ($changes.Count -gt 0 -or -not $list -or $list.expires_at -lt $now + 10 * $Day) {
+        if ($changes.Count -gt 0 -or -not $list -or $list.expires_at -lt $now + 10 * $Day -or $list.expires_at -gt $now + 31 * $Day) {
             $about = "Who may open a shell or run a script, valid for 30 days: $($techs.Count) technician(s), $(if ($changes.Count -gt 0) { 'with the changes above' } else { 'no changes' })."
             $documents += New-Document 'techlist' 'techlist' $draft $CatalogKey 'techlist' $about
         }
@@ -904,7 +920,7 @@ function Step-Sign($Build, [string]$Version) {
         Save-Json $draft ([pscustomobject]@{
                 seq = $script:LatestSeq + 1; version = $Version; issued_at = $now - 60; expires_at = $now + 365 * $Day
                 artifacts = @([pscustomobject]@{ platform = 'windows-x86_64'; sha256 = $hash; size = (Get-Item -LiteralPath $Build.Agent).Length; name = 'rmm-agent.exe' }) })
-        $documents += New-Document 'release' "release-$Version" $draft $ReleaseKey 'release' "Agent $Version, built from commit $($Build.Commit.Substring(0, 12)), SHA-256 $($hash.Substring(0, 16))..."
+        $documents += New-Document 'release' "release-$Version" $draft $ReleaseKey 'release' "Agent $Version, release number $($script:LatestSeq + 1), built from commit $($Build.Commit.Substring(0, 12)), SHA-256 $($hash.Substring(0, 16))..."
     }
     foreach ($d in $script:Chosen) {
         $about = if ($d.About) { $d.About } else { $Optional[$d.Id] }
@@ -955,6 +971,7 @@ function Step-Sign($Build, [string]$Version) {
         Publish-Trust 'release' $release[0].Out
         if ((Get-Api '/api/v1/admin/rollout').latest_release.version -ne $Version) { throw "The server does not offer agent $Version yet." }
         Set-Setting 'releasing' $null
+        Set-Setting 'seen_release' ($script:LatestSeq + 1)
         Note "Install this on PCs that already have the agent: $($Build.Msi)"
     }
     foreach ($d in $documents | Where-Object { $_.Kind -eq 'definition' }) {
