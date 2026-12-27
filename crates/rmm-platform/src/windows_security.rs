@@ -246,7 +246,8 @@ impl Drop for Com {
 }
 
 /// Talk to a WMI proxy encrypted and as this account; the BitLocker provider
-/// refuses anything less.
+/// refuses anything less. COM keeps these settings per interface, so pass the
+/// interface that is called itself, never the result of a `cast`.
 fn secure_proxy(proxy: &IUnknown) -> ::windows::core::Result<()> {
     // SAFETY: `proxy` is a live COM proxy; no authentication data is passed.
     unsafe {
@@ -288,7 +289,7 @@ impl<'a> Wmi<'a> {
                 None,
             )
         }?;
-        secure_proxy(&services.cast()?)?;
+        secure_proxy((&services).into())?;
         Ok(Self {
             services,
             _com: com,
@@ -308,10 +309,7 @@ impl<'a> Wmi<'a> {
             )
         }
         .map_err(|e| failed(what, &e))?;
-        found
-            .cast()
-            .and_then(|p| secure_proxy(&p))
-            .map_err(|e| failed(what, &e))?;
+        secure_proxy((&found).into()).map_err(|e| failed(what, &e))?;
         let mut row = [None];
         let mut count = 0u32;
         // SAFETY: `row` and `count` are valid for writes during the call.
@@ -733,6 +731,8 @@ mod tests {
         let c = collect();
         println!("{c:#?}");
         assert_eq!(c.check(), Ok(()));
+        // An administrator may read everything here.
+        assert!(!format!("{c:?}").contains("0x80041003"), "access denied");
         // These need no optional feature and no special rights.
         assert!(c.uac.value.is_some(), "{:?}", c.uac);
         assert!(c.tpm.value.is_some(), "{:?}", c.tpm);
