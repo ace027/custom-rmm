@@ -57,6 +57,8 @@ A time limit ends the script and the programs it started. It limits the script, 
 
 Only someone who may open a SYSTEM shell on the device: they have a registered hardware key, the client is assigned to them, and they are on the signed technician list with that client. Admins need this too. The PSA also refuses managers.
 
+The PSA shows the full script text before a run. Every technician can read the text of a signed action through the API, so never put a secret in a script.
+
 ## When the agent stops during a script
 
 The run is reported as `failed` with "the agent stopped while this action was running". Neither the script nor the rollback runs again. Check the device by hand.
