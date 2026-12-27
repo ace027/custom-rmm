@@ -21,7 +21,14 @@ Use one server for each app, so that a break-in on one does not open the other.
 - One of these ways in, which the setup asks about. You can switch later with `sudo mspctl tunnel on` or `off`.
   - **Cloudflare tunnel:** your domain is managed at Cloudflare (the free plan is enough). No port has to be open, on your own hardware or in Azure.
   - **Ports:** a DNS name that points at the server, and ports 80 and 443 reachable from the internet. The certificate needs both, and client PCs connect to 443.
-- The Entra apps ([entra-setup.md](entra-setup.md)).
+- The Microsoft sign-in apps. As an Entra administrator, open [Azure Cloud Shell](https://shell.azure.com) (Bash) and run:
+
+  ```sh
+  curl -fsSLO https://github.com/ace027/custom-rmm/releases/latest/download/microsoft-setup.py
+  python3 microsoft-setup.py
+  ```
+
+  It creates three apps for production, gives you the RMM's admin role, and prints one line for each server to paste during the setup. The servers never get your administrator rights. [entra-setup.md](entra-setup.md) says what the apps are, and how to make them by hand.
 
 ## Install
 

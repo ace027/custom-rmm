@@ -456,6 +456,20 @@ class Kit:
         self.write_env(app, values)
         return missing
 
+    def paste(self, app, seq, line):
+        """Take the answers that microsoft-setup.py prints as one line."""
+        if not line:
+            return
+        try:
+            answers = json.loads(base64.urlsafe_b64decode(line))
+            allowed = {s["name"]: s.get("pattern", ".+") for s in self.spec(app, seq)["settings"] if "ask" in s}
+            ok = all(re.fullmatch(allowed[name], value) for name, value in answers.items())
+        except (ValueError, KeyError, TypeError, AttributeError):
+            ok = False
+        if not ok:
+            raise Problem(f"that is not the line for {app}. Nothing was saved. Run: sudo mspctl setup {app}")
+        self.write_env(app, {**self.read_env(app), **answers})
+
     def change(self, app, name, prompts):
         """Ask for one setting again and restart what uses it."""
         seq = self.state(app)["current"]
@@ -1148,6 +1162,12 @@ def setup_app(kit, app, prompts):
             kit.facts(app, seq)
         return prompts.setting(s)
 
+    if prompts.answers is None and any(
+        s.get("required") and "ENTRA" in s["name"] and not kit.read_env(app).get(s["name"])
+        for s in kit.spec(app, seq)["settings"]
+    ):
+        say("\nIf you ran microsoft-setup.py, paste its line for this server. It will not show on screen.")
+        kit.paste(app, seq, getpass.getpass("Line, or Enter to answer one by one: ").strip())
     missing = kit.settle(app, seq, ask)
     entry["port"] = kit.spec(app, seq)["port"]
     kit.save_config(config)
