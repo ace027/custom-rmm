@@ -10,7 +10,7 @@ use axum::http::{Request, StatusCode};
 use ed25519_dalek::{Signer, SigningKey};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rmm_api::auth::{AuthConfig, Authenticator, DEV_ISSUER, rsa_private_der_from_pem};
-use rmm_api::patch_scheduler::{scan_apps, tick};
+use rmm_api::patch_scheduler::{scan_apps, start, tick};
 use rmm_api::{AppState, TrustRoots};
 use rmm_db::patch::{ScanUpdate, apply_scan};
 use rmm_db::patch_run::{RunReport, finish};
@@ -492,6 +492,26 @@ async fn a_schedule_installs_nothing_until_an_admin_confirms_it(pool: PgPool) {
     assert_eq!(tick(&ctx.state).await.unwrap(), 0, "site not confirmed");
     ctx.schedule(5, json!({"site_id": site})).await;
     assert_eq!(tick(&ctx.state).await.unwrap(), 1);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_change_after_the_lookup_still_stops_the_start(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let start = || async { start(&ctx.state, ctx.device).await.unwrap() };
+    ctx.decide("approved", &[("windows", W1)]).await;
+    ctx.schedule(5, json!({"confirm_install": false})).await;
+    assert!(!start().await, "not confirmed");
+    ctx.schedule(5, json!({"enabled": false})).await;
+    assert!(!start().await, "switched off");
+    ctx.schedule(-30, json!({})).await;
+    assert!(!start().await, "window moved");
+    ctx.schedule(5, json!({})).await;
+    ctx.decide("declined", &[("windows", W1)]).await;
+    assert!(!start().await, "declined");
+    assert_eq!(ctx.count("select count(*) from tenant.patch_run").await, 0);
+    ctx.decide("approved", &[("windows", W1)]).await;
+    assert!(start().await);
+    assert!(!start().await, "already under way");
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]

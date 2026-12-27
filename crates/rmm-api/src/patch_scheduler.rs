@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use rmm_db::drafts;
-use rmm_db::patch_run::{self, ApprovedUpdate, DueDevice};
+use rmm_db::patch_run::{self, ApprovedUpdate};
 use rmm_db::repo::{self, Tx};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_proto::patch::{COLLECT_UPDATES_WINGET, MAX_RUN_UPDATES, Source, valid_key};
@@ -108,7 +108,7 @@ pub async fn tick(state: &AppState) -> Result<usize, ApiError> {
     if !mine {
         return Ok(0);
     }
-    let due = patch_run::due(&mut lock).await?;
+    let due = patch_run::due(&mut lock, None).await?;
     if due.is_empty() {
         return Ok(0);
     }
@@ -118,7 +118,7 @@ pub async fn tick(state: &AppState) -> Result<usize, ApiError> {
     }
     let (mut started, mut failed) = (0, 0);
     for device in &due {
-        match start(state, device).await {
+        match start(state, device.device_id).await {
             Ok(true) => started += 1,
             Ok(false) => {}
             // The device cannot run it (an old agent, or it changed since).
@@ -201,19 +201,22 @@ fn select(all: Vec<ApprovedUpdate>) -> (Vec<ApprovedUpdate>, String, String) {
     (picked, windows, winget)
 }
 
-/// Start installing on one device; false when there is nothing to do or a run
-/// is already under way.
-async fn start(state: &AppState, d: &DueDevice) -> Result<bool, ApiError> {
+/// Start installing on one device; false when it is not due (any more).
+pub async fn start(state: &AppState, device_id: Uuid) -> Result<bool, ApiError> {
     let mut tx = begin_scoped(&state.pool, &scope(), ACTOR).await?;
+    // Everything is read again: with many devices the lookup can be minutes
+    // old, and the schedule may have been changed or switched off since.
+    let Some(d) = patch_run::due(&mut tx, Some(device_id)).await?.pop() else {
+        return Ok(false);
+    };
     let agent = issuable_agent(&mut tx, d.agent_id).await?;
-    // Read again: a decision may have changed since the lookup.
     let (updates, windows, winget) =
         select(patch_run::approved_updates(&mut tx, d.device_id).await?);
     if updates.is_empty() && !d.restart_allowed {
         return Ok(false);
     }
     let run_id = Uuid::new_v4();
-    if !patch_run::insert(&mut tx, run_id, d, &updates).await? {
+    if !patch_run::insert(&mut tx, run_id, &d, &updates).await? {
         return Ok(false);
     }
     let params = install_params(

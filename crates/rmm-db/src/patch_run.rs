@@ -43,8 +43,9 @@ pub struct DueDevice {
 /// Online devices of active clients inside an open window of an enabled and
 /// confirmed schedule, with an approved update (or an allowed restart that is waiting),
 /// and without a run in this window. A run the agent never started does not
-/// count, up to a few times. Those with the least time left come first.
-pub async fn due(tx: &mut Tx<'_>) -> Result<Vec<DueDevice>> {
+/// count, up to a few times. Those with the least time left come first. With
+/// `only`, looks at that device alone.
+pub async fn due(tx: &mut Tx<'_>, only: Option<Uuid>) -> Result<Vec<DueDevice>> {
     Ok(sqlx::query_as(
         "select d.id as device_id, a.id as agent_id, d.client_id, d.os_family,
                 a.version as agent_version, w.starts_at as window_starts_at,
@@ -65,6 +66,7 @@ pub async fn due(tx: &mut Tx<'_>) -> Result<Vec<DueDevice>> {
              p.days, p.start_time, p.duration_minutes, p.timezone, now()) w
              on w.starts_at <= now() and w.ends_at >= now() + make_interval(mins => $1)
          where d.status = 'active' and d.os_family = 'windows' and d.offline_since is null
+           and ($3::uuid is null or d.id = $3)
            and (exists (select 1 from tenant.device_update_state s
                         where s.device_id = d.id and s.state in ('approved', 'approved_by_rule')
                           and (s.source <> 'winget' or p.winget_enabled))
@@ -81,6 +83,7 @@ pub async fn due(tx: &mut Tx<'_>) -> Result<Vec<DueDevice>> {
     )
     .bind(MIN_LEFT_MINUTES)
     .bind(MAX_ATTEMPTS)
+    .bind(only)
     .fetch_all(&mut **tx)
     .await?)
 }
