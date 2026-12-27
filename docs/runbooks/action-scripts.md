@@ -34,7 +34,7 @@ It runs in Windows PowerShell 5.1 as SYSTEM, without a window, input or a profil
   ```
 
 - **Leave `retries` at 0 unless the script is safe to repeat.** A retry runs the whole script again, also after a timeout, in the same work folder.
-- **Do not redirect a program's error output** (`2>&1`, `2>$null`). With this first line, Windows PowerShell can end the script even when the program succeeded.
+- **Do not redirect a program's error output** (`2>&1`, `2>$null`). With this first line, Windows PowerShell ends the script when the program writes to it, even if the program succeeds.
 - `param(...)` and `using` do not work, because they would have to come first.
 - **Parameters are variables:** `days_old` arrives as `$env:RMM_PARAM_DAYS_OLD`, always as text. An optional parameter that was not filled in is not set.
 - **Never run a parameter as code**, for example with `Invoke-Expression` or `powershell -Command`. The person who runs the action types it.
