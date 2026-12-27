@@ -12,7 +12,7 @@ Agents on Windows report how each device is set up: drive encryption, TPM, Secur
 
 | Setting | Read from | Limits |
 | --- | --- | --- |
-| `encryption` | BitLocker, Windows drive only | Other encryption products are not seen. `protected: false` with `state: encrypted` means that protection is suspended |
+| `encryption` | BitLocker, Windows drive only | Other encryption products are not seen. `protected: false` with `state: encrypted` means that protection is suspended. On Windows Server BitLocker is an optional feature; without it the value is null and `error` says that it is probably not installed |
 | `tpm` | TPM Base Services | |
 | `secure_boot` | Firmware type and registry | Off on a device without UEFI |
 | `antivirus` | Windows Security Center; on Windows Server, Microsoft Defender | On a server only Defender is seen (`source: defender`). If it is off, another product may still be protecting the server |

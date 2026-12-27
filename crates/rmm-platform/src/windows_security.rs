@@ -52,8 +52,8 @@ use ::windows::Win32::System::TpmBaseServices::{
 use ::windows::Win32::System::Variant::{VARIANT, VT_EMPTY, VT_NULL};
 use ::windows::Win32::System::Wmi::{
     IWbemClassObject, IWbemLocator, IWbemServices, WBEM_E_INVALID_NAMESPACE,
-    WBEM_FLAG_CONNECT_USE_MAX_WAIT, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY,
-    WBEM_GENERIC_FLAG_TYPE, WbemLocator,
+    WBEM_E_PROVIDER_LOAD_FAILURE, WBEM_FLAG_CONNECT_USE_MAX_WAIT, WBEM_FLAG_FORWARD_ONLY,
+    WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE, WbemLocator,
 };
 use ::windows::core::{BSTR, IUnknown, Interface, PCWSTR, PWSTR, w};
 
@@ -375,18 +375,23 @@ fn flag(object: &IWbemClassObject, name: PCWSTR) -> Option<bool> {
 // -------------------------------------------------------------- encryption
 
 fn encryption(com: &Com, server: bool) -> Read<Encryption> {
-    let namespace = "ROOT\\CIMV2\\Security\\MicrosoftVolumeEncryption";
-    let wmi = match Wmi::connect(com, namespace) {
-        Ok(w) => w,
-        // BitLocker is an optional feature of Windows Server.
-        Err(e) if server && e.code().0 == WBEM_E_INVALID_NAMESPACE.0 => {
-            return Ok(Encryption {
-                protected: false,
-                state: Some(EncryptionState::Decrypted),
-            });
+    bitlocker(com).map_err(|e| {
+        // BitLocker is an optional feature of Windows Server. This is not
+        // "not encrypted": removing the feature does not decrypt a drive.
+        let absent = [WBEM_E_INVALID_NAMESPACE, WBEM_E_PROVIDER_LOAD_FAILURE]
+            .iter()
+            .any(|c| e.ends_with(&format!("({:#010x})", c.0)));
+        if server && absent {
+            format!("BitLocker is probably not installed on this server; {e}")
+        } else {
+            e
         }
-        Err(e) => return Err(failed("open BitLocker", &e)),
-    };
+    })
+}
+
+fn bitlocker(com: &Com) -> Read<Encryption> {
+    let wmi = Wmi::connect(com, "ROOT\\CIMV2\\Security\\MicrosoftVolumeEncryption")
+        .map_err(|e| failed("open BitLocker", &e))?;
     let drive = std::env::var("SystemDrive")
         .ok()
         .filter(|d| matches!(d.as_bytes(), [l, b':'] if l.is_ascii_alphabetic()))
@@ -733,6 +738,16 @@ mod tests {
         assert_eq!(c.check(), Ok(()));
         // An administrator may read everything here.
         assert!(!format!("{c:?}").contains("0x80041003"), "access denied");
+        // Read, or missing for a reason that a person can act on.
+        assert!(
+            c.encryption.value.is_some()
+                || c.encryption
+                    .error
+                    .as_deref()
+                    .is_some_and(|e| e.starts_with("BitLocker is probably not installed")),
+            "{:?}",
+            c.encryption
+        );
         // These need no optional feature and no special rights.
         assert!(c.uac.value.is_some(), "{:?}", c.uac);
         assert!(c.tpm.value.is_some(), "{:?}", c.tpm);
