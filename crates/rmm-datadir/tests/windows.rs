@@ -24,6 +24,8 @@ fn icacls(path: &Path, args: &[&str]) {
 /// Owner and access list as SDDL.
 fn sddl(path: &Path) -> String {
     let out = Command::new("powershell")
+        // Set by a PowerShell 7 parent, whose modules Windows PowerShell cannot load.
+        .env_remove("PSModulePath")
         .args(["-NoProfile", "-NonInteractive", "-Command"])
         .arg(format!(
             "(Get-Acl -LiteralPath '{}').GetSecurityDescriptorSddlForm('Owner,Access')",
