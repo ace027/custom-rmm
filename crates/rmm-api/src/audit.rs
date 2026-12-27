@@ -67,7 +67,27 @@ pub struct AuditPage {
     pub next_cursor: Option<String>,
 }
 
-fn item(r: AuditRow) -> AuditItem {
+/// Replace the data of every registry value in the detail of a `tools.` event
+/// by `"hidden": true`. The path, value name, type and size stay.
+fn hide_registry_data(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            if o.remove("data").is_some() {
+                o.insert("hidden".into(), true.into());
+            }
+            o.values_mut().for_each(hide_registry_data);
+        }
+        Value::Array(a) => a.iter_mut().for_each(hide_registry_data),
+        _ => {}
+    }
+}
+
+/// The event as this caller may see it: registry data can hold secrets, so
+/// only admins get it, as with shell recordings.
+fn item(mut r: AuditRow, admin: bool) -> AuditItem {
+    if !admin && r.action.starts_with("tools.") {
+        hide_registry_data(&mut r.detail);
+    }
     AuditItem {
         id: r.id,
         at: r.at.to_rfc3339(),
@@ -105,7 +125,8 @@ fn filter_tag(parts: &[Option<String>]) -> [u8; 32] {
 }
 
 /// Read the audit log, newest first. Admin sees every event; Technician and
-/// Integration callers see only events of their clients. The read is audited.
+/// Integration callers see only events of their clients, and `"hidden": true` in
+/// place of the registry data in `tools.` events. The read is audited.
 #[utoipa::path(
     get,
     path = "/api/v1/audit",
@@ -135,6 +156,7 @@ pub async fn list_audit(
         Scope::Service(_) => AuditScope::All,
         Scope::Clients(list) => AuditScope::Clients(list.clone()),
     };
+    let admin = matches!(scope, AuditScope::All);
     let tag = filter_tag(&[
         q.client_id.map(|v| v.to_string()),
         q.action.clone(),
@@ -187,7 +209,7 @@ pub async fn list_audit(
         _ => None,
     };
     Ok(Json(AuditPage {
-        items: rows.into_iter().map(item).collect(),
+        items: rows.into_iter().map(|r| item(r, admin)).collect(),
         next_cursor,
     }))
 }

@@ -459,12 +459,14 @@ impl ReplayCache for Replay {
 #[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn out_of_scope_technician_gets_403(pool: PgPool) {
     let ctx = setup(pool).await;
-    let (s, _) = grant(&ctx, json!({"shell": "sh"})).await;
-    assert_eq!(
-        s,
-        StatusCode::FORBIDDEN,
-        "technician has no client assigned"
-    );
+    for shell in ["sh", "tools"] {
+        let (s, _) = grant(&ctx, json!({"shell": shell})).await;
+        assert_eq!(
+            s,
+            StatusCode::FORBIDDEN,
+            "technician has no client assigned"
+        );
+    }
     // An unknown agent answers the same: no existence oracle.
     let (s, _) = post(
         &ctx,

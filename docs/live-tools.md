@@ -98,5 +98,10 @@ A request that cannot be audited is refused. `unknown` means the connection to
 the device was lost before it answered; the change may have been made. If the
 API itself stopped meanwhile, the request has no result event at all.
 
-Lists and reads are not audited. Registry values can hold secrets, and the
-values changed are in the audit log, so treat it as sensitive.
+Lists and reads are not audited.
+
+**Registry data is for admins only.** Registry values can hold secrets, so
+technicians and the PSA's app login get `"hidden": true` in place of `data`, in
+`params.value` as well as in `before` and `after`. The path, value name, type and
+size stay visible. The log itself keeps the data, so treat the database and its
+backups as sensitive.
