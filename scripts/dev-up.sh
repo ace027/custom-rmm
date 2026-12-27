@@ -127,6 +127,7 @@ upload() { # <path> <file>
 upload /api/v1/trust/manifest deploy/dev/trust/manifest.env
 upload /api/v1/trust/revocations deploy/dev/trust/revocations.env
 upload /api/v1/catalog deploy/dev/trust/printing.spooler-restart.env
+upload /api/v1/catalog deploy/dev/trust/patching.install.env
 
 cat <<EOF
 

@@ -20,6 +20,8 @@ The reads accept Admin, Technician and Integration tokens, within their client s
 
 Scans need an agent that supports them. Older agents never send one and refuse the scan command.
 
+The agent scans three minutes after it starts, then once a day, on request and after every installation. It asks the update service Windows itself is set to use: Windows Update, Microsoft Update or a WSUS server. A failed scan is repeated after two hours. Hidden updates are not listed, and neither are updates that only wait for a restart.
+
 ## Approvals and schedules
 
 An update may be installed on a device only when it is approved **and** the client has an enabled schedule. A client starts with neither.
@@ -51,7 +53,15 @@ Once a minute the API looks for devices that are due and sends each the signed a
 - it misses an approved update (app updates count only with `winget_enabled`), or it waits for a restart and the schedule allows one
 - it has no run in this window yet. A run the device never started is tried again, three times at most
 
-The action only starts the installation. The agent reports the outcome of each update when it is done, on `telemetry.<client>.<agent>.patchrun`. Without a report six hours after the window, the run counts as failed. Removing an approval or a schedule does not stop a run that has started.
+The action only starts the installation. The agent reports the outcome of each update when it is done, on `telemetry.<client>.<agent>.patchrun`. What the agent does by itself:
+
+- It installs one update at a time and starts none in the last 10 minutes of the window. An update that has started is never interrupted, so a slow one can outlast the window.
+- It accepts the licence of an approved update, and refuses updates that ask questions while they install.
+- It restarts only if the schedule allows it and a five-minute warning still fits in the window. Programs that are open then are closed. Otherwise the restart stays pending.
+- If the agent stops half way, it reports what was done at the next start and does not carry on. The rest is planned again for the next window.
+- It does not change Windows' own update settings. Windows may still install updates by itself, depending on how it is set up.
+
+Without a report six hours after the window, the run counts as failed. Removing an approval or a schedule does not stop a run that has started.
 
 | Route | Returns |
 | --- | --- |
@@ -77,3 +87,17 @@ Even then no schedule starts by itself. An admin has to confirm each one, so tha
 - To confirm it, `PUT` the schedule with `confirm_install: true`. This is refused (422) while `install_ready` is false, and for a schedule that is not enabled.
 - Later changes keep the confirmation. Switching the schedule off or removing it ends it.
 - A site's schedule needs its own confirmation. Until then the site's devices install nothing, even if the client's schedule is confirmed.
+
+## Try it on one test PC first
+
+No automated test installs a real update on a real PC. Do this once on a Windows test machine you can afford to reinstall, before any client gets a schedule:
+
+1. Make a client that holds only the test PC, and install agent 0.2.0 or later on it.
+2. Wait ten minutes and open the PC's updates. The list should match **Settings > Windows Update > Check for updates**.
+3. Add a schedule for that client with an open window of at least an hour and restarts set to never. Approve one small update and wait two minutes. Nothing may install, because the schedule is not confirmed.
+4. Confirm the schedule. Within a few minutes a run should start, end as `succeeded`, and the update should appear in **Update history** on the PC.
+5. A device installs once per window, so move the start time of the schedule to a few minutes ago; that makes a new window. Approve an update that needs a restart, such as the monthly cumulative update. It should install and leave the PC waiting for a restart, not restart it.
+6. Move the start time again and set restarts to `if_needed`. The PC should show a five-minute warning, restart once, and report no pending restart afterwards.
+7. Disable the schedule, move its start time and approve another update. Check that nothing installs. Enable it again and check that it asks for a new confirmation.
+
+If a step goes wrong, disable the schedule and keep the run's error text and the agent's log.
