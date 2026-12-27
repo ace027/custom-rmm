@@ -130,10 +130,9 @@ icacls.exe '$DataRoot' /grant '${UserName}:(OI)(CI)F' | Out-Null
 Set-Content -LiteralPath '$DataRoot\by-user.txt' -Value 'x'
 "@
     $wrote = Test-Path -LiteralPath (Join-Path $DataRoot 'by-user.txt')
-    Write-Host "  ${When}: owner $owner, other accounts with access $($others.Count), user attempt exit $code"
-    Check "${When}: a standard user cannot get back into the folder" ($code -eq 7 -and -not $wrote) 'the user could write to it'
-    Check "${When}: SYSTEM or Administrators owns the folder" ($owner -in 'S-1-5-18', 'S-1-5-32-544') "owner is $owner"
-    Check "${When}: nobody else has access" ($others.Count -eq 0) "$($others.Count) other entries"
+    Check "${When}: folder access" ($code -eq 7 -and -not $wrote) 'unexpected result'
+    Check "${When}: folder owner" ($owner -in 'S-1-5-18', 'S-1-5-32-544') 'unexpected owner'
+    Check "${When}: folder access list" ($others.Count -eq 0) 'unexpected entries'
 }
 
 if (-not (Test-Path -LiteralPath $Msi)) { throw "MSI not found: $Msi" }
