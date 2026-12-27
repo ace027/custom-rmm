@@ -6517,6 +6517,13 @@
             "type": "string",
             "description": "Hex SHA-256 of the definition payload."
           },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it does to a device, as signed: plain text that may hold line\nbreaks. Null for an action signed without one."
+          },
           "id": {
             "type": "string",
             "description": "Dotted action name."
@@ -6563,6 +6570,7 @@
         "type": "object",
         "description": "Limits the validator applies.",
         "required": [
+          "max_description",
           "max_steps",
           "max_retries",
           "max_timeout_s",
@@ -6581,6 +6589,11 @@
           "lowest_min_agent_version": {
             "type": "string",
             "description": "Oldest `min_agent_version` a new definition may set."
+          },
+          "max_description": {
+            "type": "integer",
+            "description": "Longest `description` in bytes.",
+            "minimum": 0
           },
           "max_params": {
             "type": "integer",

@@ -1,7 +1,8 @@
 {
   "id": "service.restart",
-  "version": 1,
+  "version": 2,
   "title": "Restart a stuck Windows service",
+  "description": "Stops the chosen service, starts it again and checks that it runs. It is briefly unavailable: sound can drop, downloads and printing pause, a scan in progress stops, and an app install from Intune may start over. A service that was stopped is started. Nothing is deleted, waiting print jobs are kept, and the startup type does not change.",
   "capability": "service",
   "reversible": true,
   "max_autonomy": 1,

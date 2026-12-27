@@ -37,6 +37,9 @@ pub struct CatalogItem {
     pub version: u32,
     /// Human-readable title.
     pub title: String,
+    /// What it does to a device, as signed: plain text that may hold line
+    /// breaks. Null for an action signed without one.
+    pub description: Option<String>,
     /// Capability group.
     pub capability: String,
     /// Whether rollback fully undoes the action.
@@ -111,6 +114,7 @@ pub async fn list_catalog(
                 id: d.id,
                 version: d.version,
                 title: d.title,
+                description: Some(d.description).filter(|t| !t.is_empty()),
                 capability: d.capability,
                 reversible: d.reversible,
                 min_agent_version: d.min_agent_version,

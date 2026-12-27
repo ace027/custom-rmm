@@ -137,7 +137,8 @@ fi
 
 defs=(printing.spooler-restart patching.install service.restart)
 for def in "${defs[@]}"; do
-  [[ -f $dir/$def.env ]] || force=1
+  # The copy next to it is the record of what was signed.
+  [[ -f $dir/$def.env ]] && cmp -s "catalog/$def.json" "$dir/$def.json" || force=1
 done
 
 if [[ -z $force && -f $dir/manifest.env && -f $dir/revocations.env ]]; then
@@ -209,6 +210,7 @@ sign sign --type revocations --in "$dir/revocations.json" --backend "file:$dir/c
 for def in "${defs[@]}"; do
   sign sign --type definition --in "catalog/$def.json" --backend "file:$dir/catalog.age" \
     --out "$dir/$def.env" --yes --force >/dev/null 2>&1
+  cp "catalog/$def.json" "$dir/$def.json"
 done
 log "signed manifest, revocations and definitions (seq $seq)"
 echo "ROOT_PUBKEYS=$root_pub"

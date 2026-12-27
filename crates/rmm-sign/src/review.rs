@@ -177,6 +177,9 @@ pub fn review(a: &ReviewArgs) -> Result<()> {
     if def.platforms.is_empty() {
         eprintln!("WARNING: no platforms are listed, so any device may run this action.");
     }
+    if def.description.is_empty() {
+        eprintln!("WARNING: no description, so technicians will not see what this action does.");
+    }
     match (&store, &req.previous) {
         (Err(e), _) => eprintln!(
             "WARNING: trust manifest not accepted: {}",
@@ -251,6 +254,7 @@ const FIELDS: &[&str] = &[
     "id",
     "version",
     "title",
+    "description",
     "capability",
     "reversible",
     "max_autonomy",
@@ -338,7 +342,8 @@ mod tests {
 
     #[test]
     fn every_field_is_rendered() {
-        let def: Definition = serde_json::from_str(SPOOLER).unwrap();
+        let mut def: Definition = serde_json::from_str(SPOOLER).unwrap();
+        def.description = "Stops it.\nid: \"other\"".into();
         let text = render(&def).unwrap();
         let Value::Object(map) = serde_json::to_value(&def).unwrap() else {
             panic!("not an object");
@@ -351,6 +356,7 @@ mod tests {
             "files.quarantine",
             "retries: 2",
             "\"spool\"",
+            "description: text, 2 lines\n     1 | Stops it.\n     2 | id: \"other\"\n",
         ] {
             assert!(text.contains(want), "missing {want} in {text}");
         }

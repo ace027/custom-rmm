@@ -145,6 +145,11 @@ pub struct Definition {
     pub version: u32,
     /// Human-readable title.
     pub title: String,
+    /// What it does to a device, for the technician about to run it: what it
+    /// stops, deletes or resets. Left out of the encoding when empty, for the
+    /// same reason as `platforms`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
     /// Capability group the action needs.
     pub capability: String,
     /// Whether rollback fully undoes the action.
