@@ -81,6 +81,13 @@ Actions > **Release server** > Run workflow. It builds the image, tests an insta
 
 To ask for a second look before publishing, add yourself as a required reviewer under Settings > Environments > production.
 
+### The agent
+
+1. Once: put the public key of the offline root key in the repository variable `RMM_ROOT_PUBKEYS` (Settings > Secrets and variables > Actions > Variables).
+2. Actions > **Build agent** > Run workflow, with the new version.
+3. Download the `agent` file from the finished run and check where it came from: `gh attestation verify rmm-agent.exe --repo ace027/custom-rmm`, and the same for the MSI.
+4. Sign and publish it with the release YubiKey (`release.md`). Nothing reaches a PC before that.
+
 ## What an update does
 
 1. **Checks** that the release was signed by this repository's release workflow on `main`, is newer than the running one, and was not undone here before. Every file must match the signed list.
