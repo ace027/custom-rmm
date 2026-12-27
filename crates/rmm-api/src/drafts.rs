@@ -26,7 +26,7 @@ use sqlx::types::{JsonValue, Uuid};
 use utoipa::ToSchema;
 
 use crate::actions::{check_definition, decode_content_id, load_trust};
-use crate::auth::{Admin, RequireRole};
+use crate::auth::{Admin, RequireRole, Technician};
 use crate::state::AppState;
 use crate::{ApiError, ErrorBody};
 
@@ -435,7 +435,8 @@ pub async fn list_blocks(
     }))
 }
 
-/// Read one stored definition with its steps.
+/// Read one stored definition with its steps. Technicians can read it too, so
+/// that they see the text of a script before they run it.
 #[utoipa::path(
     get,
     path = "/api/v1/catalog/{content_id}",
@@ -444,14 +445,14 @@ pub async fn list_blocks(
     responses(
         (status = 200, description = "The definition", body = DefinitionBody),
         (status = 401, description = "Not authenticated", body = ErrorBody),
-        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
+        (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
         (status = 404, description = "Unknown definition", body = ErrorBody),
         (status = 422, description = "Not a content id", body = ErrorBody)
     )
 )]
 pub async fn get_definition(
     State(state): State<AppState>,
-    RequireRole(claims, _): RequireRole<Admin>,
+    RequireRole(claims, _): RequireRole<Technician>,
     Path(content_id): Path<String>,
 ) -> Result<Json<DefinitionBody>, ApiError> {
     let id = decode_content_id(&content_id)?;

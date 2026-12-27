@@ -2062,7 +2062,7 @@
         "tags": [
           "drafts"
         ],
-        "summary": "Read one stored definition with its steps.",
+        "summary": "Read one stored definition with its steps. Technicians can read it too, so\nthat they see the text of a script before they run it.",
         "operationId": "get_definition",
         "parameters": [
           {
@@ -2097,7 +2097,7 @@
             }
           },
           "403": {
-            "description": "Missing RMM.Admin",
+            "description": "Integration identity or missing RMM.Admin/RMM.Technician",
             "content": {
               "application/json": {
                 "schema": {

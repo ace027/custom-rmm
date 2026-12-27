@@ -527,15 +527,33 @@ async fn block_list_describes_the_form(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn technicians_read_a_signed_definition(pool: PgPool) {
+    let app = setup(pool).await;
+    upload_two(&app).await;
+    let (_, b) = get(&app, "/api/v1/catalog", Some(tech())).await;
+    let items: Vec<Value> = serde_json::from_slice(&b).unwrap();
+    let path = format!("/{}", items[0]["content_id"].as_str().unwrap());
+    for who in [admin(), tech()] {
+        let (s, b) = api(&app, "GET", &path, who, json!({})).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b["definition"]["id"], "printing.spooler-restart");
+        assert_eq!(b["definition"]["version"], 2);
+        assert!(b.get("envelope").is_none() && b.get("sigs").is_none());
+    }
+    for who in [psa(), bearer(json!({"roles": []}))] {
+        let (s, _) = api(&app, "GET", &path, who, json!({})).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn authoring_is_admin_only(pool: PgPool) {
     let app = setup(pool).await;
     let d = new_draft(&app, spooler()).await;
-    let any = "0".repeat(64);
     let def = json!({"definition": {}, "revision": 1, "reason": "x"});
     let sub = |s: &str| format!("{d}/{s}");
     for (m, p) in [
         ("GET", "/blocks".to_owned()),
-        ("GET", format!("/{any}")),
         ("GET", "/drafts".to_owned()),
         ("POST", "/drafts".to_owned()),
         ("GET", d.clone()),
