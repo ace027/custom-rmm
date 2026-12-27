@@ -12,7 +12,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use rmm_platform::cleanup::{self, Area, Cleaned, Roots};
+use rmm_platform::cleanup::{self, Area, Cleaned, Cleaner, Roots};
 use rmm_platform::quarantine;
 use rmm_platform::scripts::Scripts;
 use rmm_platform::services::{ServiceState, Services};
@@ -162,7 +162,7 @@ pub struct PlatformBlocks {
     quarantine_base: PathBuf,
     patching: Option<Patching>,
     scripts: ScriptRuns,
-    clean: Option<Roots>,
+    clean: Option<Cleaner>,
 }
 
 impl PlatformBlocks {
@@ -204,7 +204,7 @@ impl PlatformBlocks {
     /// block fails.
     #[must_use]
     pub fn with_clean(mut self, roots: Option<Roots>) -> Self {
-        self.clean = roots;
+        self.clean = roots.map(Cleaner::new);
         self
     }
 
@@ -376,7 +376,7 @@ impl BlockRunner for PlatformBlocks {
                     }
                     _ => return Err("argument older_than_days must be an integer".into()),
                 };
-                let roots = self
+                let cleaner = self
                     .clean
                     .as_ref()
                     .ok_or("cleaning is not available on this device")?;
@@ -385,7 +385,7 @@ impl BlockRunner for PlatformBlocks {
                     preview,
                     deadline: ctx.deadline.min(Instant::now() + timeout_arg(args)?),
                 };
-                let done = cleanup::clean(roots, area, opts).map_err(|e| e.to_string())?;
+                let done = cleaner.clean(area, opts).map_err(|e| e.to_string())?;
                 Ok(BlockOutput {
                     snapshot: None,
                     detail: cleaned(area, days, preview, &done),

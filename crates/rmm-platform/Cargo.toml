@@ -40,6 +40,12 @@ windows = { workspace = true, features = [
     "Win32_UI_Shell",
 ] }
 
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = [
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+] }
+
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }
 

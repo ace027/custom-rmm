@@ -11,12 +11,18 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::PlatformError;
 
 /// Deepest folder level that is looked at.
 const MAX_DEPTH: usize = 64;
+
+/// How long after its deadline a run may take to say what it did.
+const GRACE: Duration = Duration::from_secs(5);
 
 /// What can be cleaned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,15 +204,90 @@ pub struct Options {
     pub deadline: Instant,
 }
 
-struct Run {
+/// Cleans on a thread of its own, one run at a time, so that a caller gets its
+/// answer soon after the deadline.
+#[derive(Debug, Clone)]
+pub struct Cleaner {
+    roots: Roots,
+    busy: Arc<AtomicBool>,
+}
+
+/// Marks the cleaner free again when a run ends, however it ends.
+struct Busy(Arc<AtomicBool>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+impl Cleaner {
+    /// Cleans the areas below `roots`.
+    pub fn new(roots: Roots) -> Self {
+        Self {
+            roots,
+            busy: Arc::default(),
+        }
+    }
+
+    /// Delete the old files of `area`. Files that cannot be deleted are
+    /// counted, not an error. Nothing is deleted after the deadline.
+    pub fn clean(&self, area: Area, opts: Options) -> Result<Cleaned, PlatformError> {
+        let roots = self.roots.clone();
+        self.run(opts.deadline + GRACE, move |so_far| {
+            clean(&roots, area, opts, so_far)
+        })
+    }
+
+    /// Wait for `job` until `end`, then answer with what it had done so far.
+    fn run<F>(&self, end: Instant, job: F) -> Result<Cleaned, PlatformError>
+    where
+        F: FnOnce(&Mutex<Cleaned>) -> Result<Cleaned, PlatformError> + Send + 'static,
+    {
+        if self.busy.swap(true, Ordering::AcqRel) {
+            return Err(PlatformError::Refused(
+                "an earlier cleaning has not ended yet; try again later".into(),
+            ));
+        }
+        let busy = Busy(self.busy.clone());
+        let so_far = Arc::new(Mutex::new(Cleaned::default()));
+        let (tx, rx) = mpsc::channel();
+        let shared = so_far.clone();
+        std::thread::Builder::new()
+            .name("clean".into())
+            .spawn(move || {
+                let result = job(&shared);
+                // Free before the answer, so that the next step can start.
+                drop(busy);
+                let _ = tx.send(result);
+            })
+            .map_err(|e| PlatformError::Os(e.to_string()))?;
+        match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            Ok(result) => result,
+            Err(RecvTimeoutError::Timeout) => Ok(Cleaned {
+                cut_short: true,
+                ..*so_far.lock().unwrap_or_else(PoisonError::into_inner)
+            }),
+            Err(RecvTimeoutError::Disconnected) => {
+                Err(PlatformError::Os("the cleaning stopped early".into()))
+            }
+        }
+    }
+}
+
+struct Run<'a> {
     cutoff: SystemTime,
     opts: Options,
     done: Cleaned,
+    so_far: &'a Mutex<Cleaned>,
 }
 
-/// Delete the old files of `area`. Files that cannot be deleted are counted,
-/// not an error.
-pub fn clean(roots: &Roots, area: Area, opts: Options) -> Result<Cleaned, PlatformError> {
+fn clean(
+    roots: &Roots,
+    area: Area,
+    opts: Options,
+    so_far: &Mutex<Cleaned>,
+) -> Result<Cleaned, PlatformError> {
     let days = opts.days.max(area.min_days());
     let cutoff = SystemTime::now()
         .checked_sub(Duration::from_secs(u64::from(days) * 86_400))
@@ -215,6 +296,7 @@ pub fn clean(roots: &Roots, area: Area, opts: Options) -> Result<Cleaned, Platfo
         cutoff,
         opts,
         done: Cleaned::default(),
+        so_far,
     };
     for root in roots.folders(area) {
         if area == Area::RecycleBin {
@@ -226,7 +308,7 @@ pub fn clean(roots: &Roots, area: Area, opts: Options) -> Result<Cleaned, Platfo
     Ok(run.done)
 }
 
-impl Run {
+impl Run<'_> {
     fn late(&mut self) -> bool {
         self.done.cut_short |= Instant::now() >= self.opts.deadline;
         self.done.cut_short
@@ -257,13 +339,16 @@ impl Run {
         if !looked.is_ok_and(|m| cutoff.is_none_or(|c| older(&m, c))) {
             return;
         }
-        match remove(path, root, Kind::File, cutoff, self.opts.preview) {
+        match remove(path, root, Kind::File, cutoff, self.opts) {
             Ok(size) => {
                 self.done.files += 1;
                 self.done.bytes += size;
             }
+            // Time may have run out during this file.
+            Err(_) if self.late() => {}
             Err(_) => self.done.kept += 1,
         }
+        *self.so_far.lock().unwrap_or_else(PoisonError::into_inner) = self.done;
     }
 
     /// One user's bin. A deleted item is `$R<name>`, and `$I<name>` is a note
@@ -286,28 +371,32 @@ impl Run {
             if is_folder(&item) {
                 self.tree(bin, &item, None, 0);
                 if !self.opts.preview {
-                    remove_folders(bin, &item, 0);
+                    remove_folders(bin, &item, self.opts, 0);
                 }
             } else if item.symlink_metadata().is_ok() {
                 self.file(bin, &item, None);
             }
-            // Without its note an item that stayed would be invisible.
-            if !self.opts.preview && item.symlink_metadata().is_err() {
-                let _ = remove(&e.path(), bin, Kind::File, Some(self.cutoff), false);
+            // Without its note an item that stayed would be invisible, so the
+            // item must be known to be gone.
+            let gone = item
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+            if !self.opts.preview && gone {
+                let _ = remove(&e.path(), bin, Kind::File, Some(self.cutoff), self.opts);
             }
         }
     }
 }
 
 /// Delete the empty folders of a recycled folder, and then itself.
-fn remove_folders(root: &Path, dir: &Path, depth: usize) {
-    if depth > MAX_DEPTH {
+fn remove_folders(root: &Path, dir: &Path, opts: Options, depth: usize) {
+    if depth > MAX_DEPTH || Instant::now() >= opts.deadline {
         return;
     }
     for p in subfolders(dir) {
-        remove_folders(root, &p, depth + 1);
+        remove_folders(root, &p, opts, depth + 1);
     }
-    let _ = remove(dir, root, Kind::Folder, None, false);
+    let _ = remove(dir, root, Kind::Folder, None, opts);
 }
 
 /// Neither created nor written since `cutoff`. An unpacked file can carry an
@@ -338,14 +427,14 @@ fn below(path: &OsStr, root: &OsStr) -> bool {
 }
 
 /// Delete one file or empty folder, or with `preview` only check it. Returns
-/// its size.
+/// its size. After the deadline it deletes nothing.
 #[cfg(windows)]
 fn remove(
     path: &Path,
     root: &Path,
     kind: Kind,
     cutoff: Option<SystemTime>,
-    preview: bool,
+    opts: Options,
 ) -> std::io::Result<u64> {
     use std::os::windows::ffi::OsStringExt;
     use std::os::windows::fs::OpenOptionsExt;
@@ -365,7 +454,7 @@ fn remove(
     }
     // Sharing nothing makes the open fail when a program has the file open. A
     // preview must not get in a program's way, so it shares everything.
-    let (access, share) = if preview {
+    let (access, share) = if opts.preview {
         let all = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
         (FILE_READ_ATTRIBUTES, all.0)
     } else {
@@ -401,7 +490,11 @@ fn remove(
     if !below(&real, root.as_os_str()) {
         return Err(stays("it is somewhere else"));
     }
-    if !preview {
+    // Opening it can have taken a while.
+    if Instant::now() >= opts.deadline {
+        return Err(stays("time ran out"));
+    }
+    if !opts.preview {
         let info = FILE_DISPOSITION_INFO { DeleteFile: true };
         let size = std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32;
         // SAFETY: `f` keeps the handle open, and `info` is the structure that
@@ -426,7 +519,7 @@ fn remove(
     root: &Path,
     kind: Kind,
     cutoff: Option<SystemTime>,
-    preview: bool,
+    opts: Options,
 ) -> std::io::Result<u64> {
     let m = std::fs::symlink_metadata(path)?;
     if (kind == Kind::Folder) != m.is_dir() || m.is_symlink() || m.permissions().readonly() {
@@ -435,8 +528,11 @@ fn remove(
     if cutoff.is_some_and(|c| !older(&m, c)) || !std::fs::canonicalize(path)?.starts_with(root) {
         return Err(stays("new, or somewhere else"));
     }
+    if Instant::now() >= opts.deadline {
+        return Err(stays("time ran out"));
+    }
     match kind {
-        _ if preview => {}
+        _ if opts.preview => {}
         Kind::File => std::fs::remove_file(path)?,
         Kind::Folder => std::fs::remove_dir(path)?,
     }
@@ -481,13 +577,21 @@ mod tests {
         }
 
         fn clean(&self, area: Area, days: u32, preview: bool) -> Cleaned {
+            let opts = options(days, preview, 60);
+            self.cleaner().clean(area, opts).expect("clean")
+        }
+
+        fn cleaner(&self) -> Cleaner {
             let roots = Roots::new(&self.at("Windows"), &self.at("Users"), &self.at("Bin"));
-            let opts = Options {
-                days,
-                preview,
-                deadline: Instant::now() + Duration::from_secs(60),
-            };
-            clean(&roots.expect("roots"), area, opts).expect("clean")
+            Cleaner::new(roots.expect("roots"))
+        }
+    }
+
+    fn options(days: u32, preview: bool, seconds: u64) -> Options {
+        Options {
+            days,
+            preview,
+            deadline: Instant::now() + Duration::from_secs(seconds),
         }
     }
 
@@ -622,14 +726,98 @@ mod tests {
     fn no_time_left_deletes_nothing_more() {
         let d = Disk::new("late");
         let f = d.file("Windows/Temp/a.tmp", 9);
-        let roots = Roots::new(&d.at("Windows"), &d.at("Users"), &d.at("Bin")).expect("roots");
-        let opts = Options {
-            days: 7,
-            preview: false,
-            deadline: Instant::now(),
-        };
-        let r = clean(&roots, Area::WindowsTemp, opts).expect("clean");
+        let r = d.cleaner().clean(Area::WindowsTemp, options(7, false, 0));
+        let r = r.expect("clean");
         assert!(r.cut_short && r.files == 0 && f.exists());
+        // Also for a file that was already being looked at.
+        let root = d.at("Windows/Temp");
+        assert!(remove(&f, &root, Kind::File, None, options(7, false, 0)).is_err());
+        assert!(f.exists());
+    }
+
+    #[test]
+    fn a_run_answers_on_time_and_runs_do_not_overlap() {
+        let d = Disk::new("ontime");
+        let c = d.cleaner();
+        let (go, wait) = mpsc::channel::<()>();
+        let end = Instant::now() + Duration::from_millis(200);
+        let r = c.run(end, move |so_far| {
+            so_far.lock().expect("lock").files = 3;
+            let _ = wait.recv();
+            Ok(Cleaned::default())
+        });
+        let r = r.expect("an answer");
+        assert!(r.cut_short && r.files == 3);
+        assert!(c.clean(Area::WindowsTemp, options(7, true, 60)).is_err());
+        go.send(()).expect("send");
+        wait_until_free(&c);
+        c.clean(Area::WindowsTemp, options(7, true, 60))
+            .expect("free again");
+    }
+
+    fn wait_until_free(c: &Cleaner) {
+        for _ in 0..100 {
+            if !c.busy.load(Ordering::Acquire) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("the run did not end");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_run_ends_on_time_on_windows() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+
+        use ::windows::Win32::Foundation::{ERROR_IO_PENDING, HANDLE};
+        use ::windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
+        use ::windows::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
+        use ::windows::Win32::System::Ioctl::FSCTL_REQUEST_BATCH_OPLOCK;
+
+        let d = Disk::new("windows-ontime");
+        let f = d.file("Windows/Temp/a.tmp", 9);
+        let c = d.cleaner();
+        let program = File::options()
+            .read(true)
+            .share_mode(7)
+            .custom_flags(FILE_FLAG_OVERLAPPED.0)
+            .open(&f)
+            .expect("open");
+        // Windows writes to it when the file is closed, so it must stay.
+        let state: &'static mut OVERLAPPED = Box::leak(Box::default());
+        // SAFETY: `program` keeps the handle open, no buffers are passed, and
+        // `state` is never freed.
+        let asked = unsafe {
+            DeviceIoControl(
+                HANDLE(program.as_raw_handle()),
+                FSCTL_REQUEST_BATCH_OPLOCK,
+                None,
+                0,
+                None,
+                0,
+                None,
+                Some(state),
+            )
+        };
+        let pending = asked.expect_err("stays open").code();
+        assert_eq!(pending, ERROR_IO_PENDING.to_hresult());
+
+        let start = Instant::now();
+        let r = c.clean(Area::WindowsTemp, options(7, false, 2));
+        let r = r.expect("an answer");
+        assert!(start.elapsed() < Duration::from_secs(20), "on time");
+        assert!(r.cut_short && r.files == 0, "{r:?}");
+        assert!(c.busy.load(Ordering::Acquire), "still at the file");
+        assert!(c.clean(Area::WindowsTemp, options(7, false, 2)).is_err());
+
+        drop(program);
+        wait_until_free(&c);
+        assert!(f.exists(), "deleted after the deadline");
+        let r = c.clean(Area::WindowsTemp, options(7, false, 60));
+        assert_eq!(r.expect("clean").files, 1);
+        assert!(!f.exists());
     }
 
     /// Make `link` lead to the folder `to`, the way a user without special
@@ -673,11 +861,11 @@ mod tests {
         let root = d.at("Users/ann/AppData/Local/Temp");
         let trick = root.join("inside").join("precious.dll");
         assert!(trick.exists(), "the trick path must lead to the file");
-        assert!(remove(&trick, &root, Kind::File, None, false).is_err());
+        assert!(remove(&trick, &root, Kind::File, None, options(7, false, 60)).is_err());
         let empty = d.at("Windows/System32/empty");
         fs::create_dir(&empty).expect("folder");
         let trick = root.join("inside").join("empty");
-        assert!(remove(&trick, &root, Kind::Folder, None, false).is_err());
+        assert!(remove(&trick, &root, Kind::Folder, None, options(7, false, 60)).is_err());
         assert!(precious.exists() && empty.exists());
     }
 

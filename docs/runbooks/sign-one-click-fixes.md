@@ -4,14 +4,26 @@ For Dyllan. Nothing here has been done for you: no production key was used and n
 
 Do it in this order, once, when everything agent 0.3.0 needs is merged. One trip to the offline key covers fixes, scripts and patching.
 
-**1. Server**
+**1. Servers**
 
 - [ ] The RMM server is deployed from the commit you will build the agent from.
+- [ ] The PSA is deployed from its latest `main`. It shows a script's text before a run and has the upload page.
+- [ ] Only for patching: in the RMM, delete the webhook to the PSA and create it again with every event type that the PSA's `docs/INTEGRATIONS.md` lists ("Webhook from the custom RMM"), `patch_run.finished` included. Save its **new secret** in the PSA's RMM integration. Without this, failed installs open no tickets.
 - [ ] The PSA refuses a manager who tries to run a script action.
 
 **2. Trust manifest, with the offline root key** ([root-ceremony.md](root-ceremony.md))
 
-- [ ] Copy the JSON of the manifest that is in use now (`rmm-sign inspect manifest-current.env` prints it below the signatures). Do not start from an empty one: a key or role you leave out stops working.
+- [ ] Get the manifest that is in use now, on the RMM server:
+
+  ```sh
+  docker compose -f deploy/compose.yaml exec -T timescale psql -U rmm -d rmm -Atc \
+    "select encode(envelope, 'base64') from msp.trust_artifact where kind = 'manifest' order by seq desc limit 1" \
+    | base64 -d > manifest-current.env
+  rmm-sign verify --roots <root public_key hex> --root-threshold 1 manifest-current.env
+  ```
+
+  **If the file is empty and the command showed no error,** this server has no manifest yet: do all of [root-ceremony.md](root-ceremony.md) with the `capability_ceiling` below, publish it, and go on with step 3.
+- [ ] Copy the JSON that `verify` prints into `manifest.json`. Do not start from an empty one: a key or role you leave out stops working.
 - [ ] Change only these: a higher `seq`, new `issued_at` and `expires_at`, and `"capability_ceiling": ["service", "files.write", "patch", "script"]`. If the current list has anything else, keep that too.
 - [ ] Sign with `--prev manifest-current.env`. The diff shows only those four changes. Every key and role is still there, `release` and `catalog` included.
 - [ ] Publish it: `PUT /api/v1/trust/manifest`, with the same `curl` as in [release.md](release.md).
@@ -51,13 +63,15 @@ Skip an action you do not want. An unsigned one cannot run anywhere.
 
 **Try each on one test PC before any client**
 
-No automated test covers the Intune sync, a domain, or closing a real app in someone's session, so do not skip those.
+No automated test covers the Intune sync, a domain, closing a real app in someone's session, or cleaning a PC that has been used. Do not skip those.
 
 - [ ] Fixes with a `mode`: run `show only` first and read the result, then run it for real.
 - [ ] `device.policy-sync` on a PC that is enrolled in Intune: the last check-in time in Intune changes.
 - [ ] `device.policy-sync` on a PC that is joined to a domain, at the office or on VPN: a changed computer policy arrives.
 - [ ] Patching: the list in [patching.md](../patching.md#try-it-on-one-test-pc-first).
 - [ ] `apps.close-hung` on a real app, such as Outlook or Chrome, in the session of someone who is signed in: only that app closes, all of it.
+- [ ] `maintenance.disk-cleanup` on a PC that has really been used: `show only` gives believable numbers. After `delete`, documents and downloads are still there, and the browsers are still signed in and have their saved passwords.
+- [ ] `maintenance.recycle-bin`, if you signed it, on the same PC: items thrown away less than 30 days ago are still in the bin and can be restored.
 - [ ] `windows-update.reset`: afterwards, checking for updates in Settings works.
 
 To stop a fix later, revoke it: "Stop a bad action" in [action-signing.md](action-signing.md).

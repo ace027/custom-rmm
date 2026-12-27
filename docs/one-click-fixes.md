@@ -81,7 +81,7 @@ Deletes files that were neither created nor changed in the last `older_than_days
 | `SoftwareDistribution\Download`, and the folder a Windows Update reset left | Files older than 30 days, whatever was asked for |
 
 - Never: documents, desktop, downloads, mail, files in use, read-only files, folders, and links or what they lead to. An app that keeps something important in a temporary folder can lose it after that time.
-- It works through the places for at most 15 minutes, then stops and says so. Run it again for the rest.
+- It works through the places for at most 15 minutes, then stops and says so. Run it again for the rest. Only one cleaning runs at a time.
 
 ## Empty old items from the recycle bin (`maintenance.recycle-bin`)
 
