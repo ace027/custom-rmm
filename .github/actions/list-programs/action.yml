@@ -1,0 +1,21 @@
+name: List programs
+description: >-
+  Builds the agent's own reader of installed programs, for a Windows job in this or another
+  repository. Running the file it returns prints {"programs": [...], "incomplete": false}.
+outputs:
+  exe:
+    description: Path of the built reader
+    value: ${{ steps.build.outputs.exe }}
+runs:
+  using: composite
+  steps:
+    - id: build
+      shell: pwsh
+      # The whole repository is downloaded with the action, at the version that was asked for.
+      run: |
+        $ErrorActionPreference = 'Stop'
+        Set-Location (Resolve-Path "$env:GITHUB_ACTION_PATH/../../..")
+        $target = Join-Path $env:RUNNER_TEMP 'list-programs'
+        cargo build --locked -p rmm-platform --example list_programs --target-dir $target
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "exe=$target\debug\examples\list_programs.exe" >> $env:GITHUB_OUTPUT

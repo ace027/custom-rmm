@@ -36,6 +36,8 @@ mod windows_security;
 mod windows_software;
 #[cfg(target_os = "windows")]
 mod windows_updates;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod winget;
 
 #[cfg(target_os = "linux")]
 use linux::Current;

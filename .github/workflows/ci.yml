@@ -248,6 +248,17 @@ jobs:
           set -o pipefail
           cargo test --locked -p rmm-platform --test windows_spooler -- --nocapture 2>&1 | tee spooler.log
           if grep -qi skipping spooler.log; then echo "windows_spooler test skipped" >&2; exit 1; fi
+      - name: Build the program reader that the PSA's rule tests use
+        id: reader
+        uses: ./.github/actions/list-programs
+      - name: The reader lists this machine's programs
+        shell: pwsh
+        env:
+          READER: ${{ steps.reader.outputs.exe }}
+        run: |
+          $list = & $env:READER | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $list.incomplete -or -not $list.programs.Count) { throw "no full list" }
+          $list.programs | Select-Object -First 20 | Format-Table name, version, publisher
       - run: cargo build --locked -p rmm-agent
       - run: cargo build --locked -p rmm-sign
       # ARM64 is checked natively: cargo-xwin's flags break ring's and

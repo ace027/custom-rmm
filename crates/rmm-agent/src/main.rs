@@ -205,7 +205,7 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
     let reconnect = Arc::new(Notify::new());
     let patching = store
         .as_ref()
-        .and_then(|s| Patching::native(&ident, Arc::clone(s), Arc::clone(&reconnect)));
+        .and_then(|s| Patching::native(&ident, &dir, Arc::clone(s), Arc::clone(&reconnect)));
     // The result signer keeps its own (zeroizing) copy of the seed.
     let agent = match &store {
         Some(_) => match Agent::from_identity(&ident, seed) {
