@@ -4,6 +4,8 @@ Purpose: create the offline root signing key, produce two encrypted copies, reco
 
 Roles: the **operator** performs the steps, the **witness** watches and signs off. They must be two different people. The root key is a single Ed25519 key, so a ceremony with `root_threshold` 1 needs one root key; for a higher threshold run keygen once per root key and sign with `--add-to` (below).
 
+**Use the script:** `scripts\release-guide.cmd` prepares a USB stick with the draft, `rmm-sign` and `SIGN.cmd` (Linux: `offline-sign.sh`). At the offline computer that makes the root key and its copy, or signs a changed manifest, and checks the result. See [sign-one-click-fixes.md](sign-one-click-fixes.md#with-the-script). What this page says about the two people, the offline computer, where the copies go and the sign-off still holds.
+
 ## Before the ceremony
 
 - Provision the daily and backup YubiKeys first (`yubikey-setup.md`), so their `key_id` and `public_key` values are known.
@@ -83,7 +85,7 @@ rmm-sign inspect manifest.env
 
 The manifest expires (at most 400 days). Re-sign at least 30 days before expiry:
 
-1. Fetch the current envelope as the reference. Edit `manifest.json`: increase `seq`, set new `issued_at` and `expires_at`, and apply changes (new or revoked keys).
+1. Fetch the current envelope as the reference (`GET /api/v1/trust/manifest`). Edit `manifest.json`: increase `seq`, set new `issued_at` and `expires_at`, and apply changes (new or revoked keys).
 2. Repeat "Sign the first manifest" with `--prev manifest-current.env` so the diff shows only what changed.
 3. Verify, then publish through the trust-update path.
 4. Run a mini dry run of this runbook's checklist beforehand; check that both root copies still decrypt.

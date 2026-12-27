@@ -2,6 +2,8 @@
 
 An action is written as an unsigned draft, signed on an admin's own computer with a YubiKey, and uploaded. No server holds the signing key, and a draft cannot run on any device.
 
+For the fixes that ship in `catalog/`, use the [release guide](sign-one-click-fixes.md#with-the-script) instead. This page is for actions you write yourself.
+
 You need the `RMM.Admin` role, `rmm-sign` built from a reviewed commit, and a YubiKey certified for the `catalog` role (`yubikey-setup.md`).
 
 ## Once per computer: pin the root keys

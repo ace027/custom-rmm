@@ -517,6 +517,37 @@ fn expired_techlist_fails_verify() {
 }
 
 #[test]
+fn allow_expired_checks_a_list_as_of_its_last_moment() {
+    let (dir, root, menv, tenv) = signed_chain();
+    let now = (NOW + 31 * DAY).to_string();
+    let verify = |file: &Path| {
+        run(&[
+            "verify",
+            "--roots",
+            &root.public_key,
+            "--root-threshold",
+            "1",
+            "--manifest",
+            s(&menv),
+            "--now",
+            &now,
+            "--allow-expired",
+            s(file),
+        ])
+    };
+    let out = verify(&tenv);
+    assert!(out.status.success(), "{}", stderr(&out));
+
+    // The signature still counts.
+    let mut bytes = std::fs::read(&tenv).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    let bad = dir.join("bad.env");
+    std::fs::write(&bad, bytes).unwrap();
+    assert!(!verify(&bad).status.success());
+}
+
+#[test]
 fn expired_command_fails_verify() {
     let dir = tmp();
     let root = keygen(&dir, "root.age");

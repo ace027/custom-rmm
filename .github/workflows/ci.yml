@@ -129,6 +129,9 @@ jobs:
           pw=$(sed -n 's/^RMM_PG_PASSWORD=//p' deploy/.env.example)
           export DATABASE_URL="postgres://rmm:${pw}@localhost:5432/rmm"
           cargo test --workspace --locked
+      - name: Release guide, from a new server to a tried-out fix (throwaway keys)
+        shell: pwsh
+        run: scripts/test-release-guide.ps1
       - name: End-to-end enrollment (agent, authd callout, revocation, reattach)
         env:
           RMM_HTTPS_PORT: "8443"
@@ -315,6 +318,9 @@ jobs:
           if grep -qi skipping: fixes.log; then echo "windows_fixes tests skipped" >&2; exit 1; fi
       - run: cargo build --locked -p rmm-agent
       - run: cargo build --locked -p rmm-sign
+      - name: Release guide in Windows PowerShell (throwaway keys)
+        shell: powershell
+        run: scripts/test-release-guide.ps1
       # ARM64 is checked natively: cargo-xwin's flags break ring's and
       # aws-lc-sys's aarch64 assembly builds when cross-compiling from Linux.
       - name: Check (aarch64 Windows)

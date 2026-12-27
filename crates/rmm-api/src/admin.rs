@@ -8,6 +8,7 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use rand::TryRng;
 use rmm_db::repo::{self, NewToken};
@@ -495,6 +496,37 @@ fn apply(
         DocKind::Revocations => store.apply_revocations(bytes, &SystemClock, seqs),
         DocKind::Techlist => store.apply_techlist(bytes, &SystemClock, seqs),
     }
+}
+
+/// The newest stored signed trust artifact, byte for byte as it was uploaded.
+///
+/// `rmm-sign verify` checks it against the root keys; do not trust it before.
+#[utoipa::path(
+    get,
+    path = "/api/v1/trust/{kind}",
+    params(("kind" = String, Path, description = "manifest, revocations or techlist")),
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Signed envelope", body = Vec<u8>, content_type = "application/octet-stream"),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
+        (status = 404, description = "Unknown kind, or none is stored yet", body = ErrorBody)
+    )
+)]
+pub async fn get_trust(
+    State(state): State<AppState>,
+    RequireRole(claims, _): RequireRole<Admin>,
+    Path(kind): Path<String>,
+) -> Result<impl IntoResponse, ApiError> {
+    parse_kind(&kind).ok_or_else(|| ApiError::NotFound("unknown kind".into()))?;
+    let mut tx = begin_scoped(&state.pool, &Scope::Service("admin-trust"), &claims.actor()).await?;
+    let envelope = repo::latest_trust_artifacts(&mut tx)
+        .await?
+        .into_iter()
+        .find(|(k, _, _)| *k == kind)
+        .map(|(_, _, envelope)| envelope)
+        .ok_or_else(|| ApiError::NotFound(format!("no {kind} is stored yet")))?;
+    Ok(([(CONTENT_TYPE, "application/octet-stream")], envelope))
 }
 
 /// Upload a signed trust artifact (a release manifest is `release`).
