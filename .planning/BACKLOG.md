@@ -68,15 +68,6 @@ These are interactive, technician-gated sessions, like the shell: a hardware-key
 
 **Want:** a choice when opening the shell, SYSTEM or the interactive user (the latter via `WTSQueryUserToken` and `CreateProcessAsUser`). The choice shows in the grant, the audit and the recording. A SYSTEM shell may need a stricter role.
 
-## FR-6: Windows patching, including third-party apps
-
-**Requested:** 2026-12-20 by the owner. PSA side: FR-6 in the PSA backlog.
-
-- **OS updates** (Windows Update Agent API): scan, list missing updates by classification, approve or defer, install on a schedule or maintenance window, and control reboots.
-- **Third-party apps through winget:** list upgradable apps and upgrade them by policy. This runs as SYSTEM, so the machine-scope winget path is needed.
-- **Policies** per client or site: auto-approve rules, maintenance windows and reboot behaviour.
-- Results feed the inventory and webhooks, so the PSA can report compliance and open tickets on failures.
-
 ## Smaller items
 
 - **Fixed 2026-12-21 (PR #17):** issues #14 and #15.
