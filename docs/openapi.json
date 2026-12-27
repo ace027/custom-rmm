@@ -2269,7 +2269,7 @@
             }
           },
           "422": {
-            "description": "Invalid schedule or unknown site",
+            "description": "Invalid schedule, unknown site, or confirmed while nothing can be installed",
             "content": {
               "application/json": {
                 "schema": {
@@ -2340,6 +2340,120 @@
           },
           "404": {
             "description": "Unknown client or no such schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/clients/{client_id}/patch-runs": {
+      "get": {
+        "tags": [
+          "patch_runs"
+        ],
+        "summary": "The installation runs of a client, newest first.",
+        "operationId": "list_runs",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "description": "Client id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "device_id",
+            "in": "query",
+            "description": "Only runs of this device.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same filters.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatchRunPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client or outside the caller's clients",
             "content": {
               "application/json": {
                 "schema": {
@@ -4179,6 +4293,73 @@
           },
           "422": {
             "description": "Invalid tech_id, or PSA company ids unknown, unlinked or offboarded; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patch-runs/{run_id}": {
+      "get": {
+        "tags": [
+          "patch_runs"
+        ],
+        "summary": "An installation run with the outcome of each update.",
+        "operationId": "get_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatchRunBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown run or outside the caller's clients",
             "content": {
               "application/json": {
                 "schema": {
@@ -7367,6 +7548,186 @@
           }
         }
       },
+      "PatchRunBody": {
+        "type": "object",
+        "description": "A run with its updates.",
+        "required": [
+          "run",
+          "updates"
+        ],
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/PatchRunItem",
+            "description": "The run."
+          },
+          "updates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PatchRunUpdate"
+            },
+            "description": "Its updates."
+          }
+        }
+      },
+      "PatchRunItem": {
+        "type": "object",
+        "description": "One installation run.",
+        "required": [
+          "id",
+          "client_id",
+          "device_id",
+          "hostname",
+          "status",
+          "window_starts_at",
+          "window_ends_at",
+          "restart_allowed",
+          "created_at",
+          "update_count",
+          "installed_count",
+          "failed_count"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "cmd_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The action run that started it."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Issue time (RFC 3339)."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed or stopped early."
+          },
+          "failed_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Updates that failed."
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End time (RFC 3339)."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Its hostname."
+          },
+          "id": {
+            "type": "string",
+            "description": "Run id."
+          },
+          "installed_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Updates installed."
+          },
+          "restart": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`none`, `pending` (still needed) or `restarting`, once reported."
+          },
+          "restart_allowed": {
+            "type": "boolean",
+            "description": "Whether the schedule allowed a restart."
+          },
+          "status": {
+            "type": "string",
+            "description": "`queued`, `running`, `succeeded`, `partial` (not everything was\ninstalled), `failed` or `expired` (the device never started it)."
+          },
+          "update_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Updates in the run."
+          },
+          "window_ends_at": {
+            "type": "string",
+            "description": "End of the maintenance window (RFC 3339)."
+          },
+          "window_starts_at": {
+            "type": "string",
+            "description": "Start of the maintenance window (RFC 3339)."
+          }
+        }
+      },
+      "PatchRunPage": {
+        "type": "object",
+        "description": "A page of installation runs.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PatchRunItem"
+            },
+            "description": "Runs, newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
+          }
+        }
+      },
+      "PatchRunUpdate": {
+        "type": "object",
+        "description": "One update of a run.",
+        "required": [
+          "source",
+          "key",
+          "title"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed."
+          },
+          "key": {
+            "type": "string",
+            "description": "Key within the source."
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`installed`, `failed`, `skipped` (no time left) or `not_needed`; null\nuntil reported."
+          },
+          "source": {
+            "type": "string",
+            "description": "`windows` or `winget`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Name shown to people."
+          }
+        }
+      },
       "PatchStatusItem": {
         "type": "object",
         "description": "How up to date one device is.",
@@ -7545,6 +7906,10 @@
             },
             "description": "Windows updates of these classifications are approved by rule."
           },
+          "confirm_install": {
+            "type": "boolean",
+            "description": "Confirm that the schedule may install (default false). An enabled\nschedule installs nothing until then. Refused while `install_ready` is\nfalse and for a schedule that is not enabled. Later changes keep the\nconfirmation; switching the schedule off or removing it ends it."
+          },
           "days": {
             "type": "array",
             "items": {
@@ -7580,6 +7945,10 @@
           "timezone": {
             "type": "string",
             "description": "IANA time zone, e.g. `America/New_York`."
+          },
+          "winget_enabled": {
+            "type": "boolean",
+            "description": "Look for app updates with winget and install the approved ones\n(default false). Unproven: Microsoft does not support winget under the\nSYSTEM account the agent runs as. Without it, approved app updates are\nnot installed."
           }
         },
         "additionalProperties": false
@@ -7589,11 +7958,13 @@
         "description": "A maintenance schedule.",
         "required": [
           "enabled",
+          "needs_confirmation",
           "days",
           "start_time",
           "duration_minutes",
           "timezone",
           "restart",
+          "winget_enabled",
           "auto_classifications",
           "auto_after_days",
           "auto_apps",
@@ -7635,7 +8006,25 @@
           },
           "enabled": {
             "type": "boolean",
-            "description": "Whether approved updates are installed in the windows."
+            "description": "Whether approved updates are installed in the windows, once confirmed."
+          },
+          "install_confirmed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When an admin confirmed it (RFC 3339)."
+          },
+          "install_confirmed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who confirmed it."
+          },
+          "needs_confirmation": {
+            "type": "boolean",
+            "description": "The schedule is enabled but installs nothing until an admin saves it\nwith `confirm_install`."
           },
           "restart": {
             "type": "string",
@@ -7677,6 +8066,10 @@
               "null"
             ],
             "description": "Start of the open window, or of the next one (RFC 3339), even when the\nschedule is not enabled."
+          },
+          "winget_enabled": {
+            "type": "boolean",
+            "description": "Whether app updates are looked for and installed with winget. Unproven:\nMicrosoft does not support winget under the SYSTEM account the agent\nruns as."
           }
         }
       },
@@ -7684,9 +8077,21 @@
         "type": "object",
         "description": "The schedules of a client.",
         "required": [
-          "items"
+          "items",
+          "install_ready"
         ],
         "properties": {
+          "install_blocked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it cannot, e.g. the signed install action is missing."
+          },
+          "install_ready": {
+            "type": "boolean",
+            "description": "Whether this server can install updates at all."
+          },
           "items": {
             "type": "array",
             "items": {

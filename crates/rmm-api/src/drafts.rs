@@ -16,7 +16,7 @@ use rmm_db::scope::{Scope, begin_scoped};
 use rmm_recipe::definition::{Definition, Platform};
 use rmm_recipe::validate::{
     ArgKind, BLOCKS, DEFAULT_MAX_LEN, MAX_PARAMS, MAX_RETRIES, MAX_STEPS, MAX_STRING_LEN,
-    MAX_TIMEOUT_S, PLATFORMS_SINCE, capability_allowed, validate_definition,
+    MAX_TIMEOUT_S, PATCH_CAPABILITY, PLATFORMS_SINCE, capability_allowed, validate_definition,
 };
 use rmm_trust::envelope::Envelope;
 use serde::{Deserialize, Serialize};
@@ -367,10 +367,12 @@ pub async fn list_blocks(
         .manifest()
         .map(|m| m.capability_ceiling.clone())
         .unwrap_or_default();
-    let caps: BTreeSet<&str> = BLOCKS.iter().map(|b| b.capability).collect();
+    // Updates are installed by the patch scheduler; an action built here with
+    // that block could never be run.
+    let blocks = || BLOCKS.iter().filter(|b| b.capability != PATCH_CAPABILITY);
+    let caps: BTreeSet<&str> = blocks().map(|b| b.capability).collect();
     Ok(Json(BlockList {
-        blocks: BLOCKS
-            .iter()
+        blocks: blocks()
             .map(|b| BlockItem {
                 name: b.name.to_owned(),
                 capability: b.capability.to_owned(),
