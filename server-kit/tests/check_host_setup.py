@@ -1,16 +1,15 @@
 """Runs the kit's setup of the server itself on a throwaway Ubuntu 24.04 machine. CHANGES THE MACHINE.
 
-Only for CI: sudo python3 -I server-kit/tests/check_host_setup.py
+Only for CI: sudo python3 -I server-kit/tests/check_host_setup.py --throwaway-machine
 """
 
 import importlib.machinery
 import importlib.util
-import os
 import subprocess
 import sys
 from pathlib import Path
 
-if os.environ.get("CI") != "true" and "--throwaway-machine" not in sys.argv:
+if "--throwaway-machine" not in sys.argv:
     sys.exit("this changes the machine: firewall, time zone, services")
 
 KIT = Path(__file__).resolve().parents[1]
@@ -38,6 +37,9 @@ def out(*cmd):
     return subprocess.run(cmd, capture_output=True, text=True).stdout
 
 
+mspctl.firewall(open_web=False)
+assert "443" not in out("ufw", "status"), "a tunnel needs no open port"
+mspctl.firewall(open_web=True)
 firewall = out("ufw", "status", "verbose")
 assert "Status: active" in firewall and "deny (incoming)" in firewall, firewall
 assert {"22/tcp", "80/tcp", "443/tcp"} <= {w.strip("()") for w in firewall.replace("OpenSSH", "22/tcp").split()}, (

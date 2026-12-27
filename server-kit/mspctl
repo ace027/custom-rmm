@@ -22,6 +22,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -37,6 +38,9 @@ COSIGN = (
     "@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b"  # v3.0.2
 )
 CADDY = "caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"  # 2-alpine
+CLOUDFLARED = (
+    "cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4"  # 2026.12.2
+)
 
 HOST_RE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
@@ -227,6 +231,51 @@ def unpack(archive, dest):
         os.replace(tmp, dest)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+class Cloudflare:
+    """The few calls that set up a tunnel. The access token lives only in this object."""
+
+    base = "https://api.cloudflare.com/client/v4"
+
+    def __init__(self, token):
+        self.token = token
+
+    def call(self, method, path, body=None):
+        req = urllib.request.Request(
+            self.base + path,
+            json.dumps(body).encode() if body is not None else None,
+            {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json", "User-Agent": "mspctl"},
+            method=method,
+        )
+        try:
+            with urllib.request.build_opener(_HttpsOnly).open(req, timeout=30) as answer:
+                return json.load(answer)["result"]
+        except urllib.error.HTTPError as err:
+            try:
+                why = "; ".join(e["message"] for e in json.load(err)["errors"])
+            except (ValueError, KeyError, TypeError):
+                why = f"error {err.code}"
+            raise Problem(f"Cloudflare refused: {why}. Check the token's permissions") from None
+        except OSError as err:
+            raise Problem(f"Cloudflare could not be reached: {err}") from None
+
+    def zone(self, host):
+        """The domain at Cloudflare that a host name belongs to."""
+        labels = host.split(".")
+        for i in range(len(labels) - 1):
+            found = self.call("GET", f"/zones?name={'.'.join(labels[i:])}")
+            if found:
+                return found[0]
+        raise Problem(f"the domain of {host} is not in the Cloudflare account that this token opens")
+
+    def record(self, zone, host):
+        found = [
+            r for r in self.call("GET", f"/zones/{zone}/dns_records?name={host}") if r["type"] in ("A", "AAAA", "CNAME")
+        ]
+        if len(found) > 1:
+            raise Problem(f"{host} has more than one DNS record. Delete them at Cloudflare first")
+        return found[0] if found else None
 
 
 # ------------------------------------------------------------------ the kit
@@ -504,6 +553,9 @@ class Kit:
                 self.save_state(app, in_progress={"from": old, "to": seq, "copied": True})
             step(f"starting {app} {seq} for a test, not reachable yet")
             self.start_trial(app, seq)
+            if not old:
+                for command in self.spec(app, seq).get("first_install", []):
+                    self.compose(app, seq, "run", "--rm", "--no-deps", "-T", *command, capture=True)
         except (Problem, KeyboardInterrupt) as err:
             self.undo(app, f"did not start ({err})")
             raise Problem(f"{app} {seq} was not installed") from err
@@ -607,21 +659,38 @@ class Kit:
 
     # ---- the public side
 
+    @property
+    def public_apps(self):
+        return {a: v for a, v in sorted(self.config["apps"].items()) if v.get("port")}
+
     def caddyfile(self):
         config = self.config
-        internal = "\tlocal_certs\n" if config.get("internal_certificates") else ""
-        out = ["{\n" + internal + "\tservers {\n\t\tprotocols h1 h2\n\t}\n}\n"]
-        for app, a in sorted(config["apps"].items()):
-            out.append(
-                f"{a['host']} {{\n"
-                '\theader Strict-Transport-Security "max-age=31536000"\n'
-                f"\treverse_proxy {app}-web:{a['port']}\n"
-                "\thandle_errors 502 503 504 {\n"
-                "\t\theader Retry-After 60\n"
-                '\t\trespond "Down for a moment, usually for an update. Try again in a few minutes." 503\n'
-                "\t}\n}\n"
-            )
-        return "\n".join(out)
+        tunnel = config.get("tunnel")
+        out = ["{"]
+        if config.get("internal_certificates"):
+            out.append("\tlocal_certs")
+        out += ["\tservers {", "\t\tprotocols h1 h2"]
+        if tunnel:
+            # Only the tunnel's container can reach this server, and Cloudflare always sets this header.
+            out += ["\t\ttrusted_proxies static private_ranges", "\t\tclient_ip_headers Cf-Connecting-Ip"]
+        out += ["\t}", "}"]
+        for app, a in self.public_apps.items():
+            out += [
+                "",
+                f"{'http://' if tunnel else ''}{a['host']} {{",
+                # ">" replaces the app's own header instead of adding a second one.
+                '\theader >Strict-Transport-Security "max-age=31536000"',
+                f"\treverse_proxy {app}-web:{a['port']} {{",
+                "\t\theader_up X-Forwarded-For {client_ip}",
+                "\t\theader_up X-Forwarded-Proto https",
+                "\t}",
+                "\thandle_errors 502 503 504 {",
+                "\t\theader Retry-After 60",
+                '\t\trespond "Down for a moment, usually for an update. Try again in a few minutes." 503',
+                "\t}",
+                "}",
+            ]
+        return "\n".join(out) + "\n"
 
     def edge_network(self, app):
         """One network per app, so that the apps cannot reach each other through it."""
@@ -630,36 +699,136 @@ class Kit:
             run(["docker", "network", "create", name], capture=True)
 
     def edge(self):
-        """The only part that listens on the internet: HTTPS on 443, passed on to each app."""
-        apps = {a: v for a, v in self.config["apps"].items() if v.get("port")}
-        if not apps:
-            return
+        """The way in from the internet: HTTPS on port 443, or a Cloudflare tunnel with no open port."""
+        apps = self.public_apps
+        tunnel = self.config.get("tunnel")
+        if not apps or (self.config.get("access") == "tunnel" and not tunnel):
+            return  # never open a port while waiting for the tunnel
         folder = self.lib / "edge"
         folder.mkdir(exist_ok=True)
         for app in apps:
             self.edge_network(app)
-        compose = {
-            "name": "msp-edge",
-            "services": {"caddy": {
+        networks = [f"msp-edge-{a}" for a in apps]
+        locked_down = {
+            "restart": "unless-stopped",
+            "read_only": True,
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+        }
+        services = {
+            "caddy": {
+                **locked_down,
                 "image": CADDY,
-                "restart": "unless-stopped",
-                "ports": ["80:80", "443:443"],
+                "ports": [] if tunnel else ["80:80", "443:443"],
                 "volumes": ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"],
-                "networks": [f"msp-edge-{a}" for a in apps],
-                "read_only": True,
+                "networks": ["default", *networks],
                 "tmpfs": ["/config"],
-                "cap_drop": ["ALL"],
                 "cap_add": ["NET_BIND_SERVICE"],
-                "security_opt": ["no-new-privileges:true"],
                 # A changed Caddyfile starts a new container; a bind-mounted file would keep the old one.
                 "labels": {"msp.caddyfile": hashlib.sha256(self.caddyfile().encode()).hexdigest()},
-            }},
+            }
+        }
+        if tunnel:
+            services["tunnel"] = {
+                **locked_down,
+                "image": CLOUDFLARED,
+                "command": ["tunnel", "--no-autoupdate", "--management-diagnostics=false",
+                            "--metrics", "127.0.0.1:20241", "run", "--token-file", "/run/token"],
+                "volumes": [f"{self.tunnel_token}:/run/token:ro"],
+                "healthcheck": {
+                    "test": ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"],
+                    "interval": "5s", "timeout": "5s", "retries": 12,
+                },
+            }  # fmt: skip
+        compose = {
+            "name": "msp-edge",
+            "services": services,
             "volumes": {"certificates": {}},
-            "networks": {f"msp-edge-{a}": {"external": True} for a in apps},
-        }  # fmt: skip
+            "networks": {"default": {}, **{n: {"external": True} for n in networks}},
+        }
         write_private(folder / "Caddyfile", self.caddyfile(), mode=0o644)
         write_private(folder / "compose.json", json.dumps(compose, indent=2))
-        run(["docker", "compose", "-f", folder / "compose.json", "up", "-d", "--wait"], capture=True)
+        # The tunnel comes second, so that a problem at Cloudflare leaves the rest running.
+        for service in services:
+            run(["docker", "compose", "-f", folder / "compose.json", "up", "-d", "--wait", "--remove-orphans", service],
+                capture=True)  # fmt: skip
+
+    @property
+    def tunnel_token(self):
+        return self.etc / "tunnel-token"
+
+    def tunnel_on(self, prompts):
+        """Connect every app's address to this server through a Cloudflare tunnel."""
+        config = self.config
+        hosts = [a["host"] for a in self.public_apps.values()]
+        tunnel = config.get("tunnel")
+        if tunnel and set(hosts) <= set(tunnel["hosts"]) and self.tunnel_token.exists():
+            return
+        say("\nMake a token at https://dash.cloudflare.com/profile/api-tokens (Create Custom Token) with:")
+        say("  Account > Cloudflare Tunnel > Edit,  Zone > DNS > Edit,  Zone > Zone > Read")
+        say("Limit it to your domain and let it expire tomorrow. It is not kept here.")
+        cloudflare = Cloudflare(prompts.text("cloudflare_token", "Cloudflare token", secret=True))
+        zones = {host: cloudflare.zone(host) for host in hosts}
+        accounts = {z["account"]["id"] for z in zones.values()}
+        if len(accounts) != 1:
+            raise Problem("the addresses belong to different Cloudflare accounts")
+        account = accounts.pop()
+        # Look at every address before changing anything.
+        records = {host: cloudflare.record(zones[host]["id"], host) for host in hosts}
+        for host, record in records.items():
+            if record and not record["content"].endswith(".cfargotunnel.com"):
+                say(f"{host} points at {record['content']} now. The tunnel replaces that.")
+                if prompts.answers is None:
+                    confirm(host)
+                elif not prompts.answers.get("replace_dns"):
+                    raise Problem(f'{host} is in use. To replace it, add "replace_dns": true to the answers')
+        made = config.get("tunnel_made")  # kept, so that trying again does not leave tunnels behind
+        if not made or made["account"] != account:
+            name = f"{os.uname().nodename}-{secrets.token_hex(3)}"
+            new = cloudflare.call("POST", f"/accounts/{account}/cfd_tunnel", {"name": name, "config_src": "cloudflare"})
+            made = {"account": account, "id": new["id"]}
+            self.save_config({**config, "tunnel_made": made})
+        base = f"/accounts/{account}/cfd_tunnel/{made['id']}"
+        token = cloudflare.call("GET", f"{base}/token")
+        ingress = [{"hostname": host, "service": "http://caddy:80"} for host in hosts]
+        ingress.append({"service": "http_status:404"})
+        cloudflare.call("PUT", f"{base}/configurations", {"config": {"ingress": ingress}})
+        write_private(self.tunnel_token, token, owner=65532)  # the user inside cloudflared's image
+        on = {**config, "access": "tunnel", "tunnel_made": made, "tunnel": {"hosts": (tunnel or {}).get("hosts", [])}}
+        self.save_config(on)
+        try:
+            self.edge()
+        except Problem:
+            self.save_config({**config, "tunnel_made": made})
+            self.edge()
+            raise
+        # Only a connected tunnel gets the addresses.
+        for host, record in records.items():
+            new = {"type": "CNAME", "name": host, "content": f"{made['id']}.cfargotunnel.com", "proxied": True}
+            zone = zones[host]["id"]
+            if record:
+                cloudflare.call("PUT", f"/zones/{zone}/dns_records/{record['id']}", new)
+            else:
+                cloudflare.call("POST", f"/zones/{zone}/dns_records", new)
+        self.save_config({**on, "tunnel": {"hosts": hosts}})
+        firewall(open_web=False)
+        step("the Cloudflare tunnel is connected. You can delete the token at Cloudflare now")
+
+    def tunnel_off(self):
+        """Go back to open ports. The addresses must be pointed at this server by hand."""
+        config = self.config
+        if not config.pop("tunnel", None):
+            raise Problem("the tunnel is not on")
+        config.pop("tunnel_made", None)
+        self.save_config({**config, "access": "ports"})
+        firewall(open_web=True)
+        self.edge()
+        self.tunnel_token.unlink(missing_ok=True)
+        say("The tunnel is off. Now, in this order:")
+        say("  1. Let ports 80 and 443 through to this server on your own firewall.")
+        hosts = ", ".join(a["host"] for a in self.public_apps.values())
+        say(f"  2. At Cloudflare, point {hosts} at your public IP address.")
+        say("  3. At Cloudflare, delete the tunnel under Networking > Tunnels.")
 
     # ---- backups
 
@@ -889,9 +1058,14 @@ def setup_host(prompts, kit):
         run(["timedatectl", "set-timezone", zone])
         kit.save_config({**config, "timezone": zone})
     step("turning on the firewall and Ubuntu's security updates")
-    for rule in ("OpenSSH", "80/tcp", "443/tcp"):
-        run(["ufw", "allow", rule], capture=True)
-    run(["ufw", "--force", "enable"], capture=True)
+    if "access" not in config:
+        say("\nHow do people and client PCs reach this server?")
+        say("  tunnel  through Cloudflare. No open ports, but Cloudflare can read the traffic.")
+        say("          Your domain must be managed at Cloudflare.")
+        say("  ports   directly. Ports 80 and 443 must be open to the internet.")
+        access = prompts.text("access", "tunnel or ports", pattern="tunnel|ports", default="ports")
+        kit.save_config({**kit.config, "access": access})
+    firewall(open_web=kit.config["access"] == "ports")
     write_private(
         "/etc/apt/apt.conf.d/52msp",
         'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n'
@@ -899,6 +1073,13 @@ def setup_host(prompts, kit):
         mode=0o644,
     )
     install_units()
+
+
+def firewall(open_web):
+    run(["ufw", "allow", "OpenSSH"], capture=True)
+    for port in ("80/tcp", "443/tcp"):
+        run(["ufw", *([] if open_web else ["delete"]), "allow", port], capture=True, check=open_web)
+    run(["ufw", "--force", "enable"], capture=True)
 
 
 def install_units():
@@ -942,6 +1123,8 @@ def setup_app(kit, app, prompts):
         kit.edge()
     else:
         kit.apply(app, seq)
+    if kit.config.get("access") == "tunnel":
+        kit.tunnel_on(prompts)
     kit.backup(app)
     say(f"{app} is ready at https://{entry['host']}")
 
@@ -986,6 +1169,8 @@ def main(argv=None):
     p = sub.add_parser("set", help="change one setting, such as a renewed Microsoft secret")
     p.add_argument("app", choices=apps)
     p.add_argument("name")
+    p = sub.add_parser("tunnel", help="reach this server through Cloudflare, or through open ports")
+    p.add_argument("switch", choices=["on", "off"])
     sub.add_parser("backup", help="back up now")
     p = sub.add_parser("restore", help="replace an app's data with a backup")
     p.add_argument("app", choices=apps)
@@ -1024,6 +1209,8 @@ def main(argv=None):
             kit.undo_last(args.app)
         elif args.command == "set":
             kit.change(args.app, args.name, Prompts())
+        elif args.command == "tunnel":
+            kit.tunnel_on(Prompts()) if args.switch == "on" else kit.tunnel_off()
         elif args.command == "backup":
             kit.backup_all()
         elif args.command == "restore":

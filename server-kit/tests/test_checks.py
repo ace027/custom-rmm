@@ -111,6 +111,62 @@ class Checks(unittest.TestCase):
         public = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
         self.assertEqual(mspctl.ed25519_public(seed)[0], public)
 
+    def tunnel_on(self, records, answers):
+        """Runs tunnel_on against a pretend Cloudflare. Returns the kit and the calls that change something."""
+        kit = mspctl.Kit(self.dir, mock.Mock())
+        kit.save_config({"apps": {"rmm": {"host": "rmm.it.example.com", "port": 8080}}, "access": "ports"})
+        kit.edge = mock.Mock()
+        changes = []
+
+        def call(self, method, path, body=None):
+            if method != "GET":
+                changes.append((method, path, body))
+                return {"id": "T1"}
+            if path.startswith("/zones?"):
+                return [{"id": "Z1", "account": {"id": "A1"}}] if path.endswith("=example.com") else []
+            return records if "dns_records" in path else "secret-tunnel-token"
+
+        with (
+            mock.patch.object(mspctl.Cloudflare, "call", call),
+            mock.patch.object(mspctl, "write_private", lambda path, text, **kw: Path(path).write_text(text)),
+            mock.patch.object(mspctl, "firewall") as firewall,
+        ):
+            try:
+                kit.tunnel_on(mspctl.Prompts({"cloudflare_token": "cf-secret", **answers}))
+                firewall.assert_called_once_with(open_web=False)
+            except mspctl.Problem as err:
+                changes.append(err)
+        return kit, changes
+
+    def test_tunnel(self):
+        kit, changes = self.tunnel_on([], {})
+        self.assertEqual([c[:2] for c in changes], [
+            ("POST", "/accounts/A1/cfd_tunnel"),
+            ("PUT", "/accounts/A1/cfd_tunnel/T1/configurations"),
+            ("POST", "/zones/Z1/dns_records"),
+        ])  # fmt: skip
+        self.assertEqual(changes[1][2]["config"]["ingress"][-1], {"service": "http_status:404"})
+        self.assertEqual(changes[2][2]["content"], "T1.cfargotunnel.com")
+        self.assertEqual(kit.config["tunnel"]["hosts"], ["rmm.it.example.com"])
+        self.assertNotIn("cf-secret", "".join(p.read_text() for p in self.dir.rglob("*") if p.is_file()))
+        self.assertIn("http://rmm.it.example.com {", kit.caddyfile())
+
+    def test_tunnel_does_not_take_an_address_that_is_in_use(self):
+        used = [{"id": "R1", "type": "A", "content": "192.0.2.1"}]
+        kit, changes = self.tunnel_on(used, {})
+        self.assertEqual(len(changes), 1)
+        self.assertIsInstance(changes[0], mspctl.Problem)
+        self.assertNotIn("tunnel", kit.config)
+        _, changes = self.tunnel_on(used, {"replace_dns": True})
+        self.assertEqual(changes[-1][:2], ("PUT", "/zones/Z1/dns_records/R1"))
+
+    def test_no_port_opens_while_waiting_for_the_tunnel(self):
+        kit = mspctl.Kit(self.dir, mock.Mock())
+        kit.save_config({"apps": {"rmm": {"host": "rmm.example.com", "port": 8080}}, "access": "tunnel"})
+        with mock.patch.object(mspctl, "run") as run:
+            kit.edge()
+        run.assert_not_called()
+
     def test_the_installer_checks_the_same_way(self):
         text = (KIT / "install.sh").read_text()
         self.assertIn(mspctl.COSIGN, text)

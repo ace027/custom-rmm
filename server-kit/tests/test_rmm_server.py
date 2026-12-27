@@ -1,25 +1,19 @@
 """The server kit with the real RMM server: install, update, a broken update, backup and restore.
 
 Needs root, Docker, age, ports 80 and 443, and an image in KIT_TEST_IMAGE (default rmm-server:test).
-Replaces only the download and its signature check; the release workflow checks those for real.
 Run: sudo python3 -I server-kit/tests/test_rmm_server.py
 """
 
 import contextlib
-import importlib.machinery
-import importlib.util
 import io
 import json
 import os
-import shutil
-import subprocess
-import tempfile
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
-IMAGE = os.environ.get("KIT_TEST_IMAGE", "rmm-server:test")
 HOST = "rmm.kit-test.example.com"
 ANSWERS = {
     "rmm_host": HOST,
@@ -29,82 +23,15 @@ ANSWERS = {
 }
 ROOT_KEY = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"  # RFC 8032 test key
 
-loader = importlib.machinery.SourceFileLoader("mspctl", str(REPO / "server-kit/mspctl"))
-spec = importlib.util.spec_from_loader("mspctl", loader)
-mspctl = importlib.util.module_from_spec(spec)
-loader.exec_module(mspctl)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from harness import ServerTest, mspctl, sh  # noqa: E402
 
 
-def sh(*cmd, check=True):
-    return subprocess.run(cmd, check=check, capture_output=True, text=True).stdout
-
-
-class LocalReleases:
-    """Hands out releases built from this checkout instead of downloading them."""
-
-    seq = 0
-
-    def __init__(self):
-        self.break_it = None
-
-    def latest(self, app, folder):
-        return {"app": app, "seq": self.seq, "tag": f"rmm-{self.seq}",
-                "files": {n: {"sha256": "", "size": 1} for n in ("images.tar.gz", "bundle.tar.gz")}}  # fmt: skip
-
-    def file(self, app, release, name, folder):
-        dest = folder / name
-        if name == "images.tar.gz":
-            sh("docker", "tag", IMAGE, f"rmm-server:{self.seq}")
-            sh("docker", "save", "-o", str(dest), f"rmm-server:{self.seq}")
-            return dest
-        bundle = folder / "bundle"
-        shutil.copytree(REPO / "deploy", bundle, ignore=shutil.ignore_patterns("dev", ".env*"))
-        if self.break_it:
-            self.break_it(bundle)
-        sh("tar", "-C", str(bundle), "-czf", str(dest), ".")
-        return dest
-
-
-def cleanup():
-    for project in ("rmm", "msp-edge"):
-        ids = sh("docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}").split()
-        if ids:
-            sh("docker", "rm", "-f", *ids)
-    volumes = [v for v in sh("docker", "volume", "ls", "-q").split() if v.startswith(("rmm_", "msp-edge_"))]
-    if volumes:
-        sh("docker", "volume", "rm", *volumes)
-    for network in ("rmm_backend", "rmm_egress", "msp-edge-rmm"):
-        subprocess.run(["docker", "network", "rm", network], capture_output=True)
-
-
-class RmmServer(unittest.TestCase):
-    def setUp(self):
-        self.assertEqual(sh("docker", "ps", "-q", "--filter", "label=com.docker.compose.project=rmm"), "",
-                         "an RMM stack is already running here")  # fmt: skip
-        self.root = Path(tempfile.mkdtemp(prefix="kit-test-"))
-        self.releases = LocalReleases()
-        self.kit = mspctl.Kit(self.root, self.releases)
-        self.key = self.root / "backup.key"
-        sh("age-keygen", "-o", str(self.key))
-        self.alerts = []
-        self.kit.alert = self.alerts.append
-        self.kit.need_space = lambda where, size: None
-        public = sh("age-keygen", "-y", str(self.key)).strip()
-        self.kit.save_config({"apps": {}, "backup_recipient": public, "internal_certificates": True})
-        self.addCleanup(shutil.rmtree, self.root)
-        self.addCleanup(cleanup)
-
-    def sql(self, query):
-        db = sh("docker", "ps", "-q", "--filter", "label=com.docker.compose.project=rmm",
-                "--filter", "label=com.docker.compose.service=timescale").strip()  # fmt: skip
-        return sh("docker", "exec", db, "psql", "-U", "rmm", "-d", "rmm", "-Atc", query).strip()
-
-    def curl(self, *args):
-        return sh("curl", "-sk", "--noproxy", "*", "--resolve", f"{HOST}:443:127.0.0.1", "--max-time", "5",
-                  "-w", "\n%{http_code}", *args, f"https://{HOST}/healthz", check=False)  # fmt: skip
-
-    def release(self, seq, break_it=None):
-        self.releases.seq, self.releases.break_it = seq, break_it
+class RmmServer(ServerTest):
+    app, host = "rmm", HOST
+    deploy = REPO / "deploy"
+    images = {"rmm-server": os.environ.get("KIT_TEST_IMAGE", "rmm-server:test")}
+    database = ("timescale", "rmm", "rmm")
 
     def test_life_of_a_server(self):
         kit = self.kit
@@ -127,11 +54,11 @@ class RmmServer(unittest.TestCase):
         mspctl.setup_app(kit, "rmm", mspctl.Prompts({**ANSWERS, "RMM_ROOT_PUBKEYS": ROOT_KEY}))
         self.assertEqual(kit.state("rmm")["current"], 1)
         self.assertEqual({**kit.read_env("rmm"), "RMM_ROOT_PUBKEYS": ""}, settings)
-        self.assertIn('"status":"ok"', self.curl())
+        self.assertIn('"status":"ok"', self.curl("/healthz"))
         stamp = kit.state("rmm")["last_backup"]
 
         # A caller cannot choose the address that the limits count.
-        self.curl("-H", "X-Forwarded-For: 198.51.100.7")
+        self.curl("/healthz", "-H", "X-Forwarded-For: 198.51.100.7")
         logs = sh("docker", "compose", "-p", "rmm", "logs", "--no-color", "nginx")
         self.assertIn("/healthz", logs)
         self.assertNotIn("198.51.100.7", logs)
@@ -159,7 +86,7 @@ class RmmServer(unittest.TestCase):
         state = kit.state("rmm")
         self.assertEqual((state["current"], state["failed"], state["in_progress"]), (2, [3], None))
         self.assertEqual(self.sql("select n from public.kit_test"), "1")
-        self.assertIn('"status":"ok"', self.curl())
+        self.assertIn('"status":"ok"', self.curl("/healthz"))
         self.assertTrue(any("was undone" in a for a in self.alerts), self.alerts)
         self.assertIsNone(kit.fetch("rmm"))  # not tried again
 
@@ -168,8 +95,8 @@ class RmmServer(unittest.TestCase):
         seq = kit.fetch("rmm")
         with mock.patch.object(kit, "start_trial", side_effect=SystemExit), self.assertRaises(SystemExit):
             kit.apply("rmm", seq)
-        self.assertIn("Down for a moment", self.curl())
-        self.assertIn("\n503", self.curl())
+        self.assertIn("Down for a moment", self.curl("/healthz"))
+        self.assertIn("\n503", self.curl("/healthz"))
         kit.recover()
         self.assertEqual(kit.state("rmm")["current"], 2)
         self.assertEqual(self.sql("select n from public.kit_test"), "1")
@@ -180,7 +107,7 @@ class RmmServer(unittest.TestCase):
         with mock.patch("builtins.input", return_value="rmm"):
             kit.restore("rmm", stamp, self.key)
             self.assertEqual(self.sql("select to_regclass('public.kit_test') is null"), "t")
-            self.assertIn('"status":"ok"', self.curl())
+            self.assertIn('"status":"ok"', self.curl("/healthz"))
 
             # A restore that fails puts the data from before it back.
             self.sql("create table public.kit_test as select 2 as n")
@@ -204,6 +131,21 @@ class RmmServer(unittest.TestCase):
         plain = self.root / "recovery.tar"
         sh("age", "-d", "-i", str(self.key), "-o", str(plain), str(recovery))
         self.assertIn("msp/rmm/command.seed", sh("tar", "-tf", str(plain)))
+
+        # Through a tunnel there is no open port, and the limits count the address from Cloudflare.
+        on = {"access": "tunnel", "tunnel": {"hosts": [HOST]}}
+        kit.tunnel_token.write_text("not-a-token")
+        with self.assertRaises(mspctl.Problem):  # the tunnel itself cannot connect here
+            kit.save_config({**kit.config, **on})
+            kit.edge()
+        self.assertEqual(self.curl("/healthz").strip(), "000")
+        answer = sh("docker", "run", "--rm", "--network", "msp-edge_default", mspctl.CADDY, "wget", "-qO-",
+                    "--header", f"Host: {HOST}", "--header", "Cf-Connecting-Ip: 203.0.113.77",
+                    "--header", "X-Forwarded-For: 198.51.100.7", "http://caddy/healthz")  # fmt: skip
+        self.assertIn('"status":"ok"', answer)
+        logs = sh("docker", "compose", "-p", "rmm", "logs", "--no-color", "nginx")
+        self.assertIn("203.0.113.77", logs)
+        self.assertNotIn("198.51.100.7", logs)
 
 
 if __name__ == "__main__":

@@ -201,7 +201,7 @@ jobs:
           python3 -I server-kit/tests/test_checks.py
       # A hosted runner is a real Ubuntu 24.04 server, so set it up like one.
       - name: Set up the server itself
-        run: sudo python3 -I server-kit/tests/check_host_setup.py
+        run: sudo python3 -I server-kit/tests/check_host_setup.py --throwaway-machine
       - name: Build the server image
         run: |
           : >/tmp/empty

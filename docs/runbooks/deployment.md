@@ -18,7 +18,9 @@ Use one server for each app, so that a break-in on one does not open the other.
 ## Before you start
 
 - An Ubuntu 24.04 server (64-bit Intel or AMD) with 4 GB of memory for the RMM, and 60 GB of disk or more.
-- A DNS name that points at it. Ports 80 and 443 must be reachable from the internet: the certificate needs both, and client PCs connect to 443.
+- One of these ways in, which the setup asks about. You can switch later with `sudo mspctl tunnel on` or `off`.
+  - **Cloudflare tunnel:** your domain is managed at Cloudflare (the free plan is enough). No port has to be open, on your own hardware or in Azure.
+  - **Ports:** a DNS name that points at the server, and ports 80 and 443 reachable from the internet. The certificate needs both, and client PCs connect to 443.
 - The Entra apps ([entra-setup.md](entra-setup.md)).
 
 ## Install
@@ -37,9 +39,19 @@ It asks a few questions, makes every password and key itself, and starts the app
 
 If you leave out an optional answer, set it later with `sudo mspctl set rmm NAME`. That also changes `RMM_BULK_DEVICE_CAP` and `RMM_RECORDING_RETENTION_DAYS`, which it does not ask about.
 
-For an install without anyone present, put the answers in a JSON file and use `sudo bash install.sh --answers file.json`. The names are those in `app.json`, plus `apps`, `rmm_host`, `psa_host`, `timezone`, `alert_url`, `offsite` and `backup_recipient` (the public half of a key made with `age-keygen` somewhere else).
+For an install without anyone present, put the answers in a JSON file and use `sudo bash install.sh --answers file.json`. The names are those in `app.json`, plus `apps`, `rmm_host`, `psa_host`, `timezone`, `access` (`tunnel` or `ports`), `cloudflare_token`, `alert_url`, `offsite` and `backup_recipient` (the public half of a key made with `age-keygen` somewhere else).
 
 Set `RMM_WEBAUTHN_AAGUIDS` and put the maker's attestation root in `/etc/msp/rmm/webauthn-root.pem` before technicians register security keys. Until then registration is off.
+
+## Cloudflare tunnel
+
+The server connects out to Cloudflare, and Cloudflare passes visitors on through that connection. The setup asks for an API token, makes the tunnel and points your addresses at it. An address that is in use is replaced only after you confirm it.
+
+- **Cloudflare decrypts the traffic.** It could read PSA pages and remote sessions. It cannot make agents do anything, because they accept only what your keys signed.
+- **The Cloudflare account becomes a way in.** Whoever controls it can send your addresses elsewhere. Protect it with a passkey or security key.
+- The API token is used once and not kept. The tunnel's own key is in `/etc/msp/tunnel-token`; it can only run this tunnel.
+- One upload can be at most 100 MB on the free plan, which is enough for the agent program and for attachments.
+- If you set the server up behind a strict firewall, let it connect out to port 7844.
 
 ## Release
 
@@ -103,7 +115,7 @@ Try this once on a spare server before you rely on it.
 
 ## Good to know
 
-- Only ports 22, 80 and 443 are open. SSH stays as you set it up; use keys, not passwords.
+- Only ports 22, 80 and 443 are open, and with a tunnel only 22. SSH stays as you set it up; use keys, not passwords.
 - PostgreSQL and NATS cannot be reached from outside, and only `api` and `notify` can connect out (`scripts/check-egress.sh`).
 - The server refuses to start with a development shortcut switched on. The reason is in `sudo docker compose -p rmm logs api`.
 - Whoever can change `main` and start a workflow can release a server. That does not let them run anything on client PCs: agents accept only what the root key and the YubiKeys signed.
