@@ -65,7 +65,7 @@ curl -sS --cacert deploy/dev/certs/ca.pem -X POST -H "Authorization: Bearer $TOK
 
 ## Device cap
 
-One bulk action may target at most `RMM_BULK_DEVICE_CAP` devices (default 50). Larger sets answer 422 on preview and execute: narrow the request with `site_id` or `device_ids`. The value must be a whole number of at least 1, otherwise the server refuses to start. Change it in `deploy/.env.production` and restart the api service.
+One bulk action may target at most `RMM_BULK_DEVICE_CAP` devices (default 50). Larger sets answer 422 on preview and execute: narrow the request with `site_id` or `device_ids`. The value must be a whole number of at least 1, otherwise the server refuses to start. Change it with `sudo mspctl set rmm RMM_BULK_DEVICE_CAP`.
 
 ## Following results
 

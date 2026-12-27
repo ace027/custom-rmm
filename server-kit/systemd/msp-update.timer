@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for new PSA and RMM releases every night
+
+[Timer]
+OnCalendar=*-*-* 02:30
+RandomizedDelaySec=20min
+
+[Install]
+WantedBy=timers.target

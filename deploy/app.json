@@ -1,0 +1,48 @@
+{
+  "needs_kit": 1,
+  "compose": "compose.prod.yaml",
+  "port": 8080,
+  "images": ["rmm-server"],
+  "database": {
+    "service": "timescale",
+    "user": "rmm",
+    "name": "rmm",
+    "after_start": ["ALTER EXTENSION timescaledb UPDATE"],
+    "before_restore": ["CREATE EXTENSION IF NOT EXISTS timescaledb", "SELECT timescaledb_pre_restore()"],
+    "after_restore": ["SELECT timescaledb_post_restore()"]
+  },
+  "snapshot_volumes": ["pgdata", "natsdata"],
+  "backup_volumes": ["artifacts", "recordings"],
+  "one_shot": ["migrate"],
+  "trial_services": ["nats", "api", "ingest", "authd"],
+  "trial_checks": [
+    ["nginx", "nginx", "-t"]
+  ],
+  "settings": [
+    {"name": "RMM_PG_PASSWORD", "make": "word:24"},
+    {"name": "RMM_NATS_API_PASSWORD", "make": "word:24"},
+    {"name": "RMM_NATS_INGEST_PASSWORD", "make": "word:24"},
+    {"name": "RMM_NATS_AUTHD_PASSWORD", "make": "word:24"},
+    {"name": "RMM_NATS_SYS_PASSWORD", "make": "word:24"},
+    {"name": "RMM_AUTHD_ISSUER", "command": ["gen-nkey", "--type", "account"], "image": "rmm-server:{release}", "environment": {"RMM_PROFILE": "dev"}, "outputs": {"seed": "RMM_AUTHD_ISSUER_SEED", "public": "RMM_AUTHD_ISSUER_PUBKEY"}},
+    {"name": "RMM_NATS_PUBLIC_URL", "value": "wss://{host}/nats"},
+    {"name": "RMM_COMMAND_KEY_HOST_FILE", "file": "command.seed", "make": "hex:32", "owner": 10001},
+    {"name": "RMM_RECORDING_KEY_HOST_FILE", "file": "recording.key", "make": "hex:32", "owner": 10001},
+    {"name": "RMM_WEBHOOK_KEY_HOST_FILE", "file": "webhook.key", "make": "hex:32", "owner": 10001},
+    {"name": "RMM_WEBAUTHN_ROOT_HOST_FILE", "file": "webauthn-root.pem", "owner": 10001},
+    {"name": "RMM_ENTRA_TENANT_ID", "ask": "Microsoft tenant ID", "pattern": "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", "required": true},
+    {"name": "RMM_ENTRA_AUDIENCE", "ask": "Application (client) ID of the RMM API app in Entra", "pattern": "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", "required": true},
+    {"name": "RMM_INTEGRATION_APP_IDS", "ask": "Application IDs of the PSA's apps in Entra, separated by commas (can wait)", "pattern": "[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})*"},
+    {"name": "RMM_WEBHOOK_HOST_ALLOWLIST", "ask": "Web address of the PSA, which gets events from the RMM", "pattern": "[A-Za-z0-9.*-]+(,[A-Za-z0-9.*-]+)*", "required": true},
+    {"name": "RMM_WEBAUTHN_AAGUIDS", "ask": "Model IDs (AAGUIDs) of your technicians' security keys, separated by commas (can wait)", "pattern": "[0-9a-fA-F-]{32,36}(,[0-9a-fA-F-]{32,36})*"},
+    {"name": "RMM_BULK_DEVICE_CAP", "ask": "Most devices that one bulk action may target", "pattern": "[1-9][0-9]{0,4}", "default": "50", "only_on_request": true},
+    {"name": "RMM_RECORDING_RETENTION_DAYS", "ask": "Days to keep recordings of remote sessions", "pattern": "[1-9][0-9]{0,4}", "default": "365", "only_on_request": true},
+    {"name": "RMM_ROOT_PUBKEYS", "ask": "Public key of the offline root key", "pattern": "[0-9a-f]{64}(,[0-9a-f]{64})*", "required": true, "facts_first": true}
+  ],
+  "show": [
+    {
+      "label": "Command key, for the first trust manifest",
+      "ed25519_seed": "command.seed"
+    }
+  ]
+}

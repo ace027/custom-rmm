@@ -226,6 +226,8 @@ services:
       - "${RMM_HTTPS_PORT:-443}:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/limits.conf:/etc/nginx/limits.conf:ro
+      - ./nginx/routes.conf:/etc/nginx/routes.conf:ro
       - ./dev/certs:/etc/nginx/certs:ro
     depends_on:
       api:
