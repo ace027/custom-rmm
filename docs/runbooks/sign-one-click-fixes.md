@@ -2,7 +2,41 @@
 
 For Dyllan. Nothing here has been done for you: no production key was used and no release was published. What each fix does is in [one-click-fixes.md](../one-click-fixes.md).
 
-Do it in this order, once, when everything agent 0.3.0 needs is merged. One trip to the offline key covers fixes, scripts and patching.
+## With the script
+
+On a Windows PC, make a fresh clone of `main` and double-click `scripts\release-guide.cmd`. It covers this whole page, and every later release. It checks what is already done, so you can close it and start it again at any time.
+
+Have ready:
+
+- the addresses of the RMM and the PSA, both on their newest version, and your RMM admin account
+- the tenant id and the "RMM API" application id from Entra (asked once)
+- your YubiKey and its PIN
+- only when the manifest has to change: the offline computer, the stick with the root key, its passphrase, and an empty USB stick
+- only when the installer changed: a throwaway Windows 10 VM and a Windows 11 VM
+- a test PC that has been used for a while
+
+| You do | The script does |
+| --- | --- |
+| Say yes to installing missing programs | Installs them, gets the exact reviewed code, builds everything |
+| Say which optional fixes you want | Works out what is not signed yet |
+| Take the USB stick to the offline computer, double-click `SIGN.cmd`, enter the passphrase, read the changes, type `yes` | Drafts the manifest from the current one, checks the result, publishes it |
+| Paste the webhook secret in the PSA (only for patching) | Makes the new webhook, removes the old one |
+| Copy a folder into each VM and double-click `CHECK.cmd` | Runs every installer check there |
+| Read the list, type `yes`, enter the PIN once, touch the key once per item | Signs, checks and uploads the agent, the fixes, the revocation list and the technician list |
+| Type `publish` | Publishes the agent. All active PCs install it within about 15 minutes |
+| Look at the test PC and answer the questions | Runs each fix there, `show only` first |
+
+What it keeps: drafts, signed files and notes in `rmm-release` in your user folder. It never saves a PIN, passphrase or access token, and it refuses a USB stick that holds the root key.
+
+If it says that consent is missing when it signs you in: in Entra, open the "RMM API" app registration, "Expose an API", add the client application `04b07795-8ddb-461a-9bbe-02f9e1bf7b46` (Azure CLI) and tick `access_as_user`. This lets the Azure CLI ask for a token as you. You can remove it afterwards.
+
+For a Linux offline computer, build `rmm-sign` on Linux and start the guide with `-LinuxSigner <file>`. With `-BuildDir <folder>` it releases an agent that was built elsewhere: `rmm-agent.exe`, `rmm-agent-<version>-x64.msi` and `upgrade-test.msi` (the same installer as version 99.0.0).
+
+It does not do more than one root signature (`root_threshold` above 1), and it leaves trying out patching to [patching.md](../patching.md#try-it-on-one-test-pc-first).
+
+## By hand
+
+The same steps without the script. Do them in this order. One trip to the offline key covers fixes, scripts and patching.
 
 **1. Servers**
 
@@ -13,16 +47,15 @@ Do it in this order, once, when everything agent 0.3.0 needs is merged. One trip
 
 **2. Trust manifest, with the offline root key** ([root-ceremony.md](root-ceremony.md))
 
-- [ ] Get the manifest that is in use now, on the RMM server:
+- [ ] Get the manifest that is in use now, with an admin token in `ADMIN`:
 
   ```sh
-  docker compose -f deploy/compose.yaml exec -T timescale psql -U rmm -d rmm -Atc \
-    "select encode(envelope, 'base64') from msp.trust_artifact where kind = 'manifest' order by seq desc limit 1" \
-    | base64 -d > manifest-current.env
+  curl -sS -f -H "Authorization: Bearer $ADMIN" -o manifest-current.env \
+    https://rmm.example.com/api/v1/trust/manifest
   rmm-sign verify --roots <root public_key hex> --root-threshold 1 manifest-current.env
   ```
 
-  **If the file is empty and the command showed no error,** this server has no manifest yet: do all of [root-ceremony.md](root-ceremony.md) with the `capability_ceiling` below, publish it, and go on with step 3.
+  **If the server answers 404,** it has no manifest yet: do all of [root-ceremony.md](root-ceremony.md) with the `capability_ceiling` below, publish it, and go on with step 3.
 - [ ] Copy the JSON that `verify` prints into `manifest.json`. Do not start from an empty one: a key or role you leave out stops working.
 - [ ] Change only these: a higher `seq`, new `issued_at` and `expires_at`, and `"capability_ceiling": ["service", "files.write", "patch", "script"]`. If the current list has anything else, keep that too.
 - [ ] Sign with `--prev manifest-current.env`. The diff shows only those four changes. Every key and role is still there, `release` and `catalog` included.

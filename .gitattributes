@@ -1,3 +1,7 @@
 # Test fixtures are byte-exact (sizes and hashes are signed); never convert line endings.
 crates/rmm-watchdog/tests/fixtures/** -text
 crates/rmm-agent-core/tests/fixtures/** -text
+
+# Windows reads these with its own line ends, Linux these without.
+*.cmd text eol=crlf
+*.sh text eol=lf

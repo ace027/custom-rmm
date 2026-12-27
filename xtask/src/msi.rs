@@ -18,8 +18,25 @@ struct Plan {
     wix: Vec<String>,
 }
 
-fn plan(root: &Path, out: Option<PathBuf>) -> Plan {
-    let version = env!("CARGO_PKG_VERSION");
+/// The installer has the version of the agent in it (`RMM_AGENT_VERSION`, as
+/// compiled into the agent). Windows only upgrades to a higher version, and
+/// only accepts three numbers.
+fn version(agent: Option<String>) -> Result<String, String> {
+    let Some(v) = agent.filter(|v| !v.is_empty()) else {
+        return Ok(env!("CARGO_PKG_VERSION").into());
+    };
+    let parts: Vec<Option<u32>> = v.split('.').map(|p| p.parse().ok()).collect();
+    match parts[..] {
+        [Some(major), Some(minor), Some(build)] if major < 256 && minor < 256 && build < 65_536 => {
+            Ok(v)
+        }
+        _ => Err(format!(
+            "RMM_AGENT_VERSION {v:?} cannot be an installer version; use three numbers"
+        )),
+    }
+}
+
+fn plan(root: &Path, out: Option<PathBuf>, version: &str) -> Plan {
     let out_dir = out.unwrap_or_else(|| root.join("target/msi"));
     let staging = out_dir.join("staging");
     let msi = out_dir.join(format!("rmm-agent-{version}-x64.msi"));
@@ -79,7 +96,8 @@ pub fn run_msi(root: &Path, args: &[String]) -> Result<(), String> {
         ),
         None => None,
     };
-    let p = plan(root, out);
+    let version = version(std::env::var("RMM_AGENT_VERSION").ok())?;
+    let p = plan(root, out, &version);
     if !cfg!(windows) {
         if dry_run {
             if !no_build {
@@ -120,4 +138,20 @@ pub fn run_msi(root: &Path, args: &[String]) -> Result<(), String> {
     run(&p.wix, root)?;
     println!("built {} (in {})", p.msi.display(), p.out_dir.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version;
+
+    #[test]
+    fn the_installer_has_the_agent_version() {
+        let of = |v: &str| version(Some(v.into()));
+        assert_eq!(of("0.3.0").as_deref(), Ok("0.3.0"));
+        assert_eq!(version(None), of(env!("CARGO_PKG_VERSION")));
+        assert_eq!(version(None), of(""));
+        for bad in ["0.3", "0.3.0-rc1", "0.3.0.1", "256.0.0", "x"] {
+            assert!(of(bad).is_err(), "{bad}");
+        }
+    }
 }
