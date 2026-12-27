@@ -86,7 +86,7 @@ jobs:
       - name: Clippy (x86_64 Windows)
         run: >-
           cargo xwin clippy --target x86_64-pc-windows-msvc
-          -p rmm-proto -p rmm-trust -p rmm-recipe -p rmm-platform -p rmm-agent-core
+          -p rmm-proto -p rmm-trust -p rmm-recipe -p rmm-platform -p rmm-datadir -p rmm-agent-core
           -p rmm-agent -p rmm-watchdog -p rmm-session -p rmm-sign
           --all-targets --locked -- -D warnings
       # rmm-agent is built in its own invocation so that the `sign` feature
@@ -241,7 +241,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked -p rmm-proto -p rmm-trust -p rmm-recipe -p rmm-platform -p rmm-agent-core -p rmm-agent -p rmm-watchdog -p rmm-session
+      - run: cargo test --locked -p rmm-proto -p rmm-trust -p rmm-recipe -p rmm-platform -p rmm-datadir -p rmm-agent-core -p rmm-agent -p rmm-watchdog -p rmm-session
       - name: Real Spooler through the SCM blocks (must not skip)
         shell: bash
         run: |

@@ -37,6 +37,28 @@ install fails and rolls back, so deployment tooling sees a non-zero exit code
 Without `ENROLL_TOKEN` the service is installed but the machine is not enrolled;
 enroll later with `rmm-agent enroll` from `%ProgramData%\RMM\bootstrap`.
 
+## The data folder
+
+Any signed-in user can create folders in `%ProgramData%`, so the installer makes
+`%ProgramData%\RMM` safe before it writes to it (`rmm-watchdog secure-root`), and the
+watchdog does so again at every start. Administrators own the folder and only SYSTEM and
+Administrators have access.
+
+- **First install:** a folder that is already there is not used. This includes one left by a
+  hand-run agent, so enroll again.
+- **Upgrade and repair:** everything is kept. If another account owned the folder, only the
+  identity, keys, trust documents, queued data and quarantine are kept, and the agent starts
+  again from the installer's copy.
+- Things another account put inside, and links, are moved out.
+
+Nothing is deleted. What was not trusted is in `%ProgramData%\RMM-untrusted-<time>`; look at
+it, then delete it. Uninstall leaves it there. Finding one on a PC is worth a closer look,
+because a normal install never makes one.
+
+If the installer stops at `SecureRootFresh` or `SecureRootInstalled` in the log, a program has
+something in the folder open, or `%ProgramData%\RMM` is a link. Restart the PC, or remove the
+link, and try again.
+
 ## Repair
 
 ```
@@ -48,7 +70,8 @@ identity under `%ProgramData%\RMM` are not touched, and enrollment is not repeat
 
 ## Upgrade
 
-Installing a newer MSI performs a major upgrade. The `%ProgramData%\RMM` tree is kept.
+Installing a newer MSI performs a major upgrade. The `%ProgramData%\RMM` tree is kept. If the
+upgrade fails, the old version is put back.
 
 ## Uninstall
 

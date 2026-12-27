@@ -68,6 +68,7 @@ rmm-proto = { path = "crates/rmm-proto" }
 rmm-trust = { path = "crates/rmm-trust" }
 rmm-recipe = { path = "crates/rmm-recipe" }
 rmm-platform = { path = "crates/rmm-platform" }
+rmm-datadir = { path = "crates/rmm-datadir" }
 rmm-agent-core = { path = "crates/rmm-agent-core" }
 rmm-db = { path = "crates/rmm-db" }
 rmm-api = { path = "crates/rmm-api" }

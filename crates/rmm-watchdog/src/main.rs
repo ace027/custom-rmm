@@ -4,11 +4,13 @@
 //! rmm-watchdog run --root DIR --state-dir DIR [--health-timeout SECS] [-- AGENT_ARGS...]
 //! rmm-watchdog service [--root DIR] [--state-dir DIR] [--health-timeout SECS] [-- AGENT_ARGS...]
 //! rmm-watchdog status --root DIR
+//! rmm-watchdog secure-root --root DIR (--fresh | --installed | --undo)
 //! rmm-watchdog --version
 //! ```
 //!
 //! `service` is the Windows SCM entry point; root and state dir default to
-//! `%ProgramData%\RMM` there.
+//! `%ProgramData%\RMM` there. The installer runs `secure-root` before it writes
+//! to the data folder.
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -38,6 +40,7 @@ const USAGE: &str = "usage:
   rmm-watchdog run --root DIR --state-dir DIR [--health-timeout SECS] [-- AGENT_ARGS...]
   rmm-watchdog service [--root DIR] [--state-dir DIR] [--health-timeout SECS] [-- AGENT_ARGS...]
   rmm-watchdog status --root DIR
+  rmm-watchdog secure-root --root DIR (--fresh | --installed | --undo)
   rmm-watchdog --version";
 
 /// Options shared by `run` and `service`.
@@ -138,6 +141,74 @@ fn status(args: Vec<OsString>) -> Result<(), String> {
     Ok(())
 }
 
+/// Which part of an install `secure-root` runs for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SecureStep {
+    /// First install: a folder that is already there is not ours.
+    Fresh,
+    /// Upgrade or repair: keep the agent's identity and data.
+    Installed,
+    /// Rollback of a failed install.
+    Undo,
+}
+
+fn parse_secure_root(args: Vec<OsString>) -> Result<(PathBuf, SecureStep), String> {
+    let mut it = args.into_iter();
+    let (mut root, mut step) = (None, None);
+    while let Some(arg) = it.next() {
+        let next = match arg.to_str() {
+            Some("--root") => {
+                root = Some(PathBuf::from(value(&mut it, "--root")?));
+                continue;
+            }
+            Some("--fresh") => SecureStep::Fresh,
+            Some("--installed") => SecureStep::Installed,
+            Some("--undo") => SecureStep::Undo,
+            _ => return Err(format!("unexpected argument {}", arg.to_string_lossy())),
+        };
+        if step.replace(next).is_some() {
+            return Err("secure-root takes one of --fresh, --installed and --undo".into());
+        }
+    }
+    Ok((
+        root.ok_or("secure-root needs --root DIR")?,
+        step.ok_or("secure-root needs --fresh, --installed or --undo")?,
+    ))
+}
+
+#[cfg(windows)]
+fn secure_root(root: &std::path::Path, step: SecureStep) -> Result<(), String> {
+    let report = match step {
+        SecureStep::Undo => {
+            return rmm_datadir::undo_prepare(root)
+                .map_err(|e| format!("remove {}: {e}", root.display()));
+        }
+        SecureStep::Fresh => rmm_datadir::prepare(root, false),
+        SecureStep::Installed => rmm_datadir::prepare(root, true),
+    }
+    .map_err(|e| format!("secure the data folder: {e}"))?;
+    log_secured(root, &report);
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn secure_root(_root: &std::path::Path, _step: SecureStep) -> Result<(), String> {
+    Err("secure-root is only available on Windows".into())
+}
+
+#[cfg(windows)]
+fn log_secured(root: &std::path::Path, report: &rmm_datadir::Report) {
+    rmm_watchdog::log(
+        "root_secured",
+        serde_json::json!({
+            "root": root.display().to_string(),
+            "foreign_owner": report.foreign_owner,
+            "set_aside": report.set_aside.as_ref().map(|p| p.display().to_string()),
+            "untrusted": report.untrusted.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        }),
+    );
+}
+
 #[cfg(windows)]
 fn service(opts: RunOpts) -> Result<(), String> {
     service_windows::run(opts)
@@ -160,6 +231,9 @@ fn main() -> ExitCode {
         Some("run") => parse_run(rest).and_then(run),
         Some("service") => parse_run(rest).and_then(service),
         Some("status") => status(rest),
+        Some("secure-root") => {
+            parse_secure_root(rest).and_then(|(root, step)| secure_root(&root, step))
+        }
         Some("--help" | "-h") => {
             println!("{USAGE}");
             Ok(())
@@ -206,6 +280,26 @@ mod tests {
             parse_run(vec![]).expect("defaults").health_timeout,
             DEFAULT_HEALTH_TIMEOUT
         );
+    }
+
+    #[test]
+    fn secure_root_needs_a_root_and_one_step() {
+        assert_eq!(
+            parse_secure_root(os(&["--root", "/r", "--fresh"])),
+            Ok((PathBuf::from("/r"), SecureStep::Fresh))
+        );
+        assert_eq!(
+            parse_secure_root(os(&["--installed", "--root", "/r"])),
+            Ok((PathBuf::from("/r"), SecureStep::Installed))
+        );
+        for bad in [
+            &["--fresh"][..],
+            &["--root", "/r"],
+            &["--root", "/r", "--fresh", "--installed"],
+            &["--root", "/r", "--bogus"],
+        ] {
+            assert!(parse_secure_root(os(bad)).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

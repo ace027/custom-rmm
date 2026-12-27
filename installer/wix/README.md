@@ -12,6 +12,9 @@
 Updater-owned directories and state files under `%ProgramData%\RMM` are never
 MSI components, so repair and upgrade cannot overwrite them.
 
+Before anything is written to `%ProgramData%\RMM`, the package runs its own copy of
+`rmm-watchdog.exe secure-root` (see "The data folder" in `docs/runbooks/msi-install.md`).
+
 ## Properties
 
 | Property | Meaning |
