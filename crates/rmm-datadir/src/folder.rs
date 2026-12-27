@@ -53,7 +53,8 @@ pub struct Report {
 /// is already there is not ours and is moved away whole. With it, the folder
 /// is kept, unless another account owns it or did until [`secure`] or
 /// [`relock`] took it over: then only the agent's identity and data are copied
-/// to a new folder. When this fails the folder is as it was.
+/// to a new folder. When that fails the folder is put back, whatever has taken
+/// its name since.
 pub fn prepare(root: &Path, installed: bool) -> io::Result<Report> {
     let _privileges = Privileges::enable()?;
     let mut aside = Aside::new(root);
@@ -72,16 +73,34 @@ pub fn prepare(root: &Path, installed: bool) -> io::Result<Report> {
     };
     if trusted == Some(false) {
         let old = aside.take(root, Path::new(""))?;
-        create_new_root(root)?;
-        if installed && let Err(e) = carry_over(&old, root) {
-            fs::remove_dir_all(root).map_err(|e| context("remove", root, &e))?;
-            fs::rename(&old, root).map_err(|e| context("put back", root, &e))?;
+        let ready = create_new_root(root).and_then(|()| {
+            if installed {
+                carry_over(&old, root).inspect_err(|_| {
+                    let _ = fs::remove_dir_all(root);
+                })
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(e) = ready {
+            if installed {
+                put_back(&old, root, &mut aside)?;
+            }
             return Err(e);
         }
     }
     lock(root, &mut aside)?;
     mark::clear(root)?;
     Ok(aside.report(foreign_owner))
+}
+
+/// Give the folder that was moved to `old` its name again. Whatever has the
+/// name by now is not ours and is moved away first.
+fn put_back(old: &Path, root: &Path, aside: &mut Aside) -> io::Result<()> {
+    if fs::symlink_metadata(root).is_ok() {
+        aside.take(root, Path::new(""))?;
+    }
+    fs::rename(old, root).map_err(|e| context("put back", root, &e))
 }
 
 fn carry_over(old: &Path, new: &Path) -> io::Result<()> {
@@ -324,5 +343,34 @@ impl Aside {
             set_aside: self.dir,
             untrusted: self.taken,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_put_back_even_when_its_name_was_taken() {
+        let base = std::env::temp_dir().join(format!("rmm-putback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("RMM");
+        for taken in [false, true] {
+            fs::create_dir_all(&root).expect("mkdir");
+            fs::write(root.join("identity.json"), "ours").expect("write");
+            let mut aside = Aside::new(&root);
+            let old = aside.take(&root, Path::new("")).expect("take");
+            assert!(!root.exists());
+            if taken {
+                fs::create_dir(&root).expect("mkdir");
+                fs::write(root.join("identity.json"), "other").expect("write");
+                assert!(create_new_root(&root).is_err());
+            }
+            put_back(&old, &root, &mut aside).expect("put back");
+            let kept = fs::read_to_string(root.join("identity.json")).expect("read");
+            assert_eq!(kept, "ours");
+            fs::remove_dir_all(&root).expect("clean up");
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 }

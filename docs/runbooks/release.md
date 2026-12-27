@@ -17,6 +17,23 @@ How it works, in short:
 - `0.3.0` is the first release that runs scripts in actions. Do not use that number for a build without them.
 - The manifest installed on the server must grant the `release` role to your key (`root-ceremony.md`).
 
+## Check the installer on Windows 10 and 11
+
+Do this once before agent `0.2.0`, and again whenever the installer changes. CI only covers Windows Server. Use one throwaway VM of each, with a snapshot to go back to. `msi-validation.md` (steps 1 to 3) says how to build the MSI, reach the dev server and get a token.
+
+Run the commands in PowerShell as administrator. On each VM:
+
+1. [ ] **Install:** `msiexec /i rmm-agent-<v>-x64.msi SERVER_URL=https://rmm.local ENROLL_TOKEN=rmmenr_...`. It finishes without an error and the device shows up in the console.
+2. [ ] **Service:** `Get-Service RMMWatchdog` says `Running`.
+3. [ ] **Folder:** `(Get-Acl C:\ProgramData\RMM).Owner` says `BUILTIN\Administrators`, and `icacls C:\ProgramData\RMM` lists only `SYSTEM` and `Administrators`.
+4. [ ] **Standard user:** signed in as a user who is not an administrator, opening `C:\ProgramData\RMM` is refused.
+5. [ ] **Upgrade:** go back to the snapshot, install the previous MSI with a new token, then double-click the new MSI. The console still shows one device, online, and steps 2 to 4 still pass.
+6. [ ] **Repair:** `msiexec /fa rmm-agent-<v>-x64.msi`. No black window appears, and the device stays online.
+7. [ ] **Nothing moved:** `Get-ChildItem C:\ProgramData -Filter RMM-untrusted-*` finds nothing.
+8. [ ] **Uninstall:** `msiexec /x rmm-agent-<v>-x64.msi`. `C:\ProgramData\RMM` and the service are gone.
+
+If a step fails, stop and don't publish. Write the result in the table in `msi-validation.md`.
+
 ## Build
 
 Build on the Windows runner with the production root keys compiled in; the version is baked in at build time:
