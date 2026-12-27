@@ -330,10 +330,19 @@ New-Item -ItemType Junction -Path '$DataRoot\trust' -Target '$elsewhere' | Out-N
     $oldVersion = Get-InstalledVersion
     $before = $identityFile, $keyFile, $stateJson, $slotExe | ForEach-Object { Get-Hash $_ }
     # 6a. A failed upgrade (enrollment fails) puts the old version back.
+    # Running again first, as on a real PC: the installer restarts what it stopped.
+    Start-Service -Name $ServiceName
+    Check 'failed upgrade: service Running before' (Wait-ServiceRunning 30) 'service not Running after 30 s'
     $code = Invoke-Msi '/i' (Join-Path $LogDir 'upgrade-rollback.log') "SERVER_URL=https://127.0.0.1:9 ENROLL_TOKEN=$TestToken" $UpgradeMsi
     Check 'failed upgrade: fails' (-not (Test-MsiOk $code)) "msiexec exit $code, expected non-zero"
     Check 'failed upgrade: old version is back' ((Get-InstalledVersion) -eq $oldVersion) "found $(Get-InstalledVersion)"
-    Check 'failed upgrade: service Running' (Wait-ServiceRunning 60) 'service not Running after 60 s'
+    $back = Wait-ServiceRunning 60
+    if (-not $back) {
+        Get-Svc | Format-List State, ExitCode, ServiceSpecificExitCode | Out-String | Write-Host
+        Select-String -LiteralPath (Join-Path $LogDir 'upgrade-rollback.log') -Pattern 'Error 19|Rollback: .*service|Executing op: Service' |
+            ForEach-Object { "  $($_.Line)" } | Write-Host
+    }
+    Check 'failed upgrade: service Running' $back 'service not Running after 60 s'
     Check 'failed upgrade: bootstrap agent exists' (Test-Path -LiteralPath $BootstrapExe) "$BootstrapExe missing"
     $after = $identityFile, $keyFile, $stateJson, $slotExe | ForEach-Object { Get-Hash $_ }
     Check 'failed upgrade keeps identity, key, state and slot' (($before -join ',') -eq ($after -join ',')) 'a file changed'
