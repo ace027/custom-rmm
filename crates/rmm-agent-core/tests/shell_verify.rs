@@ -394,6 +394,25 @@ fn shell_not_allowed() {
     }
 }
 
+/// The tools exist on Windows only and never run as the signed-in user.
+#[test]
+fn tools_grant() {
+    let v = Verifier::new(true);
+    let mut g = grant(1);
+    g.shell = "tools".into();
+    g.run_as = Some(docs::RunAs::User);
+    let user = err(v.check(&g, &ALICE));
+    g.run_as = None;
+    let system = v.check(&g, &ALICE);
+    if cfg!(windows) {
+        assert_eq!(user, ShellReject::BadGrant);
+        assert_eq!(system.expect("accepted").kind, ShellKind::Tools);
+    } else {
+        assert_eq!(user, ShellReject::ShellNotAllowed);
+        assert_eq!(err(system), ShellReject::ShellNotAllowed);
+    }
+}
+
 #[test]
 fn replay() {
     let v = Verifier::new(true);

@@ -13,6 +13,7 @@ pub mod shell;
 pub mod shell_verify;
 pub mod store;
 pub mod telemetry;
+pub mod tools;
 pub mod transport;
 pub mod update;
 

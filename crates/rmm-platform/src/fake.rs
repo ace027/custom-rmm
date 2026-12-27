@@ -4,12 +4,18 @@
 //! `Spooler` running and changes state only when told to, so waits never
 //! block. Service names are case-insensitive, as on Windows.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use rmm_proto::tools::{
+    KeyListing, ProcessInfo, RegData, RegPath, RegValue, ServiceInfo, ServiceStatus, StartType,
+    ToolError,
+};
+
 use crate::PlatformError;
+use crate::manage::{self, Manager};
 use crate::pty::Pty;
 use crate::services::{Result, ServiceState, Services};
 
@@ -238,6 +244,258 @@ impl Pty for FakePty {
 
     fn try_wait(&mut self) -> std::result::Result<Option<i32>, PlatformError> {
         Ok(*lock(&self.exit))
+    }
+}
+
+/// A registry key of [`FakeManager`]: value name (lowercase) to name and data.
+type FakeKey = BTreeMap<String, (String, RegData)>;
+
+/// In-memory services, processes and registry. It starts with the service
+/// `Spooler`, a small process tree and the key `HKLM\\SOFTWARE\\RmmTest`.
+#[derive(Debug)]
+pub struct FakeManager {
+    services: FakeServices,
+    start_types: Mutex<BTreeMap<String, StartType>>,
+    processes: Mutex<Vec<ProcessInfo>>,
+    critical: BTreeSet<u32>,
+    /// Lowercase path to the path as created and its values.
+    keys: Mutex<BTreeMap<String, (RegPath, FakeKey)>>,
+    links: Mutex<BTreeSet<String>>,
+}
+
+impl Default for FakeManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn not_found(what: impl std::fmt::Display) -> ToolError {
+    ToolError::new("not_found", format!("{what} does not exist"))
+}
+
+impl FakeManager {
+    /// The initial state described above.
+    pub fn new() -> Self {
+        let process = |pid, parent_pid, name: &str| ProcessInfo {
+            pid,
+            parent_pid,
+            name: name.to_owned(),
+            path: Some(format!("C:\\Test\\{name}")),
+            user: Some("TEST\\user".to_owned()),
+            memory_bytes: Some(1024 * 1024),
+            started_at_ms: Some(1_000_000 + u64::from(pid)),
+            cpu_time_ms: Some(0),
+            cpu_percent: None,
+        };
+        let m = Self {
+            services: FakeServices::from_env(),
+            start_types: Mutex::default(),
+            processes: Mutex::new(vec![
+                process(4, 0, "System"),
+                process(100, 4, "app.exe"),
+                process(110, 100, "worker.exe"),
+                process(111, 110, "helper.exe"),
+                process(200, 4, "other.exe"),
+            ]),
+            critical: BTreeSet::from([4]),
+            keys: Mutex::default(),
+            links: Mutex::default(),
+        };
+        if let Ok(p) = RegPath::parse("HKLM\\SOFTWARE\\RmmTest") {
+            m.insert_key(&p);
+        }
+        m
+    }
+
+    /// Add a process.
+    pub fn add_process(&self, p: ProcessInfo) {
+        lock(&self.processes).push(p);
+    }
+
+    /// Set the processor time of a process.
+    pub fn set_cpu_time(&self, pid: u32, ms: u64) {
+        for p in lock(&self.processes).iter_mut().filter(|p| p.pid == pid) {
+            p.cpu_time_ms = Some(ms);
+        }
+    }
+
+    /// Turn an existing key into a symbolic link.
+    pub fn make_link(&self, path: &RegPath) {
+        lock(&self.links).insert(key(&path.to_string()));
+    }
+
+    /// Every service call so far, e.g. `stop spooler`.
+    pub fn service_calls(&self) -> Vec<String> {
+        self.services.calls()
+    }
+
+    fn insert_key(&self, path: &RegPath) {
+        let mut keys = lock(&self.keys);
+        let mut at = RegPath {
+            hive: path.hive,
+            sub: String::new(),
+        };
+        for part in path.sub.split('\\') {
+            at = at.child(part);
+            keys.entry(key(&at.to_string()))
+                .or_insert_with(|| (at.clone(), FakeKey::new()));
+        }
+    }
+
+    fn with_key<T>(
+        &self,
+        path: &RegPath,
+        f: impl FnOnce(&mut FakeKey) -> manage::Result<T>,
+    ) -> manage::Result<T> {
+        match lock(&self.keys).get_mut(&key(&path.to_string())) {
+            Some((_, values)) => f(values),
+            None => Err(not_found(path)),
+        }
+    }
+}
+
+fn fake_value(name: &str, data: &RegData, max: usize) -> manage::Result<RegValue> {
+    let (code, raw) = data.encode()?;
+    let truncated = raw.len() > max;
+    Ok(RegValue {
+        name: name.to_owned(),
+        size: raw.len() as u64,
+        truncated,
+        data: RegData::decode(code, &raw[..raw.len().min(max)]),
+    })
+}
+
+impl Manager for FakeManager {
+    fn services(&self) -> manage::Result<Vec<ServiceInfo>> {
+        let states = lock(&self.services.states).clone();
+        let types = lock(&self.start_types);
+        Ok(states
+            .into_iter()
+            .map(|(name, state)| ServiceInfo {
+                display_name: name.clone(),
+                description: None,
+                status: match state {
+                    ServiceState::Running => ServiceStatus::Running,
+                    ServiceState::StartPending => ServiceStatus::StartPending,
+                    ServiceState::StopPending => ServiceStatus::StopPending,
+                    ServiceState::Stopped | ServiceState::Missing => ServiceStatus::Stopped,
+                },
+                start_type: Some(types.get(&name).copied().unwrap_or(StartType::Automatic)),
+                account: Some("LocalSystem".to_owned()),
+                pid: (state == ServiceState::Running).then_some(200),
+                name,
+            })
+            .collect())
+    }
+
+    fn service(&self, name: &str) -> manage::Result<ServiceInfo> {
+        self.services()?
+            .into_iter()
+            .find(|s| s.name == key(name))
+            .ok_or_else(|| not_found(format_args!("service {name}")))
+    }
+
+    fn start_service(&self, name: &str, timeout: Duration) -> manage::Result<()> {
+        self.services.start(name, timeout)?;
+        Ok(self.services.wait(name, ServiceState::Running, timeout)?)
+    }
+
+    fn stop_service(&self, name: &str, timeout: Duration) -> manage::Result<()> {
+        Ok(self.services.stop(name, timeout)?)
+    }
+
+    fn set_start_type(&self, name: &str, start: StartType) -> manage::Result<()> {
+        lock(&self.start_types).insert(key(name), start);
+        Ok(())
+    }
+
+    fn processes(&self) -> manage::Result<Vec<ProcessInfo>> {
+        Ok(lock(&self.processes).clone())
+    }
+
+    fn end_process(&self, pid: u32, started_at_ms: u64) -> manage::Result<()> {
+        let mut all = lock(&self.processes);
+        let before = all.len();
+        all.retain(|p| p.pid != pid || p.started_at_ms != Some(started_at_ms));
+        if all.len() == before {
+            return Err(not_found(format_args!("process {pid}")));
+        }
+        Ok(())
+    }
+
+    fn is_critical(&self, pid: u32) -> bool {
+        self.critical.contains(&pid)
+    }
+
+    fn list_key(&self, path: &RegPath, value_bytes: usize) -> manage::Result<KeyListing> {
+        let values = if path.depth() == 0 {
+            Vec::new()
+        } else {
+            self.with_key(path, |values| {
+                values
+                    .values()
+                    .map(|(name, data)| fake_value(name, data, value_bytes))
+                    .collect()
+            })?
+        };
+        let prefix = format!("{}\\", key(&path.to_string()));
+        let subkeys = lock(&self.keys)
+            .iter()
+            .filter(|(k, _)| k.strip_prefix(&prefix).is_some_and(|r| !r.contains('\\')))
+            .filter_map(|(_, (p, _))| p.sub.rsplit('\\').next().map(str::to_owned))
+            .collect();
+        Ok(KeyListing {
+            subkeys,
+            values,
+            incomplete: false,
+        })
+    }
+
+    fn is_link(&self, path: &RegPath) -> manage::Result<bool> {
+        Ok(lock(&self.links).contains(&key(&path.to_string())))
+    }
+
+    fn key_exists(&self, path: &RegPath) -> manage::Result<bool> {
+        Ok(path.depth() == 0 || lock(&self.keys).contains_key(&key(&path.to_string())))
+    }
+
+    fn value(&self, path: &RegPath, name: &str, max: usize) -> manage::Result<Option<RegValue>> {
+        self.with_key(path, |values| {
+            values
+                .get(&key(name))
+                .map(|(name, data)| fake_value(name, data, max))
+                .transpose()
+        })
+    }
+
+    fn set_value(&self, path: &RegPath, name: &str, data: &RegData) -> manage::Result<()> {
+        data.encode()?;
+        self.with_key(path, |values| {
+            values.insert(key(name), (name.to_owned(), data.clone()));
+            Ok(())
+        })
+    }
+
+    fn delete_value(&self, path: &RegPath, name: &str) -> manage::Result<()> {
+        self.with_key(path, |values| {
+            values
+                .remove(&key(name))
+                .map(drop)
+                .ok_or_else(|| not_found("the value"))
+        })
+    }
+
+    fn create_key(&self, path: &RegPath) -> manage::Result<()> {
+        self.insert_key(path);
+        Ok(())
+    }
+
+    fn delete_key(&self, path: &RegPath) -> manage::Result<()> {
+        if !self.list_key(path, 0)?.subkeys.is_empty() {
+            return Err(ToolError::new("failed", "the key has subkeys"));
+        }
+        lock(&self.keys).remove(&key(&path.to_string()));
+        Ok(())
     }
 }
 

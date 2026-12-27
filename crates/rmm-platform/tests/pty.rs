@@ -79,6 +79,7 @@ mod unix {
         assert_eq!(ShellKind::parse("../sh"), None);
         assert_eq!(ShellKind::parse("cmd"), None);
         assert_eq!(ShellKind::parse("powershell"), None);
+        assert_eq!(ShellKind::parse("tools"), None);
     }
 }
 

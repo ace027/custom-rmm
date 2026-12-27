@@ -291,6 +291,10 @@ Remote access ships in three tiers, easiest first: shell, then file transfer, th
 
 **Background tools** in the session view: processes, services, registry, event log.
 
+- Services, processes and the registry (Windows) use a shell session whose grant names the shell `tools`: same hardware-key grant, technician scope check, time limits and indicator, always as the agent's account. JSON request and response lines replace the terminal; `crates/rmm-proto/src/tools.rs` defines them.
+- Every change answers with the state before and after it. The agent refuses a registry change whose previous content is too large to report in full (64 KiB).
+- The agent also refuses to stop its own service or processes, to end processes Windows needs, and to open `HKLM\SAM` and `HKLM\SECURITY`.
+
 **Session security**
 
 - MFA required to start a session.

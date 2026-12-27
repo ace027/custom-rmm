@@ -209,6 +209,9 @@ pub fn verify_shell_open(
     let Some(kind) = ShellKind::parse(&grant.shell) else {
         return reject(ShellReject::ShellNotAllowed, &grant.shell);
     };
+    if grant.run_as == Some(RunAs::User) && kind == ShellKind::Tools {
+        return reject(ShellReject::BadGrant, "the tools run as the agent");
+    }
     if grant.run_as == Some(RunAs::User) && !cfg!(windows) {
         return reject(ShellReject::Unsupported, "run_as user needs Windows");
     }

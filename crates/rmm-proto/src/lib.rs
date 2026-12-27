@@ -5,6 +5,7 @@ pub mod enroll;
 pub mod shell;
 pub mod subjects;
 pub mod telemetry;
+pub mod tools;
 
 /// Version of the agent/server wire protocol.
 pub const PROTOCOL_VERSION: u16 = 1;

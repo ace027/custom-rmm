@@ -113,7 +113,7 @@ impl Drop for LocalBuf {
 }
 
 /// Closes a kernel handle on drop.
-struct OwnedHandle(HANDLE);
+pub(crate) struct OwnedHandle(pub(crate) HANDLE);
 
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
@@ -333,7 +333,7 @@ impl KeyStore for DpapiKeyStore {
 }
 
 /// Closes a service-control-manager or service handle on drop.
-struct ScHandle(SC_HANDLE);
+pub(crate) struct ScHandle(pub(crate) SC_HANDLE);
 
 impl Drop for ScHandle {
     fn drop(&mut self) {
@@ -342,12 +342,12 @@ impl Drop for ScHandle {
     }
 }
 
-fn is_win32(e: &::windows::core::Error, code: WIN32_ERROR) -> bool {
+pub(crate) fn is_win32(e: &::windows::core::Error, code: WIN32_ERROR) -> bool {
     e.code() == code.to_hresult()
 }
 
 /// Opened service, or `None` if no service has that name.
-fn open_service(name: &str, access: u32) -> Result<Option<ScHandle>, PlatformError> {
+pub(crate) fn open_service(name: &str, access: u32) -> Result<Option<ScHandle>, PlatformError> {
     // SAFETY: null machine and database names select the local active
     // database; the returned handle is closed by `ScHandle`.
     let scm = unsafe { OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) }

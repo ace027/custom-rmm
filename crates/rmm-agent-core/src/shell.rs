@@ -323,9 +323,20 @@ impl Indicator for IndicatorServer {
 pub type PtyFactory =
     Arc<dyn Fn(ShellKind, RunAs, u16, u16) -> Result<Box<dyn Pty>, PlatformError> + Send + Sync>;
 
-/// The real factory: [`rmm_platform::pty::spawn_shell`].
+/// The real factory: [`rmm_platform::pty::spawn_shell`], and
+/// [`crate::tools::ToolsPty`] for a tools session.
 pub fn platform_pty_factory() -> PtyFactory {
-    Arc::new(rmm_platform::pty::spawn_shell)
+    Arc::new(|kind, run_as, cols, rows| {
+        if kind != ShellKind::Tools {
+            return rmm_platform::pty::spawn_shell(kind, run_as, cols, rows);
+        }
+        let manager = rmm_platform::manage::manager().ok_or_else(|| {
+            PlatformError::Unsupported("the management tools need Windows".into())
+        })?;
+        let tools = crate::tools::ToolsPty::spawn(manager.into())
+            .map_err(|e| PlatformError::Os(format!("start the tools: {e}")))?;
+        Ok(Box::new(tools))
+    })
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -5,6 +5,7 @@ pub mod collect;
 pub mod fake;
 pub mod indicator;
 mod keystore;
+pub mod manage;
 pub mod pty;
 pub mod quarantine;
 pub mod services;
@@ -19,6 +20,8 @@ mod linux;
 mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(target_os = "windows")]
+mod windows_manage;
 
 #[cfg(target_os = "linux")]
 use linux::Current;
