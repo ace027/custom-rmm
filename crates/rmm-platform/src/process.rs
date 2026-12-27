@@ -233,7 +233,9 @@ pub fn run(spec: &Spec<'_>) -> Result<Finished, String> {
 mod tests {
     use super::*;
 
-    /// Runs `script` with the system shell.
+    /// Runs `script` with the system shell. For PowerShell it should use .NET
+    /// calls: the first cmdlet that is not built in makes it examine every
+    /// installed module, which can take a minute on a CI machine.
     fn shell(
         script: &str,
         env: &[(OsString, OsString)],
@@ -312,19 +314,25 @@ mod tests {
         assert_eq!(text(&shell(script, &env, |_| {}).stdout), "[a b][]");
     }
 
-    /// A script that starts a child which writes `mark` after three seconds,
-    /// and then either waits for it or ends.
+    /// Seconds before the child of [`with_child`] writes, and a shorter time
+    /// in which the script has surely started it.
+    const CHILD: (u64, u64) = if cfg!(windows) { (15, 10) } else { (3, 2) };
+
+    /// A script that starts a child which writes `mark` after a while, and
+    /// then either waits for it or ends.
     fn with_child(mark: &Path, wait: bool) -> String {
-        let mark = mark.display();
+        let (mark, secs) = (mark.display(), CHILD.0);
         if cfg!(windows) {
-            let wait = if wait { "-Wait" } else { "" };
+            let wait = if wait { "$p.WaitForExit()" } else { "" };
             format!(
-                "Start-Process {wait} -WindowStyle Hidden powershell \
-                 '-NoProfile -Command \"Start-Sleep 3; Set-Content ''{mark}'' x\"'"
+                "$i = [Diagnostics.ProcessStartInfo]::new('powershell.exe', \
+                 '-NoProfile -Command \"[Threading.Thread]::Sleep({secs}000); \
+                 [IO.File]::WriteAllText(''{mark}'', ''x'')\"'); \
+                 $i.UseShellExecute = $false; $p = [Diagnostics.Process]::Start($i); {wait}"
             )
         } else {
             let wait = if wait { "wait" } else { "true" };
-            format!("(sleep 3; echo x > '{mark}') >/dev/null 2>&1 & {wait}")
+            format!("(sleep {secs}; echo x > '{mark}') >/dev/null 2>&1 & {wait}")
         }
     }
 
@@ -339,7 +347,7 @@ mod tests {
         std::thread::scope(|s| {
             s.spawn(|| {
                 let r = shell(&with_child(&late, true), &base_env(), |s| {
-                    s.timeout = Duration::from_secs(2);
+                    s.timeout = Duration::from_secs(CHILD.1);
                 });
                 assert_eq!((r.code, r.timed_out), (None, true));
             });
@@ -356,12 +364,12 @@ mod tests {
                 assert_eq!(r.code, Some(0));
             });
         });
-        let until = Instant::now() + Duration::from_secs(20);
+        let until = Instant::now() + Duration::from_secs(60);
         while !left.exists() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(left.exists(), "a child left behind must finish");
-        std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_secs(CHILD.0 / 3));
         assert!(!late.exists() && !ended.exists(), "ended children wrote");
         let _ = std::fs::remove_file(&left);
     }
@@ -369,7 +377,7 @@ mod tests {
     #[test]
     fn output_before_a_time_limit_is_kept() {
         let script = if cfg!(windows) {
-            "[Console]::Out.Write('begun'); Start-Sleep 60"
+            "[Console]::Out.Write('begun'); [Threading.Thread]::Sleep(60000)"
         } else {
             "printf begun; sleep 60"
         };
@@ -383,16 +391,16 @@ mod tests {
     fn a_child_holding_the_output_does_not_hold_up_the_result() {
         let script = if cfg!(windows) {
             // Without a shell, so that it inherits the streams.
-            "$i = New-Object Diagnostics.ProcessStartInfo 'ping.exe', '-n 40 127.0.0.1'; \
+            "$i = [Diagnostics.ProcessStartInfo]::new('ping.exe', '-n 120 127.0.0.1'); \
              $i.UseShellExecute = $false; $null = [Diagnostics.Process]::Start($i)"
         } else {
-            "sleep 40 & true"
+            "sleep 120 & true"
         };
         for children in [Children::End, Children::Leave] {
             let began = Instant::now();
             let r = shell(script, &base_env(), |s| s.children = children);
             assert_eq!(r.code, Some(0));
-            assert!(began.elapsed() < Duration::from_secs(30), "{children:?}");
+            assert!(began.elapsed() < Duration::from_secs(90), "{children:?}");
         }
     }
 
@@ -505,7 +513,8 @@ mod tests {
         }
         .expect("make inheritable");
         std::thread::scope(|s| {
-            let program = s.spawn(|| shell("Start-Sleep 20", &base_env(), |_| {}));
+            let program =
+                s.spawn(|| shell("[Threading.Thread]::Sleep(20000)", &base_env(), |_| {}));
             std::thread::sleep(Duration::from_secs(5));
             drop(writer);
             let mut rest = Vec::new();
