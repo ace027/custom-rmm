@@ -64,9 +64,11 @@ function Check([string]$Name, [bool]$Condition, [string]$Detail) {
 
 function Get-Svc { Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue }
 
-function Invoke-Msi([string]$Verb, [string]$Log, [string]$Extra, [string]$Package = $Msi) {
-    $argLine = "$Verb `"$Package`" /qn /l*v `"$Log`" $Extra"
-    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList $argLine -Wait -PassThru -NoNewWindow
+function Invoke-Msi([string]$Verb, [string]$Log, [string]$Extra, [string]$Package = $Msi, [string]$Ui = '/qn') {
+    $argLine = "$Verb `"$Package`" $Ui /l*v `"$Log`" $Extra"
+    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList $argLine -PassThru -NoNewWindow
+    $null = $p.Handle # keeps the exit code readable after the process ends
+    if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "msiexec did not finish, see $Log" }
     return [int]$p.ExitCode
 }
 
@@ -300,16 +302,16 @@ Copy-Item -LiteralPath '$exe' -Destination '$DataRoot\slots\a\rmm-agent.exe'
 Set-Content -LiteralPath '$DataRoot\state.json' -Value '$planted'
 New-Item -ItemType Junction -Path '$DataRoot\trust' -Target '$elsewhere' | Out-Null
 "@
-    Check 'setup: the standard user made the folder first' ($code -eq 0 -and (Test-Path -LiteralPath $DataRoot)) "exit $code"
+    Check 'setup: folder exists' ($code -eq 0 -and (Test-Path -LiteralPath $DataRoot)) "exit $code"
     $code = Invoke-Msi '/i' (Join-Path $LogDir 'install-planted.log') ''
     $installed = $true
-    Check 'planted folder: install succeeds' (Test-MsiOk $code) "msiexec exit $code"
-    Check 'planted folder: service Running' (Wait-ServiceRunning 30) 'service not Running after 30 s'
-    Test-Locked 'planted folder'
+    Check 'existing folder: install succeeds' (Test-MsiOk $code) "msiexec exit $code"
+    Check 'existing folder: service Running' (Wait-ServiceRunning 30) 'service not Running after 30 s'
+    Test-Locked 'existing folder'
     foreach ($name in 'slots', 'state.json', 'trust') {
-        Check "planted folder: planted $name is gone" (-not (Test-Path -LiteralPath (Join-Path $DataRoot $name))) "$name was kept"
+        Check "existing folder: $name is not kept" (-not (Test-Path -LiteralPath (Join-Path $DataRoot $name))) "$name was kept"
     }
-    Check 'planted folder: bootstrap agent exists' (Test-Path -LiteralPath $BootstrapExe) "$BootstrapExe missing"
+    Check 'existing folder: bootstrap agent exists' (Test-Path -LiteralPath $BootstrapExe) "$BootstrapExe missing"
 
     # 6. An upgrade keeps everything a healthy PC has.
     Stop-Service -Name $ServiceName -Force
@@ -320,8 +322,28 @@ New-Item -ItemType Junction -Path '$DataRoot\trust' -Target '$elsewhere' | Out-N
     [System.IO.File]::WriteAllText($stateJson, '{"active":"a","marker":"msi-check"}')
     [System.IO.File]::WriteAllText($identityFile, 'msi-check identity')
     [System.IO.File]::WriteAllText($keyFile, 'msi-check key')
+    function Get-InstalledVersion {
+        Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'RMM Agent' } |
+            ForEach-Object { $_.DisplayVersion }
+    }
+    $oldVersion = Get-InstalledVersion
     $before = $identityFile, $keyFile, $stateJson, $slotExe | ForEach-Object { Get-Hash $_ }
-    $code = Invoke-Msi '/i' (Join-Path $LogDir 'upgrade.log') '' $UpgradeMsi
+    # 6a. A failed upgrade (enrollment fails) puts the old version back.
+    $code = Invoke-Msi '/i' (Join-Path $LogDir 'upgrade-rollback.log') "SERVER_URL=https://127.0.0.1:9 ENROLL_TOKEN=$TestToken" $UpgradeMsi
+    Check 'failed upgrade: fails' (-not (Test-MsiOk $code)) "msiexec exit $code, expected non-zero"
+    Check 'failed upgrade: old version is back' ((Get-InstalledVersion) -eq $oldVersion) "found $(Get-InstalledVersion)"
+    Check 'failed upgrade: service Running' (Wait-ServiceRunning 60) 'service not Running after 60 s'
+    Check 'failed upgrade: bootstrap agent exists' (Test-Path -LiteralPath $BootstrapExe) "$BootstrapExe missing"
+    $after = $identityFile, $keyFile, $stateJson, $slotExe | ForEach-Object { Get-Hash $_ }
+    Check 'failed upgrade keeps identity, key, state and slot' (($before -join ',') -eq ($after -join ',')) 'a file changed'
+
+    # 6b. Started as by a double-click: the searches run in the window's part of
+    # the install and only secure properties reach the elevated part.
+    $logU = Join-Path $LogDir 'upgrade.log'
+    $code = Invoke-Msi '/i' $logU '' $UpgradeMsi '/qr'
+    Check 'upgrade: searches ran in the window part' (Select-String -LiteralPath $logU -Pattern 'Skipping AppSearch action: already done on client side' -SimpleMatch -Quiet) "not in $logU"
+    Check 'upgrade: new version installed' ((Get-InstalledVersion) -eq '99.0.0') "found $(Get-InstalledVersion)"
     Check 'upgrade succeeds' (Test-MsiOk $code) "msiexec exit $code"
     Check 'upgrade: service Running' (Wait-ServiceRunning 30) 'service not Running after 30 s'
     Check 'upgrade: bootstrap agent exists' (Test-Path -LiteralPath $BootstrapExe) "$BootstrapExe missing"
@@ -333,14 +355,14 @@ New-Item -ItemType Junction -Path '$DataRoot\trust' -Target '$elsewhere' | Out-N
     # leave it, keeps its identity but not the programs from that folder.
     Stop-Service -Name $ServiceName -Force
     icacls.exe $DataRoot /setowner $UserName | Out-Null
-    Check 'setup: the standard user owns the folder' ($LASTEXITCODE -eq 0) "icacls exit $LASTEXITCODE"
+    Check 'setup: folder owner changed' ($LASTEXITCODE -eq 0) "icacls exit $LASTEXITCODE"
     $code = Invoke-Msi '/fa' (Join-Path $LogDir 'repair-owned.log') '' $UpgradeMsi
-    Check 'user-owned folder: repair succeeds' (Test-MsiOk $code) "msiexec exit $code"
-    Check 'user-owned folder: service Running' (Wait-ServiceRunning 30) 'service not Running after 30 s'
-    Test-Locked 'user-owned folder'
-    Check 'user-owned folder: identity and key kept' ((Get-Hash $identityFile) -eq $before[0] -and (Get-Hash $keyFile) -eq $before[1]) 'a file changed'
-    Check 'user-owned folder: old slot is not used' (-not (Test-Path -LiteralPath $slotExe)) "$slotExe was kept"
-    Check 'user-owned folder: bootstrap agent exists' (Test-Path -LiteralPath $BootstrapExe) "$BootstrapExe missing"
+    Check 'changed owner: repair succeeds' (Test-MsiOk $code) "msiexec exit $code"
+    Check 'changed owner: service Running' (Wait-ServiceRunning 30) 'service not Running after 30 s'
+    Test-Locked 'changed owner'
+    Check 'changed owner: identity and key kept' ((Get-Hash $identityFile) -eq $before[0] -and (Get-Hash $keyFile) -eq $before[1]) 'a file changed'
+    Check 'changed owner: old slot is not used' (-not (Test-Path -LiteralPath $slotExe)) "$slotExe was kept"
+    Check 'changed owner: bootstrap agent exists' (Test-Path -LiteralPath $BootstrapExe) "$BootstrapExe missing"
 
     # 8. Every service start takes the folder back.
     Stop-Service -Name $ServiceName -Force
@@ -349,6 +371,16 @@ New-Item -ItemType Junction -Path '$DataRoot\trust' -Target '$elsewhere' | Out-N
     Check 'service start: service Running' (Wait-ServiceRunning 30) 'service not Running after 30 s'
     Test-Locked 'service start'
     Check 'service start: identity kept' ((Get-Hash $identityFile) -eq $before[0]) 'identity.json changed'
+
+    # 9. The next installer run still knows, and rebuilds the folder.
+    Stop-Service -Name $ServiceName -Force
+    New-Item -ItemType Directory -Force -Path $slotDir | Out-Null
+    Copy-Item -LiteralPath $BootstrapExe -Destination $slotExe
+    $code = Invoke-Msi '/fa' (Join-Path $LogDir 'repair-after-start.log') '' $UpgradeMsi
+    Check 'repair after start: succeeds' (Test-MsiOk $code) "msiexec exit $code"
+    Check 'repair after start: service Running' (Wait-ServiceRunning 30) 'service not Running after 30 s'
+    Check 'repair after start: identity kept' ((Get-Hash $identityFile) -eq $before[0]) 'identity.json changed'
+    Check 'repair after start: old slot is not used' (-not (Test-Path -LiteralPath $slotExe)) "$slotExe was kept"
 
     $code = Invoke-Msi '/x' (Join-Path $LogDir 'uninstall-upgraded.log') '' $UpgradeMsi
     Check 'uninstall after upgrade succeeds' (Test-MsiOk $code) "msiexec exit $code"

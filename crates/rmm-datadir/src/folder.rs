@@ -7,21 +7,20 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::acl::{Entry, Privileges, create_locked_dir};
+use crate::mark;
 
 /// What an installed agent takes along from a folder that another account
 /// owned: its identity, keys, trust documents and queued data. Programs and
 /// the state that selects them are left out, so the agent starts again from
-/// the copy that the installer writes. A new file that must survive belongs
-/// here.
-const CARRIED: [&str; 8] = [
+/// the copy that the installer writes. So is the quarantine, whose manifests
+/// say where files are put back. A new file that must survive belongs here.
+const CARRIED: [&str; 6] = [
     "identity.json",
     "agent.key",
     "trust",
     "store.key",
     "agent-store.db",
     "agent-store.db-wal",
-    "agent-store.db-shm",
-    QUARANTINE,
 ];
 /// The watchdog's programs and the state that selects them. They only make
 /// sense together, so when one is not trusted none of them is used.
@@ -37,7 +36,8 @@ const MOVE_ATTEMPTS: u32 = 5;
 /// What was done to the data folder.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Report {
-    /// The folder belonged to another account.
+    /// The folder belongs to another account, or did when the agent last
+    /// started.
     pub foreign_owner: bool,
     /// Where untrusted things were moved, if there were any.
     pub set_aside: Option<PathBuf>,
@@ -51,8 +51,9 @@ pub struct Report {
 /// `installed` says whether this PC already has the agent, and must come from
 /// something that only an administrator can write. Without it, a folder that
 /// is already there is not ours and is moved away whole. With it, the folder
-/// is kept, unless another account owns it: then only the agent's identity and
-/// data move to a new folder.
+/// is kept, unless another account owns it or did until [`secure`] or
+/// [`relock`] took it over: then only the agent's identity and data are copied
+/// to a new folder. When this fails the folder is as it was.
 pub fn prepare(root: &Path, installed: bool) -> io::Result<Report> {
     let _privileges = Privileges::enable()?;
     let mut aside = Aside::new(root);
@@ -64,7 +65,7 @@ pub fn prepare(root: &Path, installed: bool) -> io::Result<Report> {
             if entry.is_link() || !entry.is_dir() {
                 return Err(not_a_folder(root));
             }
-            foreign_owner = !entry.owner_is_trusted()?;
+            foreign_owner = !entry.owner_is_trusted()? || mark::is_set(root)?;
             Some(!foreign_owner)
         }
         Ok(_) => Some(false),
@@ -72,19 +73,48 @@ pub fn prepare(root: &Path, installed: bool) -> io::Result<Report> {
     if trusted == Some(false) {
         let old = aside.take(root, Path::new(""))?;
         create_new_root(root)?;
-        if installed {
-            for name in CARRIED {
-                match fs::rename(old.join(name), root.join(name)) {
-                    Err(e) if e.kind() != ErrorKind::NotFound => {
-                        return Err(context("keep", &old.join(name), &e));
-                    }
-                    _ => {}
-                }
-            }
+        if installed && let Err(e) = carry_over(&old, root) {
+            fs::remove_dir_all(root).map_err(|e| context("remove", root, &e))?;
+            fs::rename(&old, root).map_err(|e| context("put back", root, &e))?;
+            return Err(e);
         }
     }
     lock(root, &mut aside)?;
+    mark::clear(root)?;
     Ok(aside.report(foreign_owner))
+}
+
+fn carry_over(old: &Path, new: &Path) -> io::Result<()> {
+    for name in CARRIED {
+        copy(&old.join(name), &new.join(name))?;
+    }
+    Ok(())
+}
+
+/// Copy a file or folder. New files, because whoever has an old one open keeps
+/// that access even when it is moved. What is not trusted stays behind.
+fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    let entry = match Entry::open_to_read(from) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        other => other.map_err(|e| context("open", from, &e))?,
+    };
+    if !is_trusted(&entry)? {
+        return Ok(());
+    }
+    if !entry.is_dir() {
+        return entry.copy_to(to).map_err(|e| context("copy", from, &e));
+    }
+    fs::create_dir(to).map_err(|e| context("create", to, &e))?;
+    for item in fs::read_dir(from).map_err(|e| context("list", from, &e))? {
+        let name = item.map_err(|e| context("list", from, &e))?.file_name();
+        copy(&from.join(&name), &to.join(&name))?;
+    }
+    Ok(())
+}
+
+/// Not a link of any kind, and made by SYSTEM or an administrator.
+fn is_trusted(entry: &Entry) -> io::Result<bool> {
+    Ok(!entry.is_link() && !entry.is_hard_linked()? && entry.owner_is_trusted()?)
 }
 
 /// Undo [`prepare`] after a failed install: remove `root` if it is empty.
@@ -141,7 +171,8 @@ fn create_new_root(root: &Path) -> io::Result<()> {
     create_locked_dir(root).map_err(|e| context("create", root, &e))
 }
 
-/// Create or take over `root` itself. Returns whether another account owned it.
+/// Create or take over `root` itself. Returns whether another account owned it,
+/// which is also written down for the next [`prepare`].
 fn lock_root(root: &Path) -> io::Result<bool> {
     let entry = match Entry::open_root(root) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -154,6 +185,9 @@ fn lock_root(root: &Path) -> io::Result<bool> {
         return Err(not_a_folder(root));
     }
     let foreign = !entry.owner_is_trusted()?;
+    if foreign {
+        mark::set(root)?;
+    }
     entry
         .lock_as_root()
         .map_err(|e| context("lock", root, &e))?;
@@ -198,7 +232,7 @@ fn sweep(
         if !entry.is_link() && !is_dir && is_quarantined_file(&rel) {
             continue;
         }
-        if entry.is_link() || entry.is_hard_linked()? || !entry.owner_is_trusted()? {
+        if !is_trusted(&entry)? {
             // Closed first: an open handle can get in the way of the move.
             drop(entry);
             untrusted(&path, &rel)?;

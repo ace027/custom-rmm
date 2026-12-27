@@ -24,8 +24,8 @@ use windows::Win32::Security::{
 };
 use windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CreateDirectoryW, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, GetFileInformationByHandle, READ_CONTROL,
-    WRITE_DAC, WRITE_OWNER,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_READ_ATTRIBUTES,
+    GetFileInformationByHandle, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::PCWSTR;
@@ -39,7 +39,7 @@ const DIR_SDDL: &str = "D:AI(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)";
 /// A file inside it: exactly what it would inherit from the root.
 const FILE_SDDL: &str = "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)";
 
-fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+pub(crate) fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
     s.encode_wide().chain(Some(0)).collect()
 }
 
@@ -101,6 +101,18 @@ impl Entry {
     /// Open to inspect and to replace the DACL.
     pub(crate) fn open(path: &Path) -> io::Result<Self> {
         Self::open_with(path, READ_CONTROL.0 | WRITE_DAC.0)
+    }
+
+    /// Open to inspect and to read the contents.
+    pub(crate) fn open_to_read(path: &Path) -> io::Result<Self> {
+        Self::open_with(path, FILE_GENERIC_READ.0)
+    }
+
+    /// Copy the contents to a new file.
+    pub(crate) fn copy_to(&self, to: &Path) -> io::Result<()> {
+        let mut new = File::create_new(to)?;
+        io::copy(&mut &self.file, &mut new)?;
+        new.sync_all()
     }
 
     /// Open to replace the owner as well.

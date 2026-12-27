@@ -3,7 +3,7 @@
   RMM endpoint installer (WiX v5). Build with the xtask msi command (cargo run -p xtask, msi).
 
   Required defines: -d Version=<x.y.z> -d BinDir=<dir holding rmm-agent.exe,
-  rmm-watchdog.exe and rmm-session.exe>. Extension: WixToolset.Util.wixext.
+  rmm-watchdog.exe, rmm-session.exe and rmm-secure-root.exe>. Extension: WixToolset.Util.wixext.
 
   MSI-owned: the watchdog service and session helper (Program Files) and the
   bootstrap copy of the agent (ProgramData\RMM\bootstrap). Everything the
@@ -37,7 +37,8 @@
             Message="SERVER_URL is required when ENROLL_TOKEN is set." />
 
     <!-- Data root recorded at install so uninstall can find it (RemoveFolderEx needs a property). -->
-    <Property Id="RMM_DATA_DIR">
+    <!-- Secure: found once, before any dialog, and handed to the elevated part. -->
+    <Property Id="RMM_DATA_DIR" Secure="yes">
       <RegistrySearch Id="RmmDataDirSearch" Root="HKLM" Key="Software\RMM\Installer"
                       Name="DataDir" Type="raw" Bitness="always64" />
     </Property>
@@ -103,19 +104,20 @@
 
     <!-- Any signed-in user can create ProgramData\RMM before we do and would then
          own it, so it is made safe before anything is written to it. The program
-         runs from the package itself, not from that folder. RMM_DATA_DIR comes
-         from HKLM, which only administrators can write: without it a folder that
-         is already there is not ours. See crates/rmm-datadir. -->
-    <Binary Id="WatchdogBin" SourceFile="$(BinDir)\rmm-watchdog.exe" />
-    <CustomAction Id="SecureRootUndo" BinaryRef="WatchdogBin" Execute="rollback" Impersonate="no"
+         runs from the package itself, not from that folder, and has no window.
+         RMM_DATA_DIR comes from HKLM, which only administrators can write: without
+         it or an older version, a folder that is already there is not ours. See
+         crates/rmm-datadir. -->
+    <Binary Id="SecureRootBin" SourceFile="$(BinDir)\rmm-secure-root.exe" />
+    <CustomAction Id="SecureRootUndo" BinaryRef="SecureRootBin" Execute="rollback" Impersonate="no"
                   Return="ignore"
-                  ExeCommand="secure-root --root &quot;[CommonAppDataFolder]RMM&quot; --undo" />
-    <CustomAction Id="SecureRootFresh" BinaryRef="WatchdogBin" Execute="deferred" Impersonate="no"
+                  ExeCommand="--root &quot;[CommonAppDataFolder]RMM&quot; --undo" />
+    <CustomAction Id="SecureRootFresh" BinaryRef="SecureRootBin" Execute="deferred" Impersonate="no"
                   Return="check"
-                  ExeCommand="secure-root --root &quot;[CommonAppDataFolder]RMM&quot; --fresh" />
-    <CustomAction Id="SecureRootInstalled" BinaryRef="WatchdogBin" Execute="deferred" Impersonate="no"
+                  ExeCommand="--root &quot;[CommonAppDataFolder]RMM&quot; --fresh" />
+    <CustomAction Id="SecureRootInstalled" BinaryRef="SecureRootBin" Execute="deferred" Impersonate="no"
                   Return="check"
-                  ExeCommand="secure-root --root &quot;[CommonAppDataFolder]RMM&quot; --installed" />
+                  ExeCommand="--root &quot;[CommonAppDataFolder]RMM&quot; --installed" />
 
     <!-- Enrollment: first install with a token only; a failure rolls the install back. -->
     <CustomAction Id="RmmEnrollData" Property="RmmEnrollRun" HideTarget="yes"
@@ -128,9 +130,9 @@
       <Custom Action="SecureRootUndo" Before="SecureRootFresh"
               Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="SecureRootFresh" Before="SecureRootInstalled"
-              Condition="NOT RMM_DATA_DIR AND NOT REMOVE~=&quot;ALL&quot;" />
+              Condition="NOT (RMM_DATA_DIR OR WIX_UPGRADE_DETECTED OR Installed) AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="SecureRootInstalled" Before="CreateFolders"
-              Condition="RMM_DATA_DIR AND NOT REMOVE~=&quot;ALL&quot;" />
+              Condition="(RMM_DATA_DIR OR WIX_UPGRADE_DETECTED OR Installed) AND NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="RmmEnrollData" After="InstallFiles"
               Condition="NOT Installed AND ENROLL_TOKEN" />
       <Custom Action="RmmEnrollRun" After="RmmEnrollData"

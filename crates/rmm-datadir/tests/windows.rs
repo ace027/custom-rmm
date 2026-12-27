@@ -217,13 +217,41 @@ fn an_installed_agent_in_a_foreign_folder_keeps_its_identity_only() {
         "agent.key",
         "agent-store.db",
         "trust/manifest.env",
-        "quarantine/01/000000",
     ] {
         assert_eq!(fs::read_to_string(s.root().join(file)).expect("read"), file);
     }
     assert_content_locked(&s.root().join("identity.json"));
-    assert!(!s.root().join("slots").exists());
-    assert!(!s.root().join("state.json").exists());
+    for left in ["slots", "state.json", "quarantine"] {
+        assert!(!s.root().join(left).exists(), "{left}");
+    }
+    let aside = report.set_aside.expect("set aside").join("0-RMM");
+    assert!(aside.join("quarantine/01/000000").exists());
+    // Copies: whoever has the old file open does not have the new one.
+    assert!(aside.join("identity.json").exists());
+    // Settled: the next repair keeps everything.
+    assert!(!prepare(&s.root(), true).expect("again").foreign_owner);
+}
+
+#[test]
+fn a_failed_prepare_puts_the_folder_back() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let s = Scratch::new("putback");
+    agent_files(&s.root());
+    icacls(&s.root(), &["/setowner", OTHER]);
+    // FILE_SHARE_DELETE only: the folder can be moved but this file not read.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(4)
+        .open(s.root().join("agent.key"))
+        .expect("hold");
+    let result = prepare(&s.root(), true);
+    drop(held);
+    assert!(result.is_err());
+    for file in ["identity.json", "agent.key", "slots/a/rmm-agent.exe"] {
+        assert!(s.root().join(file).exists(), "{file}");
+    }
+    assert!(prepare(&s.root(), true).expect("retry").foreign_owner);
+    assert!(s.root().join("agent.key").exists());
 }
 
 #[test]
@@ -247,11 +275,18 @@ fn every_start_takes_the_folder_back() {
         assert_content_locked(&s.root().join("slots"));
         assert_content_locked(&s.root().join("slots/a/rmm-agent.exe"));
         assert!(s.root().join("state.json").exists());
+
+        // The next installer still knows, and only once.
+        assert!(!run(&s.root()).expect("next start").foreign_owner);
+        assert!(prepare(&s.root(), true).expect("prepare").foreign_owner);
+        assert!(!s.root().join("slots").exists());
+        assert!(s.root().join("identity.json").exists());
+        assert!(!prepare(&s.root(), true).expect("again").foreign_owner);
     }
 }
 
 #[test]
-fn planted_contents_are_moved_out() {
+fn other_contents_are_moved_out() {
     let s = Scratch::new("planted");
     agent_files(&s.root());
     let target = s.0.join("elsewhere");

@@ -12,12 +12,16 @@
 //! Nothing is deleted: what cannot be trusted moves to a locked folder next to
 //! the data folder, named `RMM-untrusted-<time>`.
 //!
+//! The installer runs [`prepare`] through the program `rmm-secure-root`.
+//!
 //! Windows only; the crate is empty elsewhere.
 
 #[cfg(windows)]
 mod acl;
 #[cfg(windows)]
 mod folder;
+#[cfg(windows)]
+mod mark;
 
 #[cfg(windows)]
 pub use folder::{Report, prepare, relock, secure, undo_prepare};

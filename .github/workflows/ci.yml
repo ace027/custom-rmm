@@ -96,7 +96,7 @@ jobs:
       - name: Build other crates (x86_64 Windows)
         run: >-
           cargo xwin build --target x86_64-pc-windows-msvc
-          -p rmm-watchdog -p rmm-session -p rmm-sign --locked
+          -p rmm-watchdog -p rmm-session -p rmm-datadir -p rmm-sign --locked
       - name: Agent contains no signing code
         run: scripts/check-agent-no-sign.sh
       - name: Windows binaries link the C runtime statically
@@ -218,6 +218,24 @@ jobs:
         run: >-
           wix build installer/wix/Package.wxs -arch x64 -ext WixToolset.Util.wixext
           -d Version=99.0.0 -d BinDir=dist/staging -o dist-upgrade/rmm-agent-upgrade-x64.msi
+      - name: Programs that the MSI runs itself have no console
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = (Get-ChildItem dist/*.msi).FullName
+          wix msi decompile $msi -x msi-contents -o msi-contents/package.wxs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem msi-contents -Recurse -File | Where-Object Name -like 'SecureRootBin*')
+          if ($files.Count -ne 1) { Get-ChildItem msi-contents -Recurse | Out-String | Write-Host; throw 'program not found in the MSI' }
+          $bytes = [IO.File]::ReadAllBytes($files[0].FullName)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          # Subsystem in the PE optional header: 2 is a window program, 3 a console one.
+          $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
+          if ($subsystem -ne 2) { throw "subsystem is $subsystem" }
+          # Any other program run straight from the package needs the same check.
+          $direct = @(([xml](Get-Content msi-contents/package.wxs -Raw)).GetElementsByTagName('CustomAction') |
+            Where-Object { $_.GetAttribute('ExeCommand') -and $_.GetAttribute('BinaryRef') -ne 'SecureRootBin' })
+          if ($direct.Count -ne 0) { throw "$($direct.Count) other actions run a program directly" }
       - name: Check install rollback, install, repair, upgrade, uninstall and folder access
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File scripts/msi-check.ps1 -Msi (Get-ChildItem dist/*.msi).FullName -UpgradeMsi dist-upgrade/rmm-agent-upgrade-x64.msi -LogDir msi-logs

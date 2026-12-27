@@ -145,11 +145,16 @@ pub fn quarantine_in(
     Ok(moved)
 }
 
+/// [`restore_in`] against [`allowed_roots`].
+pub fn restore(dest_dir: &Path) -> Result<usize> {
+    restore_in(&allowed_roots(), dest_dir)
+}
+
 /// Move every quarantined file in `dest_dir` back. Returns how many moved.
 /// A missing manifest restores nothing. Refuses (and moves nothing) if an
-/// original path exists again or a stored file's hash changed. On success
+/// original path is not directly in one of `allowed`, exists again, or a stored file's hash changed. On success
 /// the manifest and `dest_dir` are removed.
-pub fn restore(dest_dir: &Path) -> Result<usize> {
+pub fn restore_in(allowed: &[PathBuf], dest_dir: &Path) -> Result<usize> {
     let Some(entries) = read_manifest(dest_dir)? else {
         return Ok(0);
     };
@@ -160,6 +165,12 @@ pub fn restore(dest_dir: &Path) -> Result<usize> {
         }
         let stored = dest_dir.join(&e.stored);
         let original = PathBuf::from(&e.original);
+        // `file_name` is `None` for a path that ends in `..`.
+        match (original.parent(), original.file_name()) {
+            (Some(parent), Some(_)) => check_root(allowed, parent)
+                .map_err(|_| refuse(format!("{} is not in an allowlisted root", e.original)))?,
+            _ => return Err(refuse(format!("bad original path {:?}", e.original))),
+        }
         match fs::symlink_metadata(&stored) {
             Ok(m) if m.is_file() => {}
             Ok(_) => return Err(refuse(format!("{} is not a file", stored.display()))),
@@ -774,11 +785,51 @@ mod tests {
                 .is_empty()
         );
 
-        assert_eq!(restore(&dest).expect("restore"), 2);
+        assert_eq!(
+            restore_in(std::slice::from_ref(&root), &dest).expect("restore"),
+            2
+        );
         assert_eq!(fs::read(root.join("a.spl")).expect("a back"), b"job a");
         assert_eq!(fs::read(root.join("a.shd")).expect("shd back"), b"shadow a");
         assert!(!dest.exists(), "quarantine dir removed");
-        assert_eq!(restore(&dest).expect("nothing to restore"), 0);
+        assert_eq!(
+            restore_in(std::slice::from_ref(&root), &dest).expect("nothing to restore"),
+            0
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn restore_stays_inside_the_allowed_roots() {
+        let base = scratch("where");
+        let root = base.join("spool");
+        let other = base.join("other");
+        let dest = base.join("q");
+        fs::create_dir_all(root.join("sub")).expect("root");
+        fs::create_dir_all(&other).expect("other");
+        fs::write(root.join("x"), b"x").expect("x");
+        let allowed = std::slice::from_ref(&root);
+        quarantine_in(allowed, &root, "*", &dest).expect("quarantine");
+        let good = read_manifest(&dest).expect("read").expect("manifest");
+        for path in [
+            other.join("x"),
+            root.join("sub").join("x"),
+            root.join("..").join("other").join("x"),
+            root.join(".."),
+            PathBuf::from("x"),
+        ] {
+            let mut bad = good.clone();
+            bad[0].original = path.to_str().expect("utf-8").to_owned();
+            write_manifest(&dest, &bad).expect("write");
+            let got = restore_in(allowed, &dest);
+            assert!(
+                matches!(got, Err(PlatformError::Refused(_))),
+                "{path:?}: {got:?}"
+            );
+            assert!(dest.join("000000").exists(), "nothing moved");
+        }
+        write_manifest(&dest, &good).expect("write");
+        assert_eq!(restore_in(allowed, &dest).expect("restore"), 1);
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -791,10 +842,16 @@ mod tests {
         fs::write(root.join("x"), b"old").expect("x");
         quarantine_in(std::slice::from_ref(&root), &root, "*", &dest).expect("quarantine");
         fs::write(root.join("x"), b"new").expect("new x");
-        assert!(matches!(restore(&dest), Err(PlatformError::Refused(_))));
+        assert!(matches!(
+            restore_in(std::slice::from_ref(&root), &dest),
+            Err(PlatformError::Refused(_))
+        ));
         assert_eq!(fs::read(root.join("x")).expect("x"), b"new", "untouched");
         fs::remove_file(root.join("x")).expect("rm");
-        assert_eq!(restore(&dest).expect("restore"), 1);
+        assert_eq!(
+            restore_in(std::slice::from_ref(&root), &dest).expect("restore"),
+            1
+        );
         assert_eq!(fs::read(root.join("x")).expect("x"), b"old");
         let _ = fs::remove_dir_all(&base);
     }

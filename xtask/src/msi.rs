@@ -3,10 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const BINARIES: [(&str, &str); 3] = [
+const BINARIES: [(&str, &str); 4] = [
     ("rmm-agent", "rmm-agent.exe"),
     ("rmm-watchdog", "rmm-watchdog.exe"),
     ("rmm-session", "rmm-session.exe"),
+    ("rmm-datadir", "rmm-secure-root.exe"),
 ];
 
 struct Plan {

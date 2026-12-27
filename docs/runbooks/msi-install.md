@@ -18,7 +18,7 @@ The binaries link the C runtime statically (`.cargo/config.toml`), so the target
 cargo run -p xtask -- msi [--out DIR] [--no-build]
 ```
 
-This builds release `rmm-agent`, `rmm-watchdog` and `rmm-session`, stages them and
+This builds release `rmm-agent`, `rmm-watchdog`, `rmm-session` and `rmm-secure-root`, stages them and
 writes `<out>/rmm-agent-<version>-x64.msi` (default `target/msi`). `--no-build`
 reuses `target/release`. On other platforms `--dry-run` prints the commands.
 
@@ -40,15 +40,16 @@ enroll later with `rmm-agent enroll` from `%ProgramData%\RMM\bootstrap`.
 ## The data folder
 
 Any signed-in user can create folders in `%ProgramData%`, so the installer makes
-`%ProgramData%\RMM` safe before it writes to it (`rmm-watchdog secure-root`), and the
+`%ProgramData%\RMM` safe before it writes to it (`rmm-secure-root`, which is only inside the MSI), and the
 watchdog does so again at every start. Administrators own the folder and only SYSTEM and
 Administrators have access.
 
 - **First install:** a folder that is already there is not used. This includes one left by a
   hand-run agent, so enroll again.
-- **Upgrade and repair:** everything is kept. If another account owned the folder, only the
-  identity, keys, trust documents, queued data and quarantine are kept, and the agent starts
-  again from the installer's copy.
+- **Upgrade and repair:** everything is kept. If another account owned the folder, now or at
+  an agent start since the last install, only the identity, keys, trust documents and queued data
+  are kept, and the agent starts again from the installer's copy. Quarantined files stay in the
+  folder that was moved away.
 - Things another account put inside, and links, are moved out.
 
 Nothing is deleted. What was not trusted is in `%ProgramData%\RMM-untrusted-<time>`; look at
