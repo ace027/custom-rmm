@@ -4,6 +4,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use rmm_db::patch::{self, ClientUpdateRow, ScanRow, StatusFilter, StatusRow, UpdateRow};
+use rmm_db::repo::Tx;
 use rmm_db::scope::begin_scoped;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -20,7 +21,7 @@ const MAX_LIMIT: i64 = 200;
 /// Most updates listed for one client.
 const MAX_CLIENT_UPDATES: i64 = 2000;
 
-fn rfc(t: DateTime<Utc>) -> String {
+pub(crate) fn rfc(t: DateTime<Utc>) -> String {
     t.to_rfc3339()
 }
 
@@ -67,6 +68,15 @@ pub struct DeviceUpdateItem {
     pub released_at: Option<String>,
     /// When a scan of this device first listed it (RFC 3339).
     pub first_seen_at: String,
+    /// `pending` (nobody decided), `approved`, `approved_by_rule`, `declined`
+    /// or `deferred`. Only the approved ones are ever installed.
+    pub state: String,
+    /// End of the last deferral (RFC 3339); in the past it no longer counts.
+    pub defer_until: Option<String>,
+    /// Who decided last.
+    pub decided_by: Option<String>,
+    /// When they did (RFC 3339).
+    pub decided_at: Option<String>,
 }
 
 /// What a device is missing.
@@ -102,6 +112,19 @@ pub struct ClientUpdateItem {
     pub first_seen_at: String,
     /// Active devices missing it.
     pub device_count: i64,
+    /// Those of them it may be installed on, by decision or by rule.
+    pub approved_count: i64,
+    /// What a person decided: `approved`, `declined` or `deferred`; null when
+    /// nobody did.
+    pub decision: Option<String>,
+    /// End of the deferral (RFC 3339); in the past it no longer counts.
+    pub defer_until: Option<String>,
+    /// Note left with the decision.
+    pub note: Option<String>,
+    /// Who decided.
+    pub decided_by: Option<String>,
+    /// When they did (RFC 3339).
+    pub decided_at: Option<String>,
 }
 
 /// How up to date one device is.
@@ -135,6 +158,8 @@ pub struct PatchStatusItem {
     pub missing_critical: i64,
     /// Missing app updates (winget).
     pub missing_apps: i64,
+    /// Missing updates waiting for a decision.
+    pub pending: i64,
     /// Release time of the oldest missing `security` or `critical` update.
     pub oldest_security_released_at: Option<String>,
 }
@@ -171,6 +196,20 @@ pub struct PatchStatusQuery {
     pub limit: Option<i64>,
 }
 
+/// 404 unless the client is visible to the transaction's scope.
+pub(crate) async fn require_client(tx: &mut Tx<'_>, client_id: Uuid) -> Result<(), ApiError> {
+    let visible: bool =
+        sqlx::query_scalar("select exists(select 1 from tenant.client where id = $1)")
+            .bind(client_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    if visible {
+        Ok(())
+    } else {
+        Err(ApiError::NotFound("unknown client".into()))
+    }
+}
+
 fn scan_item(r: ScanRow) -> UpdateScanItem {
     UpdateScanItem {
         source: r.source,
@@ -195,6 +234,10 @@ fn device_item(r: UpdateRow) -> DeviceUpdateItem {
         size_bytes: r.size_bytes,
         released_at: r.released_at.map(rfc),
         first_seen_at: rfc(r.first_seen_at),
+        state: r.state,
+        defer_until: r.defer_until.map(rfc),
+        decided_by: r.decided_by,
+        decided_at: r.decided_at.map(rfc),
     }
 }
 
@@ -210,6 +253,12 @@ fn client_item(r: ClientUpdateRow) -> ClientUpdateItem {
         released_at: r.released_at.map(rfc),
         first_seen_at: rfc(r.first_seen_at),
         device_count: r.device_count,
+        approved_count: r.approved_count,
+        decision: r.decision,
+        defer_until: r.defer_until.map(rfc),
+        note: r.note,
+        decided_by: r.decided_by,
+        decided_at: r.decided_at.map(rfc),
     }
 }
 
@@ -227,6 +276,7 @@ fn status_item(r: StatusRow) -> PatchStatusItem {
         missing_security: r.missing_security,
         missing_critical: r.missing_critical,
         missing_apps: r.missing_apps,
+        pending: r.pending,
         oldest_security_released_at: r.oldest_security_released_at.map(rfc),
     }
 }
@@ -287,14 +337,7 @@ pub async fn client_updates(
     Query(q): Query<ClientUpdatesQuery>,
 ) -> Result<Json<Vec<ClientUpdateItem>>, ApiError> {
     let mut tx = begin_scoped(&state.pool, &caller.scope, &caller.claims.actor()).await?;
-    let visible: bool =
-        sqlx::query_scalar("select exists(select 1 from tenant.client where id = $1)")
-            .bind(client_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if !visible {
-        return Err(ApiError::NotFound("unknown client".into()));
-    }
+    require_client(&mut tx, client_id).await?;
     let rows = patch::client_updates(&mut tx, client_id, q.site_id, MAX_CLIENT_UPDATES).await?;
     Ok(Json(rows.into_iter().map(client_item).collect()))
 }
