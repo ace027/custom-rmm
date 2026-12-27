@@ -978,3 +978,45 @@ fn a_security_report_is_stored_once_and_a_bad_one_is_refused() {
         assert_eq!(Stats::get(&p.stats.security_reports), 2);
     });
 }
+
+#[test]
+fn a_program_list_is_stored_and_a_failed_read_replaces_it() {
+    use rmm_proto::software::{Program, ProgramList, SoftwareReport};
+    let Some(url) = database_url() else { return };
+    let program = |name: &str| Program {
+        name: name.into(),
+        version: Some("1.0".into()),
+        publisher: None,
+    };
+    let report = SoftwareReport {
+        v: SCHEMA_VERSION,
+        msg_id: Uuid::now_v7(),
+        sent_at: now_ms(),
+        list: Ok(ProgramList::new([program("App")], true)).into(),
+    };
+    block(async {
+        let s = seed(&url).await;
+        let p = processor(&url).await;
+        let subj = subject(s.client, s.agent, "soft");
+        let bytes = encode(&report).unwrap();
+        assert_eq!(send(&p, &subj, &bytes).await, acked());
+        assert_eq!(send(&p, &subj, &bytes).await, acked());
+        assert_eq!(Stats::get(&p.stats.software_reports), 1);
+
+        let mut bad = report.clone();
+        bad.msg_id = Uuid::now_v7();
+        bad.list = Ok(ProgramList {
+            programs: vec![program("nul\0")],
+            incomplete: false,
+        })
+        .into();
+        assert_eq!(send(&p, &subj, &encode(&bad).unwrap()).await, termed());
+
+        let mut failed = report.clone();
+        failed.msg_id = Uuid::now_v7();
+        failed.sent_at = now_ms();
+        failed.list = Err("no access".to_owned()).into();
+        assert_eq!(send(&p, &subj, &encode(&failed).unwrap()).await, acked());
+        assert_eq!(Stats::get(&p.stats.software_reports), 2);
+    });
+}

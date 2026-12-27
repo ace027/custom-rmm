@@ -642,6 +642,145 @@ async fn security_status_lists_windows_devices(pool: PgPool) {
     assert_eq!(st, StatusCode::UNAUTHORIZED);
 }
 
+/// Names and versions, and whether some are missing; or why there is no list.
+type Found<'a> = Result<(&'a [(&'a str, &'a str)], bool), &'a str>;
+
+async fn store_software(
+    ctx: &Ctx,
+    client: Uuid,
+    device: Uuid,
+    secs: i64,
+    found: Found<'_>,
+) -> bool {
+    use rmm_proto::software::{Program, ProgramList};
+    let list = found.map(|(programs, incomplete)| {
+        let programs = programs.iter().map(|(name, version)| Program {
+            name: (*name).into(),
+            version: Some((*version).into()),
+            publisher: None,
+        });
+        ProgramList::new(programs, incomplete)
+    });
+    let new = rmm_db::software::NewList {
+        programs: list
+            .as_ref()
+            .ok()
+            .map(|l| serde_json::to_value(&l.programs).unwrap()),
+        incomplete: list.as_ref().is_ok_and(|l| l.incomplete),
+        error: list.err().map(Into::into),
+    };
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    sqlx::query("set local role rmm_ingest")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let at = DateTime::from_timestamp(1_765_000_000 + secs, 0).unwrap();
+    let stored = rmm_db::software::store(&mut tx, client, device, at, &new)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    stored
+}
+
+async fn all_pages(ctx: &Ctx, path: &str) -> Vec<Value> {
+    let mut seen = Vec::new();
+    let mut next = path.to_owned();
+    loop {
+        let (st, v) = get(ctx, &next, Some(admin())).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        seen.extend(v["items"].as_array().unwrap().clone());
+        match v["next_cursor"].as_str() {
+            Some(n) => next = format!("{path}&cursor={n}"),
+            None => return seen,
+        }
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn installed_programs_are_grouped_per_client(pool: PgPool) {
+    let ctx = setup(pool).await;
+    sqlx::query("update tenant.device set os_family = 'windows'")
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let (a, [d0, d1, d2]) = (ctx.a, [ctx.dev_a[0], ctx.dev_a[1], ctx.dev_a[2]]);
+    let old: &[_] = &[("Gone", "1")];
+    let first: &[_] = &[("App", "1"), ("Zip", "2")];
+    let second: &[_] = &[("App", "1"), ("App", "2")];
+    assert!(store_software(&ctx, a, d0, 0, Ok((old, false))).await);
+    assert!(store_software(&ctx, a, d0, 60, Ok((first, false))).await);
+    assert!(!store_software(&ctx, a, d0, 30, Ok((old, false))).await);
+    assert!(store_software(&ctx, a, d1, 0, Ok((second, true))).await);
+    assert!(store_software(&ctx, a, d2, 0, Err("no access")).await);
+    assert!(store_software(&ctx, ctx.b, ctx.dev_b[0], 0, Ok((old, false))).await);
+
+    let programs = format!("/api/v1/software?client_id={a}");
+    let items = all_pages(&ctx, &format!("{programs}&limit=1")).await;
+    let mut got: Vec<_> = items
+        .iter()
+        .map(|i| {
+            assert_eq!(i["publisher"], Value::Null);
+            let mut ids: Vec<_> = i["device_ids"].as_array().unwrap().clone();
+            ids.sort_by_key(ToString::to_string);
+            (i["name"].clone(), i["version"].clone(), ids)
+        })
+        .collect();
+    got.sort_by_key(|(n, v, _)| format!("{n}{v}"));
+    let mut both = vec![json!(d0), json!(d1)];
+    both.sort_by_key(ToString::to_string);
+    assert_eq!(
+        got,
+        [
+            (json!("App"), json!("1"), both),
+            (json!("App"), json!("2"), vec![json!(d1)]),
+            (json!("Zip"), json!("2"), vec![json!(d0)]),
+        ],
+        "each program once, and nothing of an older report or another client"
+    );
+
+    // Unknown, unreadable and cut lists can be told apart from an empty one.
+    let states = all_pages(&ctx, "/api/v1/software-status?limit=2").await;
+    assert_eq!(states.len(), 6);
+    let of = |id: Uuid| {
+        let i = states.iter().find(|i| i["device_id"] == json!(id)).unwrap();
+        assert_eq!(i["checked_at"].is_null(), i["incomplete"].is_null());
+        (&i["programs"], &i["error"], &i["incomplete"])
+    };
+    let null = &Value::Null;
+    assert_eq!(of(d0), (&json!(2), null, &json!(false)));
+    assert_eq!(of(d1), (&json!(2), null, &json!(true)));
+    assert_eq!(of(d2), (null, &json!("no access"), &json!(false)));
+    assert_eq!(of(ctx.dev_b[1]), (null, null, null));
+
+    // Another client's programs are not visible to a technician.
+    let other = format!("/api/v1/software?client_id={}", ctx.b);
+    let (_, v) = get(&ctx, &other, Some(admin())).await;
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    let (st, v) = get(&ctx, &other, Some(tech())).await;
+    assert_eq!((st, &v["items"]), (StatusCode::OK, &json!([])));
+    let (_, v) = get(&ctx, "/api/v1/software-status", Some(tech())).await;
+    assert_eq!(v["items"].as_array().unwrap().len(), 3);
+
+    // A cursor belongs to its client.
+    let (_, v) = get(&ctx, &format!("{programs}&limit=1"), Some(admin())).await;
+    let cursor = v["next_cursor"].as_str().unwrap();
+    for bad in [
+        format!("{other}&cursor={cursor}"),
+        format!("{programs}&limit=201"),
+        "/api/v1/software".to_owned(),
+        "/api/v1/software-status?limit=0".to_owned(),
+    ] {
+        let (st, _) = get(&ctx, &bad, Some(admin())).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    for path in [programs.as_str(), "/api/v1/software-status"] {
+        let (st, _) = get(&ctx, path, None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+    }
+}
+
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----
 MIIEowIBAAKCAQEAnwjZGao2uARmrdBW/iGXPrOmw0RZoMXO2hiNqo3Moq61Byvo
 OuFnBCcIM5NHrOB9qxvKuhPS2MuzsCpm1PXNC80T/sH28J4XX2+IRFpF8ohQyBN8

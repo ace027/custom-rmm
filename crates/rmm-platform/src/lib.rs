@@ -14,6 +14,7 @@ pub mod quarantine;
 pub mod security;
 pub mod services;
 pub mod smbios;
+pub mod software;
 pub mod updates;
 
 pub use keystore::{KeyStore, default_state_dir, keystore, keystore_named};
@@ -31,6 +32,8 @@ mod windows_manage;
 mod windows_process;
 #[cfg(target_os = "windows")]
 mod windows_security;
+#[cfg(target_os = "windows")]
+mod windows_software;
 #[cfg(target_os = "windows")]
 mod windows_updates;
 

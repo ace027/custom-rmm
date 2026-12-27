@@ -28,6 +28,7 @@ pub mod relay;
 pub mod scan;
 pub mod security;
 pub mod shell;
+pub mod software;
 pub mod state;
 pub mod technicians;
 pub mod tools;
@@ -218,6 +219,8 @@ impl Modify for BearerAuth {
         patches::client_updates,
         patches::patch_status,
         security::security_status,
+        software::list_software,
+        software::software_status,
         patch_policy::list_policies,
         patch_policy::put_policy,
         patch_policy::delete_policy,
@@ -320,6 +323,10 @@ impl Modify for BearerAuth {
         security::SecurityChecksBody,
         security::SecurityStatusItem,
         security::SecurityStatusPage,
+        software::SoftwareItem,
+        software::SoftwarePage,
+        software::SoftwareStatusItem,
+        software::SoftwareStatusPage,
         patch_policy::PolicyItem,
         patch_policy::PolicyList,
         patch_policy::PolicyBody,
@@ -392,6 +399,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/patch-status", get(patches::patch_status))
         .route("/api/v1/security-status", get(security::security_status))
+        .route("/api/v1/software", get(software::list_software))
+        .route("/api/v1/software-status", get(software::software_status))
         .route(
             "/api/v1/clients/{client_id}/patch-policies",
             get(patch_policy::list_policies)
@@ -584,6 +593,8 @@ mod tests {
             "/api/v1/clients/{client_id}/updates",
             "/api/v1/patch-status",
             "/api/v1/security-status",
+            "/api/v1/software",
+            "/api/v1/software-status",
             "/api/v1/action-runs",
             "/api/v1/enrollment-tokens/{token_id}/revoke",
             "/api/v1/devices/{device_id}/approve",

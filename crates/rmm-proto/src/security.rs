@@ -26,7 +26,7 @@ pub fn tidy(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect()
 }
 
-fn is_tidy(s: &str, max: usize) -> bool {
+pub(crate) fn is_tidy(s: &str, max: usize) -> bool {
     !s.chars().any(char::is_control) && s.chars().count() <= max
 }
 
@@ -41,7 +41,7 @@ pub struct Check<T> {
 }
 
 impl<T> Check<T> {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         match (&self.value, &self.error) {
             (Some(_), None) => true,
             (None, Some(e)) => !e.is_empty() && is_tidy(e, MAX_ERROR),
