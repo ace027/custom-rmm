@@ -1,0 +1,33 @@
+{
+  "id": "device.policy-sync",
+  "version": 1,
+  "title": "Sync Intune and Group Policy for the computer",
+  "description": "Starts the Intune sync if this device is enrolled, then refreshes Group Policy for the computer. Policies of the signed-in person are not refreshed. It deletes nothing, does not restart the device and signs nobody out. The Intune sync finishes in the background.",
+  "capability": "script",
+  "reversible": false,
+  "max_autonomy": 1,
+  "min_agent_version": "0.3.0",
+  "timeout_s": 480,
+  "platforms": [
+    "windows"
+  ],
+  "params": [],
+  "precheck": [],
+  "steps": [
+    {
+      "block": "script.run",
+      "args": {
+        "script": {
+          "lit": "$ErrorActionPreference = 'Stop'\n# Asks Windows to fetch its policies now: the Intune sync, if the device is\n# enrolled, and then Group Policy for the computer. No /force, /boot or /logoff,\n# so it never restarts the device or signs anyone out.\n$path = '\\Microsoft\\Windows\\EnterpriseMgmt\\*'\n$tasks = @(Get-ScheduledTask -TaskPath $path -ErrorAction SilentlyContinue)\n$sync = @($tasks | Where-Object { $_.TaskName -eq 'PushLaunch' })\nif ($sync.Count -eq 0) {\n    $sync = @($tasks | Where-Object { $_.TaskName -eq 'Schedule #3 created by enrollment client' })\n}\nif ($sync.Count -gt 0) {\n    $sync | Start-ScheduledTask\n    Write-Output 'Intune: sync started. It continues in the background.'\n} else {\n    Write-Output 'Intune: this device has no enrollment sync task, so nothing was started.'\n}\n\nif (-not (Get-CimInstance Win32_ComputerSystem).PartOfDomain) {\n    Write-Output 'Group Policy: not joined to a domain, so only local policy is refreshed.'\n}\ngpupdate.exe /target:computer /wait:240\nif ($LASTEXITCODE -ne 0) {\n    Write-Output \"Group Policy could not be refreshed (code $LASTEXITCODE).\"\n    exit 1\n}\n"
+        },
+        "timeout_s": {
+          "lit": 420
+        }
+      },
+      "retries": 0,
+      "on_fail": "abort"
+    }
+  ],
+  "verify": [],
+  "rollback": []
+}

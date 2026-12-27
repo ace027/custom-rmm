@@ -34,6 +34,7 @@ jobs:
       - run: scripts/test-layering.sh
       - run: scripts/check-prod-profile.sh
       - run: cargo run -q -p xtask -- openapi --check
+      - run: cargo run -q -p xtask -- catalog --check
       - name: OpenAPI contract is additive-only
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -277,6 +278,21 @@ jobs:
           $list = & $env:READER | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $list.incomplete -or -not $list.programs.Count) { throw "no full list" }
           $list.programs | Select-Object -First 20 | Format-Table name, version, publisher
+      - name: Restart the services that the fix offers (must not skip)
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked -p rmm-platform --test windows_service_restart -- --nocapture 2>&1 | tee services.log
+          if grep -qi skipping: services.log; then echo "windows_service_restart test skipped" >&2; exit 1; fi
+      # Changes the whole machine, so nothing else turns it on.
+      - name: One-click fixes against this machine (must not skip)
+        shell: bash
+        env:
+          RMM_TEST_WINDOWS_FIXES: "1"
+        run: |
+          set -o pipefail
+          cargo test --locked -p rmm-agent-core --test windows_fixes -- --nocapture 2>&1 | tee fixes.log
+          if grep -qi skipping: fixes.log; then echo "windows_fixes tests skipped" >&2; exit 1; fi
       - run: cargo build --locked -p rmm-agent
       - run: cargo build --locked -p rmm-sign
       # ARM64 is checked natively: cargo-xwin's flags break ring's and

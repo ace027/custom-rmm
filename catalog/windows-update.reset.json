@@ -1,0 +1,74 @@
+{
+  "id": "windows-update.reset",
+  "version": 1,
+  "title": "Reset Windows Update (clears its downloads and history)",
+  "description": "Stops Windows Update and BITS, renames C:\\Windows\\SoftwareDistribution to SoftwareDistribution.rmm-old, and starts Windows Update with a new folder. Installed updates stay. Downloaded updates are fetched again, and the update history in Settings becomes empty. The copy kept from an earlier reset is deleted. If a step fails, the old folder is put back. It refuses while an update is being installed or a restart is pending. Do not run it during the device's patching window. Choose 'show only' to see what it would do.",
+  "capability": "script",
+  "reversible": true,
+  "max_autonomy": 1,
+  "min_agent_version": "0.3.0",
+  "timeout_s": 900,
+  "platforms": [
+    "windows"
+  ],
+  "params": [
+    {
+      "name": "mode",
+      "kind": "enum",
+      "required": true,
+      "enum_values": [
+        "show only",
+        "reset"
+      ],
+      "max_len": null,
+      "min": null,
+      "max": null
+    }
+  ],
+  "precheck": [
+    {
+      "block": "script.run",
+      "args": {
+        "script": {
+          "lit": "$ErrorActionPreference = 'Stop'\n# Changes nothing. Refuses when a reset could do harm, and tells what it will do.\n$live = Join-Path $env:SystemRoot 'SoftwareDistribution'\n$old = \"$live.rmm-old\"\nif ((Get-CimInstance Win32_Service -Filter \"Name = 'wuauserv'\").StartMode -eq 'Disabled') {\n    Write-Output 'Refused: the Windows Update service is disabled on this device.'\n    exit 1\n}\nif ((New-Object -ComObject Microsoft.Update.Installer).IsBusy) {\n    Write-Output 'Refused: an update is being installed right now.'\n    exit 1\n}\nif ((New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired) {\n    Write-Output 'Refused: a restart is needed to finish an update. Restart the device first.'\n    exit 1\n}\n\nfunction Size($folder) {\n    $sum = (Get-ChildItem -LiteralPath $folder -Recurse -File -Force -ErrorAction SilentlyContinue |\n        Measure-Object Length -Sum).Sum\n    \"$([int]($sum / 1MB)) MB\"\n}\nWrite-Output 'A reset does this:'\nWrite-Output '- stops the services BITS and wuauserv (Windows Update)'\nif (Test-Path -LiteralPath $old) {\n    Write-Output \"- deletes $old, kept from an earlier reset ($(Size $old))\"\n}\nif (Test-Path -LiteralPath $live) {\n    Write-Output \"- renames $live to $old ($(Size $live))\"\n}\nWrite-Output '- starts Windows Update, which makes a new, empty folder'\nWrite-Output 'Downloaded updates are fetched again, and the update history in Settings becomes empty.'\nWrite-Output 'Installed updates stay installed.'\n"
+        },
+        "timeout_s": {
+          "lit": 300
+        }
+      },
+      "retries": 0,
+      "on_fail": "abort"
+    }
+  ],
+  "steps": [
+    {
+      "block": "script.run",
+      "args": {
+        "script": {
+          "lit": "$ErrorActionPreference = 'Stop'\n# Renames SoftwareDistribution, which only administrators can change, so that\n# Windows Update starts with an empty one. The old folder is kept.\nif ($env:RMM_PARAM_MODE -ne 'reset') {\n    Write-Output 'Nothing was changed.'\n    exit 0\n}\n$live = Join-Path $env:SystemRoot 'SoftwareDistribution'\n$old = \"$live.rmm-old\"\n\n# For the rollback: which services ran, and whether the folder may have moved.\n$running = @(Get-Service BITS, wuauserv | Where-Object { $_.Status -ne 'Stopped' } |\n    ForEach-Object { $_.Name })\n[IO.File]::WriteAllLines((Join-Path $env:RMM_WORK_DIR 'running'), [string[]]$running)\nif (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }\n[IO.File]::WriteAllText((Join-Path $env:RMM_WORK_DIR 'moving'), '')\n\nfor ($try = 1; $true; $try++) {\n    Stop-Service BITS, wuauserv\n    if (-not (Test-Path -LiteralPath $live)) { break }\n    try {\n        Rename-Item -LiteralPath $live -NewName (Split-Path $old -Leaf)\n        Write-Output \"Renamed $live to $old.\"\n        break\n    } catch {\n        # Windows can start the service again at any moment, which locks the folder.\n        if ($try -ge 5) { throw }\n        Start-Sleep -Seconds 3\n    }\n}\n\nStart-Service wuauserv\nif ($running -contains 'BITS') { Start-Service BITS }\nfor ($i = 0; $i -lt 60 -and -not (Test-Path -LiteralPath $live); $i++) { Start-Sleep -Seconds 1 }\nif (-not (Test-Path -LiteralPath $live)) {\n    Write-Output 'Windows Update did not make a new folder.'\n    exit 1\n}\nWrite-Output 'Windows Update is running with a new folder. Check for updates again.'\n"
+        },
+        "timeout_s": {
+          "lit": 540
+        }
+      },
+      "retries": 0,
+      "on_fail": "abort"
+    }
+  ],
+  "verify": [],
+  "rollback": [
+    {
+      "block": "script.run",
+      "args": {
+        "script": {
+          "lit": "$ErrorActionPreference = 'Stop'\n# Puts the old folder back if it was renamed, and starts what ran before.\n$live = Join-Path $env:SystemRoot 'SoftwareDistribution'\n$old = \"$live.rmm-old\"\n# The earlier copy was deleted before this mark was made, so a copy that exists\n# now is the folder that this run renamed.\nif ((Test-Path (Join-Path $env:RMM_WORK_DIR 'moving')) -and (Test-Path -LiteralPath $old)) {\n    Stop-Service BITS, wuauserv\n    if (Test-Path -LiteralPath $live) { Remove-Item -LiteralPath $live -Recurse -Force }\n    Rename-Item -LiteralPath $old -NewName (Split-Path $live -Leaf)\n    Write-Output \"Put $live back.\"\n}\n$list = Join-Path $env:RMM_WORK_DIR 'running'\nif (Test-Path $list) {\n    foreach ($name in [IO.File]::ReadAllLines($list)) {\n        Start-Service $name\n        Write-Output \"$name is running.\"\n    }\n}\n"
+        },
+        "timeout_s": {
+          "lit": 300
+        }
+      },
+      "retries": 0,
+      "on_fail": "abort"
+    }
+  ]
+}

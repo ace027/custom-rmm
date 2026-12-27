@@ -1,0 +1,43 @@
+{
+  "id": "network.refresh",
+  "version": 1,
+  "title": "Clear the DNS cache (and renew the IP address, if ticked)",
+  "description": "Clears this device's DNS cache. With renew_ip ticked, it also asks the DHCP server to renew the address of each connected adapter. The address is never released first, so a failed renewal leaves it as it is. If the server gives a different address, open connections drop for a moment. Fixed addresses are not touched. Nothing is deleted.",
+  "capability": "script",
+  "reversible": false,
+  "max_autonomy": 1,
+  "min_agent_version": "0.3.0",
+  "timeout_s": 420,
+  "platforms": [
+    "windows"
+  ],
+  "params": [
+    {
+      "name": "renew_ip",
+      "kind": "bool",
+      "required": true,
+      "enum_values": [],
+      "max_len": null,
+      "min": null,
+      "max": null
+    }
+  ],
+  "precheck": [],
+  "steps": [
+    {
+      "block": "script.run",
+      "args": {
+        "script": {
+          "lit": "$ErrorActionPreference = 'Stop'\n# Clears the DNS cache. With renew_ip it also asks the DHCP server to renew the\n# address of every connected adapter that uses DHCP. It never releases an\n# address first, so a failed renewal leaves the current one in place.\nipconfig.exe /flushdns\nif ($LASTEXITCODE -ne 0) {\n    Write-Output 'The DNS cache could not be cleared.'\n    exit 1\n}\nif ($env:RMM_PARAM_RENEW_IP -ne 'true') { exit 0 }\n\n$filter = 'IPEnabled = TRUE AND DHCPEnabled = TRUE'\n$adapters = @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter $filter)\nif ($adapters.Count -eq 0) {\n    Write-Output 'No connected adapter gets its address from DHCP, so there was nothing to renew.'\n    exit 0\n}\n$failed = 0\nforeach ($a in $adapters) {\n    $code = (Invoke-CimMethod -InputObject $a -MethodName RenewDHCPLease).ReturnValue\n    if ($code -in 0, 1) {\n        Write-Output \"$($a.Description): renewed\"\n    } else {\n        Write-Output \"$($a.Description): not renewed (code $code), it keeps its address\"\n        $failed++\n    }\n}\nGet-CimInstance Win32_NetworkAdapterConfiguration -Filter $filter |\n    ForEach-Object { Write-Output \"$($_.Description): $($_.IPAddress -join ', ')\" }\nif ($failed -gt 0) { exit 1 }\n"
+        },
+        "timeout_s": {
+          "lit": 360
+        }
+      },
+      "retries": 0,
+      "on_fail": "abort"
+    }
+  ],
+  "verify": [],
+  "rollback": []
+}

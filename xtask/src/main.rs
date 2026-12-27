@@ -1,9 +1,11 @@
 //! Developer automation: `cargo run -p xtask -- openapi [--check]` and
 //! `cargo run -p xtask -- action-fixtures [--out DIR]` and
+//! `cargo run -p xtask -- catalog [--check]` and
 //! `cargo run -p xtask -- msi [--out DIR] [--no-build] [--dry-run]` and
 //! `cargo run -p xtask -- fake-authn ca|register|assert` (dev and CI only).
 
 mod action_fixtures;
+mod catalog;
 mod fake_authn;
 mod msi;
 
@@ -62,10 +64,11 @@ fn main() -> ExitCode {
                 None => Err("--out needs a directory".to_string()),
             }
         }
+        Some("catalog") => catalog::run(&root(), args.iter().any(|a| a == "--check")),
         Some("msi") => msi::run_msi(&root(), &args[1..]),
         Some("fake-authn") => fake_authn::run(&args[1..]),
         _ => Err(
-            "usage: xtask openapi [--check] | action-fixtures [--out DIR] | msi [--out DIR] [--no-build] [--dry-run] | fake-authn ca|register|assert"
+            "usage: xtask openapi [--check] | action-fixtures [--out DIR] | catalog [--check] | msi [--out DIR] [--no-build] [--dry-run] | fake-authn ca|register|assert"
                 .to_string(),
         ),
     };

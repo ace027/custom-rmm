@@ -1,0 +1,86 @@
+{
+  "id": "apps.close-hung",
+  "version": 1,
+  "title": "Close a hung app (unsaved work in it is lost)",
+  "description": "Ends every process of the chosen app. Unsaved work in that app is lost, so ask the person first. Choose 'show only' to list the processes without closing anything. process_id limits it to one process, session_id to one person's session. If several people have the app open, it closes nothing until you give a session_id. It cannot tell whether the app really hangs.",
+  "capability": "script",
+  "reversible": false,
+  "max_autonomy": 1,
+  "min_agent_version": "0.3.0",
+  "timeout_s": 300,
+  "platforms": [
+    "windows"
+  ],
+  "params": [
+    {
+      "name": "mode",
+      "kind": "enum",
+      "required": true,
+      "enum_values": [
+        "show only",
+        "close"
+      ],
+      "max_len": null,
+      "min": null,
+      "max": null
+    },
+    {
+      "name": "app",
+      "kind": "enum",
+      "required": true,
+      "enum_values": [
+        "OUTLOOK",
+        "olk",
+        "WINWORD",
+        "EXCEL",
+        "POWERPNT",
+        "ONENOTE",
+        "ms-teams",
+        "msedge",
+        "chrome",
+        "firefox",
+        "Acrobat",
+        "AcroRd32"
+      ],
+      "max_len": null,
+      "min": null,
+      "max": null
+    },
+    {
+      "name": "process_id",
+      "kind": "int",
+      "required": false,
+      "enum_values": [],
+      "max_len": null,
+      "min": 1,
+      "max": 2147483647
+    },
+    {
+      "name": "session_id",
+      "kind": "int",
+      "required": false,
+      "enum_values": [],
+      "max_len": null,
+      "min": 1,
+      "max": 65535
+    }
+  ],
+  "precheck": [],
+  "steps": [
+    {
+      "block": "script.run",
+      "args": {
+        "script": {
+          "lit": "$ErrorActionPreference = 'Stop'\n# Lists the chosen app's processes and, unless mode is 'show only', ends them.\n# Ending an app loses its unsaved work. It never touches processes of services\n# (session 0), and it stops if several people have the app open and no session\n# was given.\n$app = $env:RMM_PARAM_APP\n$found = @(Get-Process -Name $app -ErrorAction SilentlyContinue)\nif ($env:RMM_PARAM_SESSION_ID) {\n    $found = @($found | Where-Object { $_.SessionId -eq [int]$env:RMM_PARAM_SESSION_ID })\n} else {\n    $found = @($found | Where-Object { $_.SessionId -ne 0 })\n}\nif ($env:RMM_PARAM_PROCESS_ID) {\n    $found = @($found | Where-Object { $_.Id -eq [int]$env:RMM_PARAM_PROCESS_ID })\n}\nif ($found.Count -eq 0) {\n    Write-Output \"No matching $app process is running. Nothing was changed.\"\n    exit 0\n}\n\n$sessions = @($found | ForEach-Object { $_.SessionId } | Sort-Object -Unique)\nWrite-Output \"$app has $($found.Count) process(es) in session $($sessions -join ', '):\"\n$found | Sort-Object Id | Select-Object -First 20 | ForEach-Object {\n    $mb = [int]($_.WorkingSet64 / 1MB)\n    Write-Output \"  process $($_.Id), session $($_.SessionId), $mb MB, started $($_.StartTime)\"\n}\nif ($env:RMM_PARAM_MODE -ne 'close') {\n    Write-Output 'Nothing was closed.'\n    exit 0\n}\nif ($sessions.Count -gt 1) {\n    Write-Output 'More than one person has it open. Run it again with a session_id. Nothing was closed.'\n    exit 1\n}\n\nforeach ($p in $found) {\n    # Ending one process often ends the others; one that is gone is fine.\n    try { $p.Kill() } catch { if (-not $p.HasExited) { throw } }\n}\n$late = @($found | Where-Object { -not $_.WaitForExit(15000) })\nif ($late.Count -gt 0) {\n    Write-Output \"Still running after 15 seconds: $(($late | ForEach-Object { $_.Id }) -join ', ')\"\n    exit 1\n}\nWrite-Output \"Closed $($found.Count) process(es).\"\n"
+        },
+        "timeout_s": {
+          "lit": 240
+        }
+      },
+      "retries": 0,
+      "on_fail": "abort"
+    }
+  ],
+  "verify": [],
+  "rollback": []
+}
