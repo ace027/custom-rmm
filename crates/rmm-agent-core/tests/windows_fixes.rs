@@ -5,9 +5,11 @@
 #![cfg(windows)]
 
 use std::collections::BTreeMap;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Program, Stdio};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use ciborium::Value;
 use rmm_agent_core::blocks::{BlockRunner, PlatformBlocks};
@@ -178,6 +180,22 @@ fn startup_type(value: &str) {
     assert!(ok, "sc config wuauserv start= {value}");
 }
 
+fn runs(service: &str) -> bool {
+    let out = Program::new("sc.exe").args(["query", service]).output();
+    String::from_utf8_lossy(&out.expect("sc query").stdout).contains("RUNNING")
+}
+
+fn start(service: &str) {
+    let _ = Program::new("sc.exe").args(["start", service]).status();
+    for _ in 0..30 {
+        if runs(service) {
+            return;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    panic!("{service} does not start");
+}
+
 #[test]
 fn windows_update_reset() {
     let _one = ALONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -225,4 +243,52 @@ fn windows_update_reset() {
     assert_eq!(r.outcome, Outcome::RolledBack);
     assert_eq!(read(&live).as_deref(), Some("second"), "not put back");
     assert!(!old.exists());
+
+    // A program that holds a file in the new folder keeps the old one from
+    // being put back. What ran before must run again all the same.
+    mark("third");
+    for name in ["BITS", "wuauserv"] {
+        start(name);
+    }
+    let mut held = catalog(id);
+    let mut last = held.steps[0].clone();
+    let script = "$ErrorActionPreference = 'Stop'\n\
+        $held = Join-Path $env:SystemRoot 'SoftwareDistribution\\rmm-held'\n\
+        for ($i = 0; $i -lt 60 -and -not (Test-Path $held); $i++) { Start-Sleep 1 }\n\
+        exit 1\n";
+    last.args.insert("script".into(), Arg::Lit(text(script)));
+    held.steps.push(last);
+    let (new, moved) = (live.join("rmm-held"), old.join("rmm-test"));
+    let holder = std::thread::spawn(move || {
+        for _ in 0..600 {
+            let third = std::fs::read_to_string(&moved).is_ok_and(|t| t == "third");
+            if third
+                && let Ok(f) = std::fs::File::options()
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .share_mode(0)
+                    .open(&new)
+            {
+                return Some(f);
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        None
+    });
+    let r = fix(held, &[("mode", text("reset"))]);
+    let file = holder.join().expect("thread");
+    assert!(file.is_some(), "no file was held");
+    assert_eq!(r.outcome, Outcome::Failed, "the folder is not back");
+    let d = detail(&r, Stage::Rollback);
+    assert!(d.contains("Could not put"), "{d}");
+    for name in ["BITS", "wuauserv"] {
+        assert!(d.contains(&format!("{name} is running.")), "{d}");
+        assert!(runs(name), "{name} was left stopped");
+    }
+    assert_eq!(
+        read(&old).as_deref(),
+        Some("third"),
+        "the old folder is kept"
+    );
 }

@@ -48,6 +48,7 @@ Ends every process of one app: Outlook (`OUTLOOK`, new Outlook `olk`), Word, Exc
 - `process_id`: only this process, for example one of two Excel processes.
 - `session_id`: only this person's session. If several people have the app open, as on a terminal server, the fix refuses to close it without this.
 - It cannot tell whether an app really hangs, because the agent does not see the person's windows. The technician decides.
+- A process that cannot be ended does not stop the rest. The fix lists what is still running and reports a failure.
 - It never ends processes of services, and it cannot end any other program.
 
 ## Sync Intune and Group Policy (`device.policy-sync`)
@@ -62,6 +63,6 @@ Ends every process of one app: Outlook (`OUTLOOK`, new Outlook `olk`), Word, Exc
 - Stops BITS and Windows Update, renames `C:\Windows\SoftwareDistribution` to `SoftwareDistribution.rmm-old`, and starts Windows Update, which makes a new folder. This is [Microsoft's own procedure](https://learn.microsoft.com/troubleshoot/windows-client/installing-updates-features-roles/troubleshoot-windows-update-error-0x80070005) without its `catroot2` step, because that folder is often locked.
 - Installed updates stay installed. Downloaded ones are fetched again, and the update history in Settings becomes empty.
 - The old folder stays on the disk, so no space is freed. The copy from an earlier reset is deleted.
-- If a step fails, the old folder is put back.
+- If a step fails, the old folder is put back. If another program holds files in the new folder, that can fail too: the fix then says where the old folder is and still starts the services again.
 - It refuses while an update is being installed, while a restart is pending, and when the Windows Update service is disabled. It does not notice updates that are only being downloaded, so do not run it during the device's patching window.
 - It does not check for updates afterwards.

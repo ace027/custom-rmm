@@ -33,13 +33,18 @@ if ($sessions.Count -gt 1) {
     exit 1
 }
 
+# Ending one process often ends the others, and one that is just ending can
+# refuse. So never stop at an error: what is still running afterwards counts.
 foreach ($p in $found) {
-    # Ending one process often ends the others; one that is gone is fine.
-    try { $p.Kill() } catch { if (-not $p.HasExited) { throw } }
+    try { $p.Kill() } catch { }
 }
-$late = @($found | Where-Object { -not $_.WaitForExit(15000) })
+$end = (Get-Date).AddSeconds(15)
+$late = @($found | Where-Object {
+    $wait = [int][Math]::Max(0, ($end - (Get-Date)).TotalMilliseconds)
+    try { -not $_.WaitForExit($wait) } catch { $true }
+})
+Write-Output "Closed $($found.Count - $late.Count) process(es)."
 if ($late.Count -gt 0) {
     Write-Output "Still running after 15 seconds: $(($late | ForEach-Object { $_.Id }) -join ', ')"
     exit 1
 }
-Write-Output "Closed $($found.Count) process(es)."
