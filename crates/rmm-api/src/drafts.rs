@@ -15,8 +15,9 @@ use rmm_db::repo::{self, Tx};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_recipe::definition::{Definition, Platform};
 use rmm_recipe::validate::{
-    ArgKind, BLOCKS, DEFAULT_MAX_LEN, MAX_PARAMS, MAX_RETRIES, MAX_STEPS, MAX_STRING_LEN,
-    MAX_TIMEOUT_S, PATCH_CAPABILITY, PLATFORMS_SINCE, capability_allowed, validate_definition,
+    ArgKind, BLOCKS, DEFAULT_MAX_LEN, MAX_DESCRIPTION, MAX_PARAMS, MAX_RETRIES, MAX_STEPS,
+    MAX_STRING_LEN, MAX_TIMEOUT_S, PATCH_CAPABILITY, PLATFORMS_SINCE, capability_allowed,
+    validate_definition,
 };
 use rmm_trust::envelope::Envelope;
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,8 @@ pub struct CapabilityItem {
 /// Limits the validator applies.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CatalogLimits {
+    /// Longest `description` in bytes.
+    pub max_description: usize,
     /// Most steps, all stages together.
     pub max_steps: usize,
     /// Most retries of one step.
@@ -407,6 +410,7 @@ pub async fn list_blocks(
             .collect(),
         platforms: Platform::ALL.map(|p| p.as_str().to_owned()).to_vec(),
         limits: CatalogLimits {
+            max_description: MAX_DESCRIPTION,
             max_steps: MAX_STEPS,
             max_retries: MAX_RETRIES,
             max_timeout_s: MAX_TIMEOUT_S,

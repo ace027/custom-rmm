@@ -17,8 +17,11 @@ pub const MAX_PARAMS: usize = 16;
 pub const DEFAULT_MAX_LEN: u32 = 256;
 /// Hard ceiling for a declared string `max_len`.
 pub const MAX_STRING_LEN: u32 = 4096;
-/// First agent release that understands `platforms`. A definition that uses
-/// the field must require at least this version.
+/// Longest `description` in bytes.
+pub const MAX_DESCRIPTION: usize = 1000;
+/// First agent release that understands `platforms` and `description`. A
+/// definition that uses either must require at least this version, because
+/// older agents refuse fields they do not know.
 pub const PLATFORMS_SINCE: semver::Version = semver::Version::new(0, 2, 0);
 
 /// Value type of a block argument.
@@ -252,6 +255,14 @@ fn check_arg(
     }
 }
 
+/// Whether `text` holds an invisible character that changes the direction of
+/// the text after it. Such text can read differently on screen from what was
+/// signed.
+fn turns_text(text: &str) -> bool {
+    text.chars()
+        .any(|c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
 /// Statically validate `def` against the block `registry`.
 pub fn validate_definition(def: &Definition, registry: &[BlockSpec]) -> Result<(), RecipeError> {
     validate_id(&def.id)?;
@@ -267,15 +278,40 @@ pub fn validate_definition(def: &Definition, registry: &[BlockSpec]) -> Result<(
     let Ok(min_agent) = semver::Version::parse(&def.min_agent_version) else {
         return invalid_def("min_agent_version is not a semantic version");
     };
+    // Only from this version on, so an action signed earlier stays valid. Every
+    // new draft needs it.
+    if min_agent >= PLATFORMS_SINCE && turns_text(&def.title) {
+        return invalid_def("title must not change the text direction");
+    }
+    let too_old = |field: &str| {
+        Err(RecipeError::InvalidDefinition(format!(
+            "{field} needs min_agent_version {PLATFORMS_SINCE} or later"
+        )))
+    };
+    if !def.description.is_empty() {
+        if def.description.len() > MAX_DESCRIPTION {
+            return invalid_def("description must be at most 1000 bytes");
+        }
+        if def.description.trim().is_empty() {
+            return invalid_def("description is blank");
+        }
+        if def.description.chars().any(|c| c.is_control() && c != '\n') {
+            return invalid_def("description must be plain text");
+        }
+        if turns_text(&def.description) {
+            return invalid_def("description must not change the text direction");
+        }
+        if min_agent < PLATFORMS_SINCE {
+            return too_old("description");
+        }
+    }
     if !def.platforms.is_empty() {
         let uniq: BTreeSet<_> = def.platforms.iter().collect();
         if uniq.len() != def.platforms.len() {
             return invalid_def("duplicate platform");
         }
         if min_agent < PLATFORMS_SINCE {
-            return Err(RecipeError::InvalidDefinition(format!(
-                "platforms needs min_agent_version {PLATFORMS_SINCE} or later"
-            )));
+            return too_old("platforms");
         }
     }
     if def.timeout_s == 0 || def.timeout_s > MAX_TIMEOUT_S {

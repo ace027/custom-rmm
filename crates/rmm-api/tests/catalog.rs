@@ -272,11 +272,14 @@ async fn adm(app: &Router, method: &str, path: &str, body: Value) -> (StatusCode
     api(app, method, path, admin(), body).await
 }
 
-/// The spooler action as a new draft: it says where it runs.
+const DESCRIPTION: &str = "Stops the print spooler.\nWaiting print jobs are removed.";
+
+/// The spooler action as a new draft: it says where it runs and what it does.
 fn spooler() -> Value {
     let mut v: Value = serde_json::from_str(SPOOLER).unwrap();
     v["platforms"] = json!(["windows"]);
     v["min_agent_version"] = json!("0.2.0");
+    v["description"] = json!(DESCRIPTION);
     v
 }
 
@@ -322,6 +325,7 @@ async fn draft_to_published(pool: PgPool) {
         ("platforms", json!([])),
         ("platforms", json!(["beos"])),
         ("min_agent_version", json!("0.1.0")),
+        ("description", json!("x".repeat(1001))),
     ] {
         let mut def = spooler();
         def[field] = value;
@@ -330,7 +334,9 @@ async fn draft_to_published(pool: PgPool) {
         assert_eq!(v["ok"], false, "{field}");
         let message = v["errors"][0]["message"].as_str().unwrap();
         assert!(
-            message.contains("platform") || message.contains("beos"),
+            ["platforms", "beos", "description"]
+                .iter()
+                .any(|w| message.contains(w)),
             "{message}"
         );
         let (s, _) = adm(
@@ -403,8 +409,11 @@ async fn draft_to_published(pool: PgPool) {
     let (_, b) = adm(&app, "GET", &d, json!({})).await;
     assert_eq!(b["state"], "published");
 
-    // The listing says where it runs; earlier versions carry no list.
+    // The listing says where it runs and what it does; earlier versions
+    // carry neither.
     let (_, l) = adm(&app, "GET", "", json!({})).await;
+    assert_eq!(l[0]["description"], DESCRIPTION);
+    assert_eq!(l[1]["description"], Value::Null);
     assert_eq!(l[0]["platforms"], json!(["windows"]));
     assert_eq!(l[1]["platforms"], json!([]));
 
@@ -491,6 +500,7 @@ async fn block_list_describes_the_form(pool: PgPool) {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(b["blocks"].as_array().unwrap().len(), 6);
     assert_eq!(b["platforms"], json!(["windows", "linux", "macos"]));
+    assert_eq!(b["limits"]["max_description"], 1000);
     assert_eq!(b["limits"]["lowest_min_agent_version"], "0.2.0");
     let caps = |b: &Value| b["capabilities"].clone();
     assert_eq!(caps(&b)[1]["enabled"], false, "no manifest yet");
