@@ -9,7 +9,7 @@ use ed25519_dalek::SigningKey;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use rmm_api::actions::ActorInfo;
 use rmm_api::auth::{AuthConfig, Authenticator, DEV_ISSUER, rsa_private_der_from_pem};
-use rmm_api::scan::issue_scan;
+use rmm_api::scan::{Scan, issue_scan};
 use rmm_api::{AppState, TrustRoots};
 use rmm_db::repo::{self, NewAgent, NewDevice};
 use rmm_db::scope::{Scope, begin_scoped};
@@ -278,6 +278,7 @@ async fn command_is_signed_collect_inventory_for_the_agent(pool: PgPool) {
         "tester",
         ActorInfo::default(),
         ctx.a.device,
+        Scan::Inventory,
     )
     .await
     .unwrap()
@@ -303,10 +304,31 @@ async fn command_is_signed_collect_inventory_for_the_agent(pool: PgPool) {
         "tester",
         ActorInfo::default(),
         ctx.a.device,
+        Scan::Inventory,
     )
     .await
     .unwrap();
     assert!(again.is_err());
+    // An update scan is another command with a slot of its own.
+    let updates = issue_scan(
+        &ctx.state,
+        &Scope::Service("test"),
+        "tester",
+        ActorInfo::default(),
+        ctx.a.device,
+        Scan::Updates,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let env = Envelope::from_bytes(&updates.command).unwrap();
+    let cmd: Command = from_canonical_slice(&env.payload.0).unwrap();
+    assert_eq!(
+        cmd.body,
+        CommandBody::Collect {
+            kind: "updates".into()
+        }
+    );
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----

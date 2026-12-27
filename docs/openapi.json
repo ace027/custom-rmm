@@ -2134,6 +2134,88 @@
         ]
       }
     },
+    "/api/v1/clients/{client_id}/updates": {
+      "get": {
+        "tags": [
+          "patches"
+        ],
+        "summary": "The updates missing on a client's active devices, most widespread first\n(at most 2000).",
+        "operationId": "client_updates",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "description": "Client id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "description": "Only devices at this site.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Missing updates with device counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClientUpdateItem"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client or outside the caller's clients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/devices": {
       "get": {
         "tags": [
@@ -2993,6 +3075,170 @@
         ]
       }
     },
+    "/api/v1/devices/{device_id}/update-scan": {
+      "post": {
+        "tags": [
+          "scan"
+        ],
+        "summary": "Ask the device's agent for a fresh scan for missing updates.",
+        "operationId": "update_scan",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Scan command signed and published; at most one per device per 60 s. The result arrives minutes later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Integration identity or missing RMM.Admin/RMM.Technician",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device or outside the caller's client scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No active agent, or the client is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Device scanned less than 60 s ago; see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Command key missing or command not published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/devices/{device_id}/updates": {
+      "get": {
+        "tags": [
+          "patches"
+        ],
+        "summary": "The updates a device is missing.",
+        "operationId": "device_updates",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scan state and missing updates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceUpdatesBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown device or outside the caller's clients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/enrollment-tokens": {
       "get": {
         "tags": [
@@ -3631,6 +3877,113 @@
           },
           "422": {
             "description": "Invalid tech_id, or PSA company ids unknown, unlinked or offboarded; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/patch-status": {
+      "get": {
+        "tags": [
+          "patches"
+        ],
+        "summary": "How up to date each active Windows device is. Devices that never sent a\nscan are listed with null scan times.",
+        "operationId": "patch_status",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Only devices of this client.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "description": "Only devices at this site.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same filters.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatchStatusPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
             "content": {
               "application/json": {
                 "schema": {
@@ -5638,6 +5991,74 @@
           }
         }
       },
+      "ClientUpdateItem": {
+        "type": "object",
+        "description": "One update missing somewhere at a client.",
+        "required": [
+          "source",
+          "key",
+          "title",
+          "kb",
+          "classification",
+          "first_seen_at",
+          "device_count"
+        ],
+        "properties": {
+          "available_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Version the update installs (apps)."
+          },
+          "classification": {
+            "type": "string",
+            "description": "Kind of update, as on a device."
+          },
+          "device_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Active devices missing it."
+          },
+          "first_seen_at": {
+            "type": "string",
+            "description": "When a scan at this client first listed it (RFC 3339)."
+          },
+          "kb": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Knowledge base numbers."
+          },
+          "key": {
+            "type": "string",
+            "description": "Names the update within its source."
+          },
+          "released_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Release time (RFC 3339)."
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`critical`, `important`, `moderate` or `low`, if rated."
+          },
+          "source": {
+            "type": "string",
+            "description": "`windows` or `winget`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Name shown to people."
+          }
+        }
+      },
       "CreateDraftRequest": {
         "type": "object",
         "description": "Create a draft.",
@@ -6141,6 +6562,107 @@
               "null"
             ],
             "description": "Cursor of the next page; null on the last page."
+          }
+        }
+      },
+      "DeviceUpdateItem": {
+        "type": "object",
+        "description": "One update a device does not have.",
+        "required": [
+          "source",
+          "key",
+          "title",
+          "kb",
+          "classification",
+          "first_seen_at"
+        ],
+        "properties": {
+          "available_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Version the update installs (apps)."
+          },
+          "classification": {
+            "type": "string",
+            "description": "`critical`, `security`, `definition`, `rollup`, `service_pack`,\n`feature`, `upgrade`, `driver`, `tool`, `app` or `other`."
+          },
+          "first_seen_at": {
+            "type": "string",
+            "description": "When a scan of this device first listed it (RFC 3339)."
+          },
+          "installed_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Version installed now (apps)."
+          },
+          "kb": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Knowledge base numbers."
+          },
+          "key": {
+            "type": "string",
+            "description": "Names the update within its source."
+          },
+          "released_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Release time (RFC 3339)."
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`critical`, `important`, `moderate` or `low`, if rated."
+          },
+          "size_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Largest download size in bytes."
+          },
+          "source": {
+            "type": "string",
+            "description": "`windows` or `winget`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Name shown to people."
+          }
+        }
+      },
+      "DeviceUpdatesBody": {
+        "type": "object",
+        "description": "What a device is missing.",
+        "required": [
+          "scans",
+          "updates"
+        ],
+        "properties": {
+          "scans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpdateScanItem"
+            },
+            "description": "Scan state per source. A source without an entry was never scanned, so\nan empty `updates` does not mean the device is up to date."
+          },
+          "updates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceUpdateItem"
+            },
+            "description": "Missing updates."
           }
         }
       },
@@ -6765,6 +7287,112 @@
           "ws_url": {
             "type": "string",
             "description": "Relay path including the ticket; connect with `wss://<api host><ws_url>`."
+          }
+        }
+      },
+      "PatchStatusItem": {
+        "type": "object",
+        "description": "How up to date one device is.",
+        "required": [
+          "device_id",
+          "client_id",
+          "site_id",
+          "hostname",
+          "scan_failed",
+          "restart_required",
+          "missing",
+          "missing_security",
+          "missing_critical",
+          "missing_apps"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Hostname."
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All missing updates."
+          },
+          "missing_apps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Missing app updates (winget)."
+          },
+          "missing_critical": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Missing updates with severity `critical`."
+          },
+          "missing_security": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Missing updates classified `security` or `critical`."
+          },
+          "oldest_security_released_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Release time of the oldest missing `security` or `critical` update."
+          },
+          "restart_required": {
+            "type": "boolean",
+            "description": "Windows is waiting for a restart to finish installing."
+          },
+          "scan_failed": {
+            "type": "boolean",
+            "description": "Whether the last scan of any source failed."
+          },
+          "site_id": {
+            "type": "string",
+            "description": "Site."
+          },
+          "windows_scanned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last Windows Update scan that worked (RFC 3339); null means never, and\nthe counts then say nothing about Windows updates."
+          },
+          "winget_scanned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last winget scan that worked (RFC 3339); null means never."
+          }
+        }
+      },
+      "PatchStatusPage": {
+        "type": "object",
+        "description": "A page of device patch status.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PatchStatusItem"
+            },
+            "description": "Active Windows devices, ordered by id."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
           }
         }
       },
@@ -7780,6 +8408,48 @@
               }
             ],
             "default": null
+          }
+        }
+      },
+      "UpdateScanItem": {
+        "type": "object",
+        "description": "The last scan of one source on a device.",
+        "required": [
+          "source",
+          "attempted_at",
+          "restart_required",
+          "truncated"
+        ],
+        "properties": {
+          "attempted_at": {
+            "type": "string",
+            "description": "Last scan, whether or not it worked (RFC 3339)."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last scan failed; null when it worked."
+          },
+          "restart_required": {
+            "type": "boolean",
+            "description": "Windows is waiting for a restart to finish installing."
+          },
+          "scanned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last scan that worked (RFC 3339); the listed updates are from this one."
+          },
+          "source": {
+            "type": "string",
+            "description": "`windows` or `winget`."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The device is missing more updates than are listed."
           }
         }
       },

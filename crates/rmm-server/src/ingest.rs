@@ -1,7 +1,7 @@
 //! The `ingest` subcommand: telemetry from JetStream into Postgres.
 //!
 //! Agents publish to `telemetry.<client>.<agent>.<kind>` (kinds `hb`, `inv`,
-//! `metric`, `sec`); authd's per-agent JWT makes that subject unforgeable, so the
+//! `metric`, `patch`, `sec`); authd's per-agent JWT makes that subject unforgeable, so the
 //! client and agent ids come only from the subject and payloads carry none.
 //! Ingest owns the `TELEM` stream and the durable pull consumer `ingest`,
 //! fetches batches of up to 500 messages or 1 s, and writes each batch in one
@@ -34,15 +34,18 @@ use axum::{Router, extract::State, http::StatusCode, routing::get};
 use futures_util::StreamExt;
 use rmm_db::DbError;
 use rmm_db::offline::{DateTime, Utc};
+use rmm_db::patch::{self, ScanUpdate};
 use rmm_db::repo::Tx;
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::security;
 use rmm_db::telemetry::{self, AgentTelemetryRow, InventoryUpdate, MetricRow};
+use rmm_proto::patch::PatchScan;
 use rmm_proto::security::SecurityReport;
 use rmm_proto::telemetry::{
     Heartbeat, Inventory, MetricBatch, SCHEMA_VERSION, decode as decode_payload,
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 #[path = "results.rs"]
@@ -89,12 +92,15 @@ pub enum Kind {
     Inv,
     /// Metric batch.
     Metric,
+    /// Scan for missing updates.
+    Patch,
     /// Security settings.
     Sec,
 }
 
 /// Split `telemetry.<client>.<agent>.<kind>` into its parts. Exactly four
-/// tokens, both ids valid UUIDs, kind one of `hb`, `inv`, `metric`, `sec`.
+/// tokens, both ids valid UUIDs, kind one of `hb`, `inv`, `metric`, `patch`,
+/// `sec`.
 pub fn parse_subject(subject: &str) -> Option<(Uuid, Uuid, Kind)> {
     let mut tokens = subject.split('.');
     if tokens.next()? != "telemetry" {
@@ -107,6 +113,7 @@ pub fn parse_subject(subject: &str) -> Option<(Uuid, Uuid, Kind)> {
         "hb" => Kind::Hb,
         "inv" => Kind::Inv,
         "metric" => Kind::Metric,
+        "patch" => Kind::Patch,
         "sec" => Kind::Sec,
         _ => return None,
     };
@@ -202,6 +209,8 @@ pub struct Stats {
     pub inventory_changed: AtomicU64,
     /// Inventories identical to the stored one (or for an invisible device).
     pub inventory_unchanged: AtomicU64,
+    /// Update scans stored.
+    pub patch_scans: AtomicU64,
     /// Security reports stored.
     pub security_reports: AtomicU64,
     /// Metric rows inserted.
@@ -239,6 +248,7 @@ impl Stats {
             heartbeats = Self::get(&self.heartbeats),
             inventory_changed = Self::get(&self.inventory_changed),
             inventory_unchanged = Self::get(&self.inventory_unchanged),
+            patch_scans = Self::get(&self.patch_scans),
             security_reports = Self::get(&self.security_reports),
             metric_rows = Self::get(&self.metric_rows),
             samples_dropped = Self::get(&self.samples_dropped),
@@ -334,6 +344,7 @@ enum Parsed {
     Hb(Heartbeat),
     Inv(Box<Inventory>),
     Metric(MetricBatch),
+    Patch(Box<PatchScan>),
     Sec(Box<SecurityReport>),
 }
 
@@ -344,6 +355,7 @@ impl Parsed {
             Self::Hb(_) => None,
             Self::Inv(i) => Some(i.msg_id),
             Self::Metric(m) => Some(m.msg_id),
+            Self::Patch(p) => Some(p.msg_id),
             Self::Sec(r) => Some(r.msg_id),
         }
     }
@@ -391,6 +403,14 @@ fn decode_item(kind: Kind, payload: &[u8]) -> Option<Parsed> {
         Kind::Metric => {
             let m: MetricBatch = decode_payload(payload).ok()?;
             (m.v == SCHEMA_VERSION).then_some(Parsed::Metric(m))
+        }
+        Kind::Patch => {
+            let p: PatchScan = decode_payload(payload).ok()?;
+            if let Err(why) = p.check() {
+                tracing::warn!(why, "update scan refused");
+                return None;
+            }
+            (p.v == SCHEMA_VERSION).then(|| Parsed::Patch(Box::new(p)))
         }
         Kind::Sec => {
             let r: SecurityReport = decode_payload(payload).ok()?;
@@ -440,6 +460,29 @@ pub fn inventory_update(inv: &Inventory, now_ms: i64) -> InventoryUpdate {
         inventory: doc,
         inventory_hash: inv.hash(),
     }
+}
+
+/// Map a checked update scan to its stored form. The agent's clock says when
+/// it ran, but never later than now, so a wrong clock cannot make later scans
+/// look old.
+fn scan_update(p: &PatchScan, now_ms: i64) -> Option<ScanUpdate> {
+    let mut keys: Vec<&str> = p.updates.iter().map(|u| u.key.as_str()).collect();
+    keys.sort_unstable();
+    let mut hash = Sha256::new();
+    hash.update([u8::from(p.restart_required)]);
+    for k in keys {
+        hash.update(k.as_bytes());
+        hash.update([0]);
+    }
+    Some(ScanUpdate {
+        source: p.source.as_str(),
+        at: ms_to_time(p.sent_at.min(now_ms))?.into(),
+        error: p.error.clone(),
+        restart_required: p.restart_required,
+        truncated: p.truncated,
+        content_hash: hash.finalize().into(),
+        updates: serde_json::to_value(&p.updates).ok()?,
+    })
 }
 
 /// The rows of a metric batch for `agent`, and how many samples were dropped.
@@ -674,6 +717,7 @@ impl Processor {
         let mut dropped = 0u64;
         let mut heartbeats = 0u64;
         let mut duplicates = 0u64;
+        let mut patch_scans = 0u64;
         let mut security_reports = 0u64;
         let (mut changed, mut unchanged) = (0u64, 0u64);
         for (it, agent) in valid {
@@ -725,6 +769,13 @@ impl Processor {
                     rows.extend(r);
                     dropped += d;
                 }
+                Parsed::Patch(scan) => {
+                    if let Some(s) = scan_update(scan, now_ms)
+                        && patch::apply_scan(&mut tx, agent.client_id, agent.device_id, &s).await?
+                    {
+                        patch_scans += 1;
+                    }
+                }
                 Parsed::Sec(report) => {
                     // The agent's clock says when it looked, but never later
                     // than now: a fast clock must not make later reports old.
@@ -755,6 +806,7 @@ impl Processor {
         add(&self.stats.heartbeats, heartbeats);
         add(&self.stats.inventory_changed, changed);
         add(&self.stats.inventory_unchanged, unchanged);
+        add(&self.stats.patch_scans, patch_scans);
         add(&self.stats.security_reports, security_reports);
         add(&self.stats.metric_rows, inserted);
         add(&self.stats.samples_dropped, dropped);
