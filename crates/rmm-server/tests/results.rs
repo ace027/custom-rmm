@@ -579,19 +579,69 @@ fn a_refused_shell_open_stores_the_agents_reason_on_the_session() {
         old.finished_at -= 60;
         assert_eq!(send(&w, &s, &sign_result(&old, &w.key)).await, termed());
 
+        // Refused before the shell checks (`executor::rejected`): no stages.
+        let bare = |reason| {
+            let mut r = result_for(open_cmd, w.agent, [0; 32], Outcome::Rejected, Some(reason));
+            r.stages.clear();
+            r
+        };
+        let expired = sign_result(&bare(RejectReason::Expired), &w.key);
+        assert_eq!(send(&w, &s, &expired).await.naked, vec![0]);
+
         let mut tx = admin_tx(&url).await;
         shell::set_open_cmd(&mut tx, grant.as_bytes(), open_cmd.as_bytes())
             .await
             .unwrap();
         tx.commit().await.unwrap();
-        assert_eq!(send(&w, &s, &sign_result(&refusal, &w.key)).await, acked());
+        let session = || async {
+            let mut tx = admin_tx(&url).await;
+            let row = shell::shell_session(&mut tx, grant.as_bytes())
+                .await
+                .unwrap()
+                .unwrap();
+            (row.status, row.close_reason)
+        };
+        // A redelivered command is refused as a replay while its shell runs.
+        let before = session().await;
+        let replay = sign_result(&bare(RejectReason::Replay), &w.key);
+        assert_eq!(send(&w, &s, &replay).await, termed());
+        assert_eq!(session().await, before);
+
+        // A started shell is open; a later bare refusal changes nothing.
+        let mut started = result_for(open_cmd, w.agent, [0; 32], Outcome::Succeeded, None);
+        started.stages[0].detail = r#"{"status":"started","sid":"00"}"#.into();
+        let mut tx = admin_tx(&url).await;
+        shell::update_shell_status(&mut tx, grant.as_bytes(), &["pending"], "opening", None)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(send(&w, &s, &sign_result(&started, &w.key)).await, acked());
+        assert_eq!(session().await, ("open".to_owned(), None));
+        assert_eq!(send(&w, &s, &expired).await.naked, vec![0]);
+        assert_eq!(session().await, ("open".to_owned(), None));
 
         let mut tx = admin_tx(&url).await;
-        let row = shell::shell_session(&mut tx, grant.as_bytes())
+        shell::update_shell_status(&mut tx, grant.as_bytes(), &["open"], "opening", None)
             .await
-            .unwrap()
             .unwrap();
-        assert_eq!(row.status, "rejected");
-        assert_eq!(row.close_reason.as_deref(), Some("unknown_tech"));
+        tx.commit().await.unwrap();
+        assert_eq!(send(&w, &s, &expired).await, acked());
+        assert_eq!(
+            session().await,
+            ("rejected".to_owned(), Some("expired".to_owned()))
+        );
+
+        let mut tx = admin_tx(&url).await;
+        assert!(
+            shell::update_shell_status(&mut tx, grant.as_bytes(), &["rejected"], "opening", None)
+                .await
+                .unwrap()
+        );
+        tx.commit().await.unwrap();
+        assert_eq!(send(&w, &s, &sign_result(&refusal, &w.key)).await, acked());
+        assert_eq!(
+            session().await,
+            ("rejected".to_owned(), Some("unknown_tech".to_owned()))
+        );
     });
 }

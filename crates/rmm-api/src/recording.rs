@@ -56,6 +56,36 @@ pub fn is_limit(err: &io::Error) -> bool {
     err.kind() == io::ErrorKind::Other && err.to_string() == LIMIT_REASON
 }
 
+/// The error [`Recorder`] returns when the recording volume has less than the
+/// configured free space left.
+pub const STORAGE_LOW_REASON: &str = "recording_storage_low";
+/// Plaintext recorded between two checks of the free space.
+const SPACE_CHECK_BYTES: u64 = 1024 * 1024;
+
+/// Whether `err` is the recorder's low-storage error.
+pub fn is_storage_low(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::Other && err.to_string() == STORAGE_LOW_REASON
+}
+
+/// Bytes an unprivileged process may still write to the volume of `file`.
+#[cfg(unix)]
+fn free_bytes(file: &File) -> io::Result<u64> {
+    let v = rustix::fs::fstatvfs(file)?;
+    Ok(v.f_bavail.saturating_mul(v.f_frsize))
+}
+
+#[cfg(not(unix))]
+fn free_bytes(_file: &File) -> io::Result<u64> {
+    Ok(u64::MAX)
+}
+
+fn check_space(file: &File, min_free: u64) -> io::Result<()> {
+    if min_free > 0 && free_bytes(file)? < min_free {
+        return Err(io::Error::other(STORAGE_LOW_REASON));
+    }
+    Ok(())
+}
+
 /// Writer of one encrypted asciicast v2 file.
 #[derive(Debug)]
 pub struct Recorder {
@@ -67,6 +97,10 @@ pub struct Recorder {
     /// Plaintext bytes recorded so far.
     plain: u64,
     max_bytes: u64,
+    /// Free space the volume must keep; 0 turns the check off.
+    min_free: u64,
+    /// Value of `plain` at which the free space is checked again.
+    next_check: u64,
     /// Incomplete UTF-8 sequence at the end of the last output chunk.
     out_tail: Vec<u8>,
 }
@@ -127,7 +161,8 @@ fn utf8_text(tail: &mut Vec<u8>, data: &[u8]) -> String {
 
 impl Recorder {
     /// Create `<dir>/<client_id>/<sid>.cast.enc` and write the header. Fails
-    /// when `keys` has no current key: there is no plaintext fallback.
+    /// when `keys` has no current key (there is no plaintext fallback) or the
+    /// volume has less than `min_free` bytes free.
     #[allow(clippy::too_many_arguments)]
     pub fn create(
         dir: &Path,
@@ -139,6 +174,7 @@ impl Recorder {
         rows: u16,
         keys: &RecordingKeys,
         max_bytes: u64,
+        min_free: u64,
     ) -> io::Result<Self> {
         let key = keys
             .current
@@ -147,7 +183,12 @@ impl Recorder {
         let client_dir = dir.join(client_id.to_string());
         private_dir(&client_dir)?;
         let rel_path = format!("{client_id}/{sid}.cast.enc");
-        let file = create_private(&client_dir.join(format!("{sid}.cast.enc")))?;
+        let path = client_dir.join(format!("{sid}.cast.enc"));
+        let file = create_private(&path)?;
+        if let Err(err) = check_space(&file, min_free) {
+            let _ = std::fs::remove_file(&path);
+            return Err(err);
+        }
         let enc = EncWriter::new(file.try_clone()?, key, sid)?;
         let mut rec = Self {
             file,
@@ -156,6 +197,8 @@ impl Recorder {
             start: Instant::now(),
             plain: 0,
             max_bytes,
+            min_free,
+            next_check: SPACE_CHECK_BYTES,
             out_tail: Vec::new(),
         };
         let header = serde_json::json!({
@@ -177,6 +220,10 @@ impl Recorder {
         let total = self.plain + buf.len() as u64;
         if total > self.max_bytes {
             return Err(io::Error::other(LIMIT_REASON));
+        }
+        if total >= self.next_check {
+            check_space(&self.file, self.min_free)?;
+            self.next_check = total + SPACE_CHECK_BYTES;
         }
         // One record per event, so the file holds every event seen so far.
         self.enc.write(&buf)?;
@@ -315,16 +362,20 @@ pub async fn purge_older_than(state: &AppState, days: u32) -> Result<usize, ApiE
         }
         let mut batch = 0;
         for s in &old {
-            if let Some(rel) = &s.recording_path {
-                if !safe_relative(rel) {
-                    tracing::error!(rel, "stored recording path is unsafe; file kept");
-                } else if let Err(err) = std::fs::remove_file(state.recording_dir.join(rel))
-                    && err.kind() != io::ErrorKind::NotFound
-                {
-                    // Keep the row so the file is not orphaned; try again tomorrow.
-                    tracing::error!(%err, rel, "cannot delete recording; row kept");
-                    continue;
-                }
+            // A recording cut off by a crash was never tied to its session:
+            // look for it under the name it was created with.
+            let rel = s.recording_path.clone().unwrap_or_else(|| {
+                let sid = rmm_proto::subjects::sid_from_grant_id(&s.grant_id);
+                format!("{}/{sid}.cast.enc", s.client_id)
+            });
+            if !safe_relative(&rel) {
+                tracing::error!(rel, "stored recording path is unsafe; file kept");
+            } else if let Err(err) = std::fs::remove_file(state.recording_dir.join(&rel))
+                && err.kind() != io::ErrorKind::NotFound
+            {
+                // Keep the row so the file is not orphaned; try again tomorrow.
+                tracing::error!(%err, rel, "cannot delete recording; row kept");
+                continue;
             }
             if shell::delete_shell_session(&mut tx, &s.grant_id).await? {
                 batch += 1;

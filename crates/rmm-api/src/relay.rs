@@ -13,7 +13,7 @@
 //! gets no `Close`: the relay just stops pinging and the agent ends the
 //! session itself with `liveness`.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_nats::Client;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -26,10 +26,11 @@ use rmm_proto::shell::{
     Bytes as WireBytes, MAX_CHUNK, PING_INTERVAL_SECS, ShellCtl, ShellIn, ShellOut,
 };
 use rmm_proto::subjects::{shell_ctl, shell_in, shell_out, sid_from_grant_id};
+use rmm_trust::docs::{ShellGrant, decode_doc};
 use serde::Deserialize;
 use tokio::time::Instant;
 
-use crate::recording::{Recorder, is_limit};
+use crate::recording::{Recorder, is_limit, is_storage_low};
 use crate::shell::{parse_grant_id, ticket_hash};
 use crate::state::AppState;
 use crate::{ApiError, ErrorBody};
@@ -42,6 +43,11 @@ const BROWSER_SILENCE: Duration = Duration::from_secs(45);
 const MAX_DURATION_GRACE: Duration = Duration::from_secs(30);
 /// How often a not-yet-open session is checked for an agent refusal.
 const REFUSAL_POLL: Duration = Duration::from_secs(1);
+/// How long past the grant's `open_by` the relay waits for the first sign of
+/// the shell: the agent's own 30 s grace plus the way of its answer.
+const OPEN_ANSWER_GRACE_SECS: u64 = 45;
+/// Shortest such wait, for a browser that connects late.
+const MIN_ANSWER_WAIT_SECS: u64 = 5;
 /// Terminal size limits accepted from the browser.
 const MAX_DIM: u16 = 1000;
 
@@ -62,6 +68,9 @@ enum End {
     Link,
     Recording,
     RecordingLimit,
+    StorageLow,
+    /// Neither output nor a refusal came while the command was valid.
+    NoAnswer,
     Rejected(Option<String>),
 }
 
@@ -76,7 +85,22 @@ impl End {
             Self::Link => "link".into(),
             Self::Recording => "recording_unavailable".into(),
             Self::RecordingLimit => crate::recording::LIMIT_REASON.into(),
+            Self::StorageLow => crate::recording::STORAGE_LOW_REASON.into(),
+            Self::NoAnswer => "no_answer".into(),
             Self::Rejected(c) => c.clone().unwrap_or_else(|| "other".into()),
+        }
+    }
+
+    /// Text for the technician where the reason alone does not say what to do.
+    fn message(&self) -> Option<&'static str> {
+        match self {
+            Self::StorageLow => Some(
+                "The server is low on disk space for shell recordings; ask an admin to free some",
+            ),
+            Self::NoAnswer => {
+                Some("The device did not answer in time; check that it is online and try again")
+            }
+            _ => None,
         }
     }
 }
@@ -100,7 +124,7 @@ struct BrowserCtl {
         ("ticket" = String, Query, description = "Single-use ticket from open")
     ),
     responses(
-        (status = 101, description = "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written) and recording_limit (the recording reached RMM_RECORDING_MAX_BYTES)"),
+        (status = 101, description = "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written), recording_limit (the recording reached RMM_RECORDING_MAX_BYTES), recording_storage_low (less than RMM_RECORDING_MIN_FREE_BYTES free on the recording volume) and no_answer (the device neither opened nor refused the shell in time)"),
         (status = 401, description = "Ticket unknown, used, expired or for another session", body = ErrorBody),
         (status = 404, description = "Unknown session", body = ErrorBody),
         (status = 409, description = "Session is not waiting for a browser", body = ErrorBody),
@@ -133,8 +157,10 @@ pub async fn shell_ws(
         .await?
         .ok_or_else(|| ApiError::NotFound("unknown session".into()))?;
     drop(tx);
-    // A refused shell still upgrades: the relay tells the browser why.
-    if row.status != "opening" && row.status != "rejected" {
+    // The agent may have answered already. A started shell is `open`; the
+    // single-use ticket keeps a second browser out. A refused one still
+    // upgrades: the relay tells the browser why.
+    if !matches!(row.status.as_str(), "opening" | "open" | "rejected") {
         return Err(ApiError::Conflict(
             "session is not waiting for a browser".into(),
         ));
@@ -167,17 +193,38 @@ async fn send_rejection(socket: &mut WebSocket, code: Option<&str>) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
-/// The session's close reason if it was refused, else `None`.
-async fn refusal(state: &AppState, row: &ShellSessionRow) -> Option<Option<String>> {
+/// What the agent answered to the shell open.
+enum Answer {
+    Started,
+    Refused(Option<String>),
+}
+
+/// The agent's answer as stored on the session, `None` while there is none.
+async fn answer(state: &AppState, row: &ShellSessionRow) -> Option<Answer> {
     let mut tx = begin_scoped(&state.pool, &Scope::Clients(vec![row.client_id]), "relay")
         .await
         .ok()?;
     let now = shell::shell_session(&mut tx, &row.grant_id).await.ok()??;
-    (now.status == "rejected").then_some(now.close_reason)
+    match now.status.as_str() {
+        "open" => Some(Answer::Started),
+        "rejected" => Some(Answer::Refused(now.close_reason)),
+        _ => None,
+    }
+}
+
+/// When a session that never opened is given up: `open_by` plus the grace.
+fn answer_deadline(row: &ShellSessionRow) -> Instant {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let open_by = decode_doc::<ShellGrant>(&row.grant_cbor).map_or(now, |g| g.open_by);
+    let wait = (open_by + OPEN_ANSWER_GRACE_SECS).saturating_sub(now);
+    Instant::now() + Duration::from_secs(wait.max(MIN_ANSWER_WAIT_SECS))
 }
 
 async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: WebSocket) {
-    if let Some(code) = refusal(&state, &row).await {
+    if let Some(Answer::Refused(code)) = answer(&state, &row).await {
         send_rejection(&mut socket, code.as_deref()).await;
         return;
     }
@@ -206,6 +253,7 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     let _ = nats.flush().await;
 
     let title = format!("{} {}", row.agent_id, row.tech_id);
+    let mut failed = End::Recording;
     let mut rec = match Recorder::create(
         &state.recording_dir,
         row.client_id,
@@ -216,10 +264,14 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
         24,
         &state.recording_keys,
         state.recording_max_bytes,
+        state.recording_min_free,
     ) {
         Ok(r) => Some(r),
         Err(err) => {
             tracing::error!(%err, %sid, "cannot create the recording; closing the session");
+            if is_storage_low(&err) {
+                failed = End::StorageLow;
+            }
             None
         }
     };
@@ -227,16 +279,17 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     let max =
         Duration::from_secs(u64::try_from(row.max_duration).unwrap_or(0)) + MAX_DURATION_GRACE;
     let deadline = Instant::now() + max;
+    let answer_by = answer_deadline(&row);
     let mut ping = tokio::time::interval(Duration::from_secs(PING_INTERVAL_SECS));
     ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_rx = Instant::now();
     let mut opened = false;
-    // Until the first output, watch for the agent's refusal arriving.
+    // Until the first output, watch for the agent's answer arriving.
     let mut refused = tokio::time::interval(REFUSAL_POLL);
     refused.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     let end = if rec.is_none() {
-        End::Recording
+        failed
     } else {
         loop {
             tokio::select! {
@@ -244,7 +297,7 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                     let Some(msg) = msg else { break End::Link };
                     if !opened {
                         opened = true;
-                        set_status(&state, &row, &["opening"], "open", None).await;
+                        set_status(&state, &row, &["opening", "open"], "open", None).await;
                     }
                     match ShellOut::from_cbor(&msg.payload) {
                         Ok(ShellOut::Data { seq, data }) => {
@@ -297,10 +350,17 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
                     }
                 }
                 _ = refused.tick(), if !opened => {
-                    if let Some(code) = refusal(&state, &row).await {
-                        break End::Rejected(code);
+                    match answer(&state, &row).await {
+                        Some(Answer::Started) => {
+                            opened = true;
+                            // Stamps `opened_at`, which the result consumer cannot.
+                            set_status(&state, &row, &["open"], "open", None).await;
+                        }
+                        Some(Answer::Refused(code)) => break End::Rejected(code),
+                        None => {}
                     }
                 }
+                () = tokio::time::sleep_until(answer_by), if !opened => break End::NoAnswer,
                 _ = ping.tick() => {
                     if last_rx.elapsed() > BROWSER_SILENCE {
                         break End::BrowserGone;
@@ -319,7 +379,13 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     // (then the agent's liveness timer ends the session).
     if matches!(
         end,
-        End::BrowserClosed | End::MaxDuration | End::Recording | End::RecordingLimit | End::Link
+        End::BrowserClosed
+            | End::MaxDuration
+            | End::Recording
+            | End::RecordingLimit
+            | End::StorageLow
+            | End::NoAnswer
+            | End::Link
     ) {
         publish(&nats, &ctl_subj, ShellCtl::Close.to_cbor()).await;
     }
@@ -328,14 +394,19 @@ async fn relay(state: AppState, nats: Client, row: ShellSessionRow, mut socket: 
     } else if !matches!(end, End::BrowserClosed | End::BrowserGone) {
         let note = match &end {
             End::Exit(code) => serde_json::json!({"type": "exit", "code": code}),
-            other => serde_json::json!({"type": "closed", "reason": other.reason()}),
+            other => match other.message() {
+                Some(m) => {
+                    serde_json::json!({"type": "closed", "reason": other.reason(), "message": m})
+                }
+                None => serde_json::json!({"type": "closed", "reason": other.reason()}),
+            },
         };
         let _ = socket.send(control_json(&note)).await;
         let _ = socket.send(Message::Close(None)).await;
     }
 
-    // A refused shell never ran: drop its empty recording instead of attaching it.
-    let finished = if matches!(end, End::Rejected(_)) {
+    // A refused or unanswered shell never ran: drop its empty recording instead of attaching it.
+    let finished = if matches!(end, End::Rejected(_) | End::NoAnswer) {
         if rec.take().is_some() {
             let _ = std::fs::remove_file(crate::recording::path_of(
                 &state.recording_dir,
@@ -363,6 +434,9 @@ fn recording_end(err: &std::io::Error, sid: &str) -> End {
     if is_limit(err) {
         tracing::warn!(%sid, "recording size limit reached; closing the session");
         End::RecordingLimit
+    } else if is_storage_low(err) {
+        tracing::error!(%sid, "recording volume is low on space; closing the session");
+        End::StorageLow
     } else {
         tracing::error!(%err, %sid, "recording write failed");
         End::Recording

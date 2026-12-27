@@ -74,6 +74,13 @@ pub async fn build_router() -> Result<Router> {
         "RMM_RECORDING_MAX_BYTES must be at least 1"
     );
 
+    let recording_min_free: u64 = crate::env_or(
+        "RMM_RECORDING_MIN_FREE_BYTES",
+        &rmm_api::state::DEFAULT_RECORDING_MIN_FREE_BYTES.to_string(),
+    )
+    .parse()
+    .context("RMM_RECORDING_MIN_FREE_BYTES must be a number of bytes")?;
+
     let bulk_cap: usize = crate::env_or(
         "RMM_BULK_DEVICE_CAP",
         &rmm_api::state::DEFAULT_BULK_CAP.to_string(),
@@ -97,6 +104,7 @@ pub async fn build_router() -> Result<Router> {
     let state = AppState::new(pool, authenticator, nats, roots, nats_public_url)
         .with_command_key(command_key)
         .with_recording(recording_keys, recording_max_bytes)
+        .with_recording_min_free(recording_min_free)
         .with_webhook_key(webhook_key)
         .with_bulk_cap(bulk_cap);
 
@@ -114,6 +122,7 @@ pub async fn build_router() -> Result<Router> {
         dir = %state.recording_dir.display(),
         retention_days,
         max_bytes = state.recording_max_bytes,
+        min_free = state.recording_min_free,
         "shell recordings"
     );
     tokio::spawn(rmm_api::recording::retention_loop(

@@ -2959,7 +2959,7 @@
         ],
         "responses": {
           "101": {
-            "description": "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written) and recording_limit (the recording reached RMM_RECORDING_MAX_BYTES)"
+            "description": "WebSocket upgrade: binary frames carry terminal bytes, text frames carry JSON control. The server ends the session with a closed message whose reason includes recording_unavailable (no recording key or the recording cannot be written), recording_limit (the recording reached RMM_RECORDING_MAX_BYTES), recording_storage_low (less than RMM_RECORDING_MIN_FREE_BYTES free on the recording volume) and no_answer (the device neither opened nor refused the shell in time)"
           },
           "401": {
             "description": "Ticket unknown, used, expired or for another session",
@@ -3873,11 +3873,23 @@
         "description": "State of an action run.",
         "required": [
           "cmd_id",
+          "client_id",
+          "agent_id",
+          "device_id",
+          "definition_content_id",
           "status",
           "stages",
           "created_at"
         ],
         "properties": {
+          "agent_id": {
+            "type": "string",
+            "description": "Agent the command was sent to."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
           "cmd_id": {
             "type": "string",
             "description": "Command id."
@@ -3885,6 +3897,14 @@
           "created_at": {
             "type": "string",
             "description": "Creation time (RFC 3339)."
+          },
+          "definition_content_id": {
+            "type": "string",
+            "description": "Hex content id of the definition run."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device the run targets."
           },
           "finished_at": {
             "type": [

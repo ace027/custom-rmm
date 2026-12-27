@@ -1079,6 +1079,7 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
         24,
         &keys,
         1 << 20,
+        0,
     )
     .unwrap();
     rec.output(b"hello secretmarker ").unwrap();
@@ -1144,6 +1145,11 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
     let (s, _) = call(&app, get_recording(&sid, token("admin", &["RMM.Admin"]))).await;
     assert_eq!(s, StatusCode::INTERNAL_SERVER_ERROR);
 
+    // Left behind by an API that stopped mid-session: no path on its row.
+    let (cut_id, _, _) = fresh_grant(&ctx).await;
+    let cut_path = rmm_api::recording::path_of(&dir, ctx.client, &sid_from_grant_id(&cut_id));
+    std::fs::write(&cut_path, b"cut").unwrap();
+
     // Retention: nothing is old yet; backdate the session and it goes, file and all.
     assert_eq!(
         rmm_api::recording::purge_older_than(&state, 365)
@@ -1159,9 +1165,10 @@ async fn recording_download_is_admin_only_and_hash_checked(pool: PgPool) {
         rmm_api::recording::purge_older_than(&state, 365)
             .await
             .unwrap(),
-        1
+        2
     );
     assert!(!path.exists());
+    assert!(!cut_path.exists());
     assert_eq!(
         count(&ctx.pool, "select count(*) from tenant.shell_session").await,
         0
@@ -1214,14 +1221,26 @@ fn recorder_limit_and_no_key() {
             80,
             24,
             &RecordingKeys::default(),
-            1 << 20
+            1 << 20,
+            0
         )
         .is_err()
     );
     assert!(!dir.exists());
     // The limit counts plaintext; reaching it errors without recording the event.
-    let mut rec =
-        Recorder::create(&dir, client, "bb", "t", "system", 80, 24, &rec_keys(), 200).unwrap();
+    let mut rec = Recorder::create(
+        &dir,
+        client,
+        "bb",
+        "t",
+        "system",
+        80,
+        24,
+        &rec_keys(),
+        200,
+        0,
+    )
+    .unwrap();
     rec.output(b"fits").unwrap();
     let err = rec.output(&[b'x'; 300]).unwrap_err();
     assert!(is_limit(&err));
@@ -1233,12 +1252,51 @@ fn recorder_limit_and_no_key() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn recorder_keeps_free_space() {
+    use rmm_api::recording::{Recorder, is_limit, is_storage_low, path_of};
+    let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
+    let client = Uuid::new_v4();
+    let create = |sid: &str, min_free| {
+        let keys = rec_keys();
+        Recorder::create(
+            &dir,
+            client,
+            sid,
+            "t",
+            "system",
+            80,
+            24,
+            &keys,
+            1 << 24,
+            min_free,
+        )
+    };
+    // No volume has this much free: refused, and no file stays behind.
+    let err = create("aa", u64::MAX).unwrap_err();
+    assert!(is_storage_low(&err) && !is_limit(&err));
+    assert!(!path_of(&dir, client, "aa").exists());
+    // A small reserve lets a recording run past the periodic check.
+    let mut rec = create("bb", 1).unwrap();
+    for _ in 0..40 {
+        rec.output(&[b'x'; 64 * 1024]).unwrap();
+    }
+    rec.finish().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Runs the real relay: the test is the browser (a raw WebSocket on a loopback
 /// listener) and the agent (a second NATS user), streams output until the
 /// recorder cannot take it and checks the three effects of the end: the
 /// browser's closed note, `ShellCtl::Close` to the agent and the stored reason.
 /// Needs the dev NATS (`RMM_TEST_NATS_URL`).
-async fn relay_closes_with(pool: PgPool, keys: RecordingKeys, max_bytes: u64, reason: &str) {
+async fn relay_closes_with(
+    pool: PgPool,
+    keys: RecordingKeys,
+    max_bytes: u64,
+    min_free: u64,
+    reason: &str,
+) {
     use futures_util::StreamExt;
     use rmm_proto::shell::{Bytes as WireBytes, ShellCtl, ShellOut};
     use rmm_proto::subjects::{shell_ctl, shell_out};
@@ -1281,7 +1339,8 @@ async fn relay_closes_with(pool: PgPool, keys: RecordingKeys, max_bytes: u64, re
         .state
         .clone()
         .with_recording_dir(&dir)
-        .with_recording(keys, max_bytes);
+        .with_recording(keys, max_bytes)
+        .with_recording_min_free(min_free);
     state.nats = Some(server);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -1343,7 +1402,13 @@ async fn relay_closes_with(pool: PgPool, keys: RecordingKeys, max_bytes: u64, re
     })
     .await
     .expect("no closed note from the relay");
-    assert_eq!(note, json!({"type": "closed", "reason": reason}));
+    assert_eq!(note["type"], "closed");
+    assert_eq!(note["reason"], reason);
+    // Only a reason the technician can act on carries a text.
+    assert_eq!(
+        note.get("message").is_some(),
+        reason == "recording_storage_low"
+    );
 
     timeout(Duration::from_secs(5), async {
         while let Some(m) = ctl.next().await {
@@ -1378,7 +1443,7 @@ async fn relay_closes_with(pool: PgPool, keys: RecordingKeys, max_bytes: u64, re
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn relay_closes_at_the_recording_limit(pool: PgPool) {
-    relay_closes_with(pool, rec_keys(), 200, "recording_limit").await;
+    relay_closes_with(pool, rec_keys(), 200, 0, "recording_limit").await;
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
@@ -1387,15 +1452,33 @@ async fn relay_closes_without_a_recording_key(pool: PgPool) {
         pool,
         RecordingKeys::default(),
         1 << 20,
+        0,
         "recording_unavailable",
     )
     .await;
 }
 
-/// The browser's first text frame from a relay for a session the agent
-/// refused with `code`, refused before (`early`) or after the browser connects.
-/// Needs the dev NATS (`RMM_TEST_NATS_URL`).
-async fn refusal_note(pool: PgPool, code: &str, early: bool) -> Option<Value> {
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn relay_closes_when_the_recording_volume_is_low(pool: PgPool) {
+    relay_closes_with(pool, rec_keys(), 1 << 20, u64::MAX, "recording_storage_low").await;
+}
+
+/// How the agent answers in [`answer_note`].
+#[derive(Clone, Copy, PartialEq)]
+enum Agent {
+    RefusesBeforeConnect,
+    RefusesAfterConnect,
+    /// Says nothing and the grant's `open_by` is long past.
+    Silent,
+    /// Reported the start, but its first output went nowhere; `open_by` is past.
+    StartedQuietly,
+}
+
+/// The browser's first text frame from a relay, `None` if none came within
+/// 8 s, and the session's status then. `None` without the dev NATS
+/// (`RMM_TEST_NATS_URL`).
+async fn answer_note(pool: PgPool, agent: Agent) -> Option<(Option<Value>, String)> {
+    let code = "unknown_tech";
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::time::timeout;
@@ -1431,12 +1514,40 @@ async fn refusal_note(pool: PgPool, code: &str, early: bool) -> Option<Value> {
         .await
         .unwrap();
     };
-    if early {
+    if matches!(agent, Agent::Silent | Agent::StartedQuietly) {
+        let cbor: Vec<u8> =
+            sqlx::query_scalar("select grant_cbor from tenant.shell_session where grant_id = $1")
+                .bind(&id)
+                .fetch_one(&ctx.pool)
+                .await
+                .unwrap();
+        let mut grant: ShellGrant = decode_doc(&cbor).unwrap();
+        grant.open_by -= 600;
+        sqlx::query(
+            "update tenant.shell_session set grant_cbor = $2, status = $3 where grant_id = $1",
+        )
+        .bind(&id)
+        .bind(to_canonical_vec(&grant).unwrap())
+        .bind(if agent == Agent::Silent {
+            "opening"
+        } else {
+            "open"
+        })
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    }
+    if agent == Agent::RefusesBeforeConnect {
         refuse(ctx.pool.clone(), id.clone(), code.to_owned()).await;
     }
 
     let dir = std::env::temp_dir().join(format!("rmm-rec-{}", Uuid::new_v4()));
-    let mut state = ctx.state.clone().with_recording_dir(&dir);
+    let mut state = ctx
+        .state
+        .clone()
+        .with_recording_dir(&dir)
+        .with_recording(rec_keys(), 1 << 20)
+        .with_recording_min_free(0);
     state.nats = Some(server);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -1456,11 +1567,11 @@ async fn refusal_note(pool: PgPool, code: &str, early: bool) -> Option<Value> {
         head.push(sock.read_u8().await.unwrap());
     }
     assert!(head.starts_with(b"HTTP/1.1 101"), "{head:?}");
-    if !early {
+    if agent == Agent::RefusesAfterConnect {
         tokio::time::sleep(Duration::from_millis(300)).await;
         refuse(ctx.pool.clone(), id.clone(), code.to_owned()).await;
     }
-    let note: Value = timeout(Duration::from_secs(10), async {
+    let note: Option<Value> = timeout(Duration::from_secs(8), async {
         loop {
             let (b0, b1) = (sock.read_u8().await.unwrap(), sock.read_u8().await.unwrap());
             let len = match b1 & 0x7f {
@@ -1477,25 +1588,61 @@ async fn refusal_note(pool: PgPool, code: &str, early: bool) -> Option<Value> {
         }
     })
     .await
-    .expect("no closed note from the relay");
-    assert_eq!(status_of(&ctx, &id).await, "rejected");
+    .ok();
+    // The status is stored after the note is sent.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let status = status_of(&ctx, &id).await;
+    // Neither a refused nor an unanswered shell leaves a recording behind.
+    let kept = rmm_api::recording::path_of(&dir, ctx.client, &opened.session_id).exists();
+    assert_eq!(kept, agent == Agent::StartedQuietly);
     let _ = std::fs::remove_dir_all(&dir);
-    Some(note)
+    Some((note, status))
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn refusal_before_connect_reaches_the_browser(pool: PgPool) {
-    if let Some(n) = refusal_note(pool, "unknown_tech", true).await {
+    if let Some((note, status)) = answer_note(pool, Agent::RefusesBeforeConnect).await {
+        let n = note.expect("no closed note from the relay");
         assert_eq!(n["type"], "closed");
         assert_eq!(n["reason"], "unknown_tech");
         assert!(n["message"].as_str().unwrap().contains("technician list"));
+        assert_eq!(status, "rejected");
     }
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn refusal_while_waiting_reaches_the_browser(pool: PgPool) {
-    if let Some(n) = refusal_note(pool, "unknown_tech", false).await {
+    if let Some((note, status)) = answer_note(pool, Agent::RefusesAfterConnect).await {
+        let n = note.expect("no closed note from the relay");
         assert_eq!(n["reason"], "unknown_tech");
+        assert_eq!(status, "rejected");
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_silent_device_is_given_up_with_a_reason(pool: PgPool) {
+    if let Some((note, status)) = answer_note(pool, Agent::Silent).await {
+        let n = note.expect("no closed note from the relay");
+        assert_eq!(n["reason"], "no_answer");
+        assert!(n["message"].as_str().unwrap().contains("did not answer"));
+        assert_eq!(status, "closed");
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_started_shell_without_output_is_kept(pool: PgPool) {
+    if let Some((note, status)) = answer_note(pool, Agent::StartedQuietly).await {
+        assert_eq!(note, None);
+        assert_eq!(status, "open");
+    }
+}
+
+#[test]
+fn refusals_before_the_shell_checks_have_a_text() {
+    for code in ["expired", "stale_trust", "bad_signature", "wrong_agent"] {
+        let f = rmm_api::shell::rejection_frame(code);
+        assert_eq!(f["reason"], code);
+        assert!(f["message"].as_str().unwrap().len() > 20);
     }
 }
 

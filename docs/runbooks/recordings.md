@@ -22,6 +22,7 @@ encryption existed (`.cast`) are served as stored until retention deletes them.
 | `RMM_RECORDING_KEY_FILE` | Path to the current key: 64 hex characters (32 bytes), file mode 0600, readable by the API user (uid 10001 in the container). |
 | `RMM_RECORDING_OLD_KEY_FILES` | Comma separated paths of retired keys, used only to read older recordings. |
 | `RMM_RECORDING_MAX_BYTES` | Plaintext size limit per recording, default 67108864 (64 MiB). |
+| `RMM_RECORDING_MIN_FREE_BYTES` | Free space the recording volume must keep, default 1073741824 (1 GiB); `0` turns the check off. |
 | `RMM_RECORDING_RETENTION_DAYS` | Days a recording is kept, default 365; a daily job deletes older files and their session rows. |
 
 Dev: `scripts/dev-up.sh` creates `deploy/dev/recording.key` once. It is
@@ -68,9 +69,14 @@ missing key from the vault.
 ## Limits and what to watch
 
 - Size limit: a session whose recording reaches `RMM_RECORDING_MAX_BYTES` is
-  closed with reason `recording_limit`. Raise the limit only with disk quota
-  in mind; there is no volume quota, so monitor free space on the recording
-  volume.
+  closed with reason `recording_limit`. Raise the limit only with disk space
+  in mind.
+- Free space: when the recording volume has less than
+  `RMM_RECORDING_MIN_FREE_BYTES` free, new shells are closed at once and running
+  ones within 1 MiB of further output, with reason `recording_storage_low`.
+  Recordings are never deleted to make room. Free space on the volume (whatever
+  uses it), enlarge it, or lower `RMM_RECORDING_RETENTION_DAYS` and restart,
+  which deletes older recordings and their session rows for good.
 - `recording_unavailable`: the session was closed (or refused) because it
   could not be recorded: no `RMM_RECORDING_KEY_FILE` is configured (the API
   logs a warning at start), the key file could not be used (the API fails to
@@ -78,4 +84,5 @@ missing key from the vault.
   characters), or the recording could not be written (disk full, directory not
   writable by uid 10001). Fix the cause; no unrecorded shell is ever allowed.
 - Retention: change `RMM_RECORDING_RETENTION_DAYS` and restart; files and rows
-  older than the value are removed on the next daily run.
+  older than the value are removed on the next daily run. This includes files left
+  behind by an API that stopped in the middle of a session.

@@ -154,7 +154,7 @@ Dev-test notes (2026-12-17, Windows agent against the dev stack on a Hyper-V VM)
 - **Resource budget**
   - A CI job runs the agent against the dev stack and samples its memory and CPU while idle and during an inventory scan.
   - It fails on regression beyond a set limit above the recorded baseline. A Linux agent can stand in for the trend; the Windows numbers come from a native runner if available.
-- **Suggested phase outline** (14 phases; `/triad:plan` refines each):
+- **Suggested phase outline** (14 phases):
   1. Token classification and PSA app allowlist
   2. Role enforcement and technician client scoping
   3. Client and site upsert and offboarding

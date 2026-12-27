@@ -351,6 +351,13 @@ pub fn rejection_frame(code: &str) -> serde_json::Value {
         "out_of_scope" => "The device does not list its client among yours; ask an admin",
         "bad_assertion" => "The device could not verify the hardware key's signature; try again",
         "expired" => "The request expired before the device opened the shell; try again",
+        "stale_trust" => {
+            "The device's trust documents are out of date; wait until it has synced and try again"
+        }
+        "bad_signature" => {
+            "The device could not verify the server's signature on the request; ask an admin to check its trust documents"
+        }
+        "wrong_agent" => "The request was addressed to another device; open a new shell",
         "replay" => "This shell request was already used; open a new one",
         "bad_grant" | "binding" => {
             "The device did not accept the shell request; its agent may need an update"

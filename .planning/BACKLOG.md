@@ -52,7 +52,9 @@ These are interactive, technician-gated sessions, like the shell: a hardware-key
 
 **Want:** create or edit an action in the PSA (script, parameters, platform, rollback), then sign and publish it from there.
 
-**Constraint:** the signing key must stay off the API server. Options: a separate signing service, or a WebAuthn/hardware-key-backed approval that a signer process acts on. This needs a design decision before planning.
+**Constraint:** the signing key must stay off the API server.
+
+**Design (2026-12-27):** drafts live in the RMM; an admin signs them locally with `rmm-sign` and a YubiKey, and uploads the result from the PSA. See [the action builder design](explorations/2026-12-27-action-builder-design.md) for the API, the script block, what the PSA needs and the build order. Not yet planned as a phase.
 
 ## FR-5: Shell as SYSTEM or as the signed-in user (Windows)
 

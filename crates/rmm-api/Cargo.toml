@@ -39,6 +39,10 @@ zeroize.workspace = true
 aws-lc-rs = "1.19"
 x509-cert = { version = "0.3", default-features = false, features = ["pem", "std"] }
 
+# Free space of the recording volume.
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
 [dev-dependencies]
 tokio.workspace = true
 tower.workspace = true

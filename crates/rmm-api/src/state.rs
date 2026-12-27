@@ -164,6 +164,9 @@ pub struct AppState {
     pub recording_keys: Arc<RecordingKeys>,
     /// Plaintext size limit of one recording (`RMM_RECORDING_MAX_BYTES`).
     pub recording_max_bytes: u64,
+    /// Free space the recording volume must keep
+    /// (`RMM_RECORDING_MIN_FREE_BYTES`); 0 turns the check off.
+    pub recording_min_free: u64,
     /// Directory holding release artifacts, one file per SHA-256
     /// (`RMM_ARTIFACT_DIR`).
     pub artifact_dir: PathBuf,
@@ -181,6 +184,8 @@ pub const DEFAULT_BULK_CAP: usize = 50;
 pub const DEFAULT_RECORDING_DIR: &str = "/var/lib/rmm/recordings";
 /// Default for `RMM_RECORDING_MAX_BYTES`.
 pub const DEFAULT_RECORDING_MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// Default for `RMM_RECORDING_MIN_FREE_BYTES`.
+pub const DEFAULT_RECORDING_MIN_FREE_BYTES: u64 = 1024 * 1024 * 1024;
 /// Default for `RMM_ARTIFACT_DIR`.
 pub const DEFAULT_ARTIFACT_DIR: &str = "/var/lib/rmm/artifacts";
 
@@ -211,6 +216,7 @@ impl AppState {
                 .map_or_else(|| PathBuf::from(DEFAULT_RECORDING_DIR), PathBuf::from),
             recording_keys: Arc::new(RecordingKeys::default()),
             recording_max_bytes: DEFAULT_RECORDING_MAX_BYTES,
+            recording_min_free: DEFAULT_RECORDING_MIN_FREE_BYTES,
             artifact_dir: std::env::var_os("RMM_ARTIFACT_DIR")
                 .filter(|v| !v.is_empty())
                 .map_or_else(|| PathBuf::from(DEFAULT_ARTIFACT_DIR), PathBuf::from),
@@ -245,6 +251,13 @@ impl AppState {
     pub fn with_recording(mut self, keys: RecordingKeys, max_bytes: u64) -> Self {
         self.recording_keys = Arc::new(keys);
         self.recording_max_bytes = max_bytes;
+        self
+    }
+
+    /// Set the free space the recording volume must keep (0: no check).
+    #[must_use]
+    pub fn with_recording_min_free(mut self, bytes: u64) -> Self {
+        self.recording_min_free = bytes;
         self
     }
 
