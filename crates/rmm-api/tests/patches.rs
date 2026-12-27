@@ -1,4 +1,5 @@
-//! Missing updates over HTTP: per device, per client, status list, scoping.
+//! Missing updates over HTTP: per device, per client, status list, scoping,
+//! schedules and decisions.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use axum::Router;
@@ -340,6 +341,429 @@ async fn other_clients_are_invisible(pool: PgPool) {
         assert_eq!(v["items"][0]["device_id"], da.to_string());
         assert_eq!(v["items"][0]["missing"], 1);
     }
+}
+
+async fn send(app: &Router, method: &str, path: &str, auth: &str, body: Value) -> StatusCode {
+    let req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("authorization", auth)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+fn schedule() -> Value {
+    json!({"enabled": true, "days": [6, 2, 2], "start_time": "22:30", "duration_minutes": 240,
+        "timezone": "America/New_York"})
+}
+
+fn with(mut v: Value, extra: Value) -> Value {
+    v.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    v
+}
+
+const W1: &str = "00000000-0000-0000-0000-000000000001";
+const W2: &str = "00000000-0000-0000-0000-000000000002";
+const W3: &str = "00000000-0000-0000-0000-000000000003";
+
+/// State of every missing update of a device, by key.
+async fn states(app: &Router, device: Uuid) -> Vec<(String, String)> {
+    let (_, v) = get(app, &format!("/api/v1/devices/{device}/updates"), &admin()).await;
+    v["updates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| {
+            let s = |k: &str| u[k].as_str().unwrap().to_owned();
+            (s("key"), s("state"))
+        })
+        .collect()
+}
+
+fn pairs(want: &[(&str, &str)]) -> Vec<(String, String)> {
+    want.iter()
+        .map(|(k, s)| ((*k).to_owned(), (*s).to_owned()))
+        .collect()
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn decisions_win_over_rules_and_nothing_is_approved_by_default(pool: PgPool) {
+    let c = client(&pool, "A", false).await;
+    let d = device(&pool, c, 1, "active").await;
+    let app = app(&pool).await;
+    let mut fresh = update(W3, "security", None);
+    fresh["released_at"] = json!(now());
+    let win = vec![
+        update(W1, "security", None),
+        update(W2, "driver", None),
+        fresh,
+    ];
+    store(&pool, c.0, d, scan("windows", 0, 1, win)).await;
+    let apps = vec![
+        update("Google.Chrome@1.0", "app", None),
+        update("Other.App@1.0", "app", None),
+    ];
+    store(&pool, c.0, d, scan("winget", 0, 1, apps)).await;
+    let pending = [
+        (W1, "pending"),
+        (W2, "pending"),
+        (W3, "pending"),
+        ("Google.Chrome@1.0", "pending"),
+        ("Other.App@1.0", "pending"),
+    ];
+    assert_eq!(states(&app, d).await, pairs(&pending));
+
+    // Rules: old security updates and one app. The fresh update has to wait.
+    let policies = format!("/api/v1/clients/{}/patch-policies", c.0);
+    let rules = json!({"auto_classifications": ["security"], "auto_apps": ["google.CHROME"]});
+    let body = with(schedule(), rules);
+    assert_eq!(
+        send(&app, "PUT", &policies, &admin(), body.clone()).await,
+        StatusCode::OK
+    );
+    let by_rule = [
+        (W1, "approved_by_rule"),
+        (W2, "pending"),
+        (W3, "pending"),
+        ("Google.Chrome@1.0", "approved_by_rule"),
+        ("Other.App@1.0", "pending"),
+    ];
+    assert_eq!(states(&app, d).await, pairs(&by_rule));
+
+    // People: decline what the rule approves, approve what it does not.
+    let decide = format!("/api/v1/clients/{}/update-decisions", c.0);
+    let up = |s: &str, k: &str| json!({"source": s, "key": k});
+    let in_an_hour = DateTime::from_timestamp(Utc::now().timestamp() + 3600, 0)
+        .unwrap()
+        .to_rfc3339();
+    for body in [
+        json!({"updates": [up("windows", W1)], "decision": "declined", "note": "breaks printing"}),
+        json!({"updates": [up("windows", W2), up("winget", "Other.App@1.0")],
+            "decision": "approved"}),
+        json!({"updates": [up("winget", "Google.Chrome@1.0")], "decision": "deferred",
+            "defer_until": in_an_hour}),
+    ] {
+        let st = send(&app, "PUT", &decide, &admin(), body).await;
+        assert_eq!(st, StatusCode::NO_CONTENT);
+    }
+    let decided = [
+        (W1, "declined"),
+        (W2, "approved"),
+        (W3, "pending"),
+        ("Google.Chrome@1.0", "deferred"),
+        ("Other.App@1.0", "approved"),
+    ];
+    assert_eq!(states(&app, d).await, pairs(&decided));
+    let (_, v) = get(&app, &format!("/api/v1/clients/{}/updates", c.0), &admin()).await;
+    let first = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["key"] == W1)
+        .unwrap();
+    assert_eq!(first["approved_count"], 0);
+    assert_eq!(first["note"], "breaks printing");
+    let (_, v) = get(&app, "/api/v1/patch-status", &admin()).await;
+    assert_eq!(v["items"][0]["pending"], 1);
+
+    // A deferral that ran out no longer counts; a new version is undecided.
+    sqlx::query("update tenant.patch_decision set defer_until = now() - interval '1 hour' where decision = 'deferred'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let apps = vec![
+        update("Google.Chrome@1.0", "app", None),
+        update("Other.App@2.0", "app", None),
+    ];
+    store(&pool, c.0, d, scan("winget", 60, 2, apps)).await;
+    let now = states(&app, d).await;
+    assert_eq!(
+        now[3..],
+        pairs(&[
+            ("Google.Chrome@1.0", "approved_by_rule"),
+            ("Other.App@2.0", "pending"),
+        ])
+    );
+
+    // Forgetting a decision brings the rule back.
+    let clear = json!({"updates": [up("windows", W1)], "decision": "none"});
+    assert_eq!(
+        send(&app, "PUT", &decide, &admin(), clear).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(states(&app, d).await[0].1, "approved_by_rule");
+
+    // Rules of a schedule that is off approve nothing.
+    let rules = json!({"auto_classifications": ["security"], "auto_after_days": 0,
+        "auto_apps": ["google.chrome"]});
+    for (enabled, want) in [(false, "pending"), (true, "approved_by_rule")] {
+        let p = with(with(schedule(), rules.clone()), json!({"enabled": enabled}));
+        assert_eq!(
+            send(&app, "PUT", &policies, &admin(), p).await,
+            StatusCode::OK
+        );
+        let now = states(&app, d).await;
+        assert_eq!([now[0].1.as_str(), now[3].1.as_str()], [want; 2]);
+    }
+
+    // A schedule of the device's site replaces the client's, rules included.
+    let site = with(schedule(), json!({"site_id": c.1, "enabled": false}));
+    assert_eq!(
+        send(&app, "PUT", &policies, &admin(), site).await,
+        StatusCode::OK
+    );
+    assert_eq!(states(&app, d).await[0].1, "pending");
+
+    let audited: i64 = sqlx::query_scalar(
+        "select count(*) from msp.audit_event where action like 'patch.%' and client_id = $1",
+    )
+    .bind(c.0)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audited, 4 + 5, "four schedules, five decisions");
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn bad_decisions_store_nothing(pool: PgPool) {
+    let c = client(&pool, "A", false).await;
+    let d = device(&pool, c, 1, "active").await;
+    let up = vec![update(W1, "security", None)];
+    store(&pool, c.0, d, scan("windows", 0, 1, up)).await;
+    let app = app(&pool).await;
+    let path = format!("/api/v1/clients/{}/update-decisions", c.0);
+    let one = json!([{"source": "windows", "key": W1}]);
+    for body in [
+        json!({"updates": [], "decision": "approved"}),
+        json!({"updates": one, "decision": "deferred"}),
+        json!({"updates": one, "decision": "deferred", "defer_until": "2020-01-01T00:00:00Z"}),
+        json!({"updates": one, "decision": "approved", "defer_until": "2099-01-01T00:00:00Z"}),
+        json!({"updates": one, "decision": "approved", "note": "a\u{0}b"}),
+        json!({"updates": [{"source": "winget", "key": "--all@1"}], "decision": "approved"}),
+        // Known and unknown together: neither is approved.
+        json!({"updates": [{"source": "windows", "key": W1}, {"source": "windows", "key": W2}],
+            "decision": "approved"}),
+    ] {
+        let st = send(&app, "PUT", &path, &admin(), body.clone()).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    assert_eq!(states(&app, d).await, pairs(&[(W1, "pending")]));
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn schedules_are_checked_listed_and_removed(pool: PgPool) {
+    let c = client(&pool, "A", false).await;
+    let other = client(&pool, "B", false).await;
+    let app = app(&pool).await;
+    let path = format!("/api/v1/clients/{}/patch-policies", c.0);
+    for bad in [
+        json!({"days": []}),
+        json!({"days": [0]}),
+        json!({"start_time": "24:00"}),
+        json!({"start_time": "9:00"}),
+        json!({"duration_minutes": 10}),
+        json!({"timezone": "Mars/Base"}),
+        json!({"timezone": "localtime"}),
+        json!({"timezone": "a\u{0}"}),
+        json!({"auto_after_days": -1}),
+        json!({"auto_classifications": ["app"]}),
+        json!({"auto_apps": ["--all"]}),
+        json!({"site_id": other.1}),
+    ] {
+        let st = send(&app, "PUT", &path, &admin(), with(schedule(), bad.clone())).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+    assert_eq!(get(&app, &path, &admin()).await.1, json!({"items": []}));
+
+    let mut off = schedule();
+    off.as_object_mut().unwrap().remove("enabled");
+    assert_eq!(
+        send(&app, "PUT", &path, &admin(), off).await,
+        StatusCode::OK
+    );
+    let (_, v) = get(&app, &path, &admin()).await;
+    assert_eq!(v["items"][0]["enabled"], false);
+    assert_eq!(v["items"][0]["restart"], "never");
+    assert_eq!(v["items"][0]["days"], json!([2, 6]));
+    assert_eq!(v["items"][0]["start_time"], "22:30");
+    assert_eq!(v["items"][0]["auto_classifications"], json!([]));
+    assert!(v["items"][0]["window_ends_at"].is_string());
+
+    // Writing it again replaces it.
+    assert_eq!(
+        send(&app, "PUT", &path, &admin(), schedule()).await,
+        StatusCode::OK
+    );
+    let (_, v) = get(&app, &path, &admin()).await;
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    assert_eq!(v["items"][0]["enabled"], true);
+
+    let site = format!("{path}?site_id={}", c.1);
+    let del = |p: String| {
+        let app = app.clone();
+        async move { send(&app, "DELETE", &p, &admin(), Value::Null).await }
+    };
+    assert_eq!(del(site).await, StatusCode::NOT_FOUND);
+    assert_eq!(del(path.clone()).await, StatusCode::NO_CONTENT);
+    assert_eq!(del(path).await, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn windows_follow_the_local_clock(pool: PgPool) {
+    // (days, start, minutes, zone, now) -> (start, end), all UTC.
+    let cases = [
+        // Tuesday 22:30 in New York is Wednesday 03:30 UTC; still open after
+        // local midnight.
+        (
+            "{2}",
+            "22:30",
+            240,
+            "America/New_York",
+            "2026-12-02T06:00:00Z",
+            "2026-12-02T03:30:00Z",
+            "2026-12-02T07:30:00Z",
+        ),
+        // Over: the next one is a week later.
+        (
+            "{2}",
+            "22:30",
+            240,
+            "America/New_York",
+            "2026-12-02T07:30:00Z",
+            "2026-12-09T03:30:00Z",
+            "2026-12-09T07:30:00Z",
+        ),
+        // The same local time in summer is an hour earlier in UTC.
+        (
+            "{2}",
+            "22:30",
+            60,
+            "America/New_York",
+            "2026-07-06T00:00:00Z",
+            "2026-07-08T02:30:00Z",
+            "2026-07-08T03:30:00Z",
+        ),
+        // Every day: today's comes first.
+        (
+            "{1,2,3,4,5,6,7}",
+            "01:00",
+            30,
+            "UTC",
+            "2026-12-02T00:59:00Z",
+            "2026-12-02T01:00:00Z",
+            "2026-12-02T01:30:00Z",
+        ),
+        // Far east of UTC, where the local day is already tomorrow.
+        (
+            "{4}",
+            "00:15",
+            60,
+            "Pacific/Auckland",
+            "2026-12-02T11:30:00Z",
+            "2026-12-02T11:15:00Z",
+            "2026-12-02T12:15:00Z",
+        ),
+        // Clocks go forward: over at 07:00 local time as usual, not at 08:00.
+        (
+            "{6}",
+            "23:00",
+            480,
+            "America/New_York",
+            "2027-03-14T05:00:00Z",
+            "2027-03-14T04:00:00Z",
+            "2027-03-14T11:00:00Z",
+        ),
+        // Clocks go back: over after eight hours, at 06:00 local time.
+        (
+            "{6}",
+            "23:00",
+            480,
+            "America/New_York",
+            "2027-11-07T05:00:00Z",
+            "2027-11-07T03:00:00Z",
+            "2027-11-07T11:00:00Z",
+        ),
+        // 02:30 to 03:30 does not exist on that day; the next one does.
+        (
+            "{7}",
+            "02:30",
+            60,
+            "America/New_York",
+            "2027-03-08T12:00:00Z",
+            "2027-03-21T06:30:00Z",
+            "2027-03-21T07:30:00Z",
+        ),
+    ];
+    for (days, start, mins, zone, at, from, to) in cases {
+        let (s, e): (DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(
+            "select starts_at, ends_at from tenant.patch_window(
+                 $1::text::smallint[], $2::text::time, $3, $4, $5::text::timestamptz)",
+        )
+        .bind(days)
+        .bind(start)
+        .bind(mins)
+        .bind(zone)
+        .bind(at)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let t = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
+        assert_eq!((s, e), (t(from), t(to)), "{zone} {at}");
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn only_the_right_people_decide(pool: PgPool) {
+    let a = client(&pool, "A", true).await;
+    let b = client(&pool, "B", true).await;
+    for (n, c) in [(1, a), (2, b)] {
+        let d = device(&pool, c, n, "active").await;
+        let up = vec![update(W1, "security", None)];
+        store(&pool, c.0, d, scan("windows", 0, 1, up)).await;
+    }
+    let mut tx = begin_scoped(&pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    shell::upsert_technician(&mut tx, "tech-oid", "Tess Tech")
+        .await
+        .unwrap();
+    shell::add_technician_client(&mut tx, "tech-oid", a.0)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let app = app(&pool).await;
+    let integration = bearer(json!({"idtyp": "app", "azp": PSA, "roles": ["RMM.Integration"]}));
+    let approve = json!({"updates": [{"source": "windows", "key": W1}], "decision": "approved"});
+    let decisions = |c: Uuid| format!("/api/v1/clients/{c}/update-decisions");
+    let policies = |c: Uuid| format!("/api/v1/clients/{c}/patch-policies");
+    for (auth, client, want) in [
+        (integration.clone(), a.0, StatusCode::FORBIDDEN),
+        (tech(PSA), b.0, StatusCode::NOT_FOUND),
+        (tech(PSA), a.0, StatusCode::NO_CONTENT),
+    ] {
+        let st = send(&app, "PUT", &decisions(client), &auth, approve.clone()).await;
+        assert_eq!(st, want);
+    }
+    for auth in [integration.clone(), tech(PSA)] {
+        for method in ["PUT", "DELETE"] {
+            let st = send(&app, method, &policies(a.0), &auth, schedule()).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{method}");
+        }
+        assert_eq!(get(&app, &policies(a.0), &auth).await.0, StatusCode::OK);
+    }
+    // Reading another client's schedule is refused, and its update is
+    // untouched by the approval at the first client.
+    assert_eq!(
+        get(&app, &policies(b.0), &tech(PSA)).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, v) = get(&app, &format!("/api/v1/clients/{}/updates", b.0), &admin()).await;
+    assert_eq!(v[0]["decision"], Value::Null);
+    assert_eq!(v[0]["approved_count"], 0);
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----

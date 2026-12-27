@@ -1,6 +1,8 @@
-# Missing updates
+# Patching
 
-Agents report which Windows and winget updates each device is missing. Design: [patching design](../.planning/explorations/2026-12-27-patching-design.md).
+Agents report which Windows and winget updates each device is missing. People decide which of them may be installed, and when. **Installing is not built yet**: approvals and schedules are stored, and nothing acts on them. Design: [patching design](../.planning/explorations/2026-12-27-patching-design.md).
+
+## Missing updates
 
 | Route | Returns |
 | --- | --- |
@@ -17,3 +19,24 @@ The reads accept Admin, Technician and Integration tokens, within their client s
 - The webhook `device.updates_changed` fires when the set of missing updates or the pending restart changes. It carries the device; read the routes above for the details.
 
 Scans need an agent that supports them. Older agents never send one and refuse the scan command.
+
+## Approvals and schedules
+
+An update may be installed on a device only when it is approved **and** the client has an enabled schedule. A client starts with neither.
+
+| Route | Does |
+| --- | --- |
+| `PUT /api/v1/clients/{client_id}/update-decisions` | Approves, declines or defers up to 200 updates, or forgets the decision (`none`). Admin, or a Technician of the client |
+| `GET /api/v1/clients/{client_id}/patch-policies` | Lists the schedules, with the open or next window |
+| `PUT /api/v1/clients/{client_id}/patch-policies` | Creates or replaces a schedule. Admin only |
+| `DELETE /api/v1/clients/{client_id}/patch-policies?site_id=` | Removes a schedule. Admin only |
+
+Each missing update of a device has a `state`: `pending`, `approved`, `approved_by_rule`, `declined` or `deferred`.
+
+- A person's decision wins over a rule. A deferral that has run out no longer counts.
+- Rules are part of a schedule, are empty by default and approve nothing while the schedule is off. `auto_classifications` approves Windows updates `auto_after_days` after their release. `auto_apps` approves every new version of a winget package at once.
+- Approving a winget update approves that version only.
+- A site can have its own schedule. It replaces the client's schedule and rules for that site; a site schedule with `enabled` false excludes the site. Decisions always cover the whole client.
+- When the clocks change during a window, it ends after its full length or at its usual local time, whichever comes first.
+- Restarts are off (`restart: never`) unless the schedule says `if_needed`.
+- Changes are audited as `patch.decision`, `patch.policy` and `patch.policy_remove`.
