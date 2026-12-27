@@ -2,7 +2,8 @@
 
 CI (`msi` job, windows-2022 and windows-2025) runs `scripts/msi-check.ps1`: failed
 enrollment rolls back cleanly and the log holds no token, install, repair keeps
-`slots` and `state.json`, uninstall wipes everything. CI cannot enroll against a
+`slots` and `state.json`, upgrade keeps the identity, uninstall wipes everything, and a
+standard user cannot reach the data folder, even one they made before the install. CI cannot enroll against a
 real server, so enrollment is validated by hand on real machines:
 
 - Windows 10 22H2

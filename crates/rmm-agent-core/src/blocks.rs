@@ -324,7 +324,7 @@ impl BlockRunner for PlatformBlocks {
                 })
             }
             "files.restore" => {
-                let n = quarantine::restore(&self.quarantine_dir(ctx.cmd_id))
+                let n = quarantine::restore_in(&self.allowed, &self.quarantine_dir(ctx.cmd_id))
                     .map_err(|e| format!("restore: {e}"))?;
                 Ok(BlockOutput {
                     snapshot: None,

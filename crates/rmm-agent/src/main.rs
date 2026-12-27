@@ -144,8 +144,30 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+/// Take ownership of the installed data folder again. The watchdog does this
+/// too, but it only changes with a new installer, while the agent updates
+/// itself. Not fatal: an agent that stays offline could not be repaired.
+#[cfg(windows)]
+fn relock_data_folder(state_dir: &std::path::Path) {
+    let Some(root) = update::watchdog_root(state_dir).filter(|r| update::root_is_managed(r)) else {
+        return;
+    };
+    match rmm_datadir::relock(&root) {
+        Ok(r) if r.foreign_owner || !r.untrusted.is_empty() => tracing::warn!(
+            root = %root.display(),
+            foreign_owner = r.foreign_owner,
+            untrusted = ?r.untrusted,
+            "the data folder was not only ours; run the installer again to clean it"
+        ),
+        Ok(_) => {}
+        Err(e) => tracing::warn!("lock the data folder: {e}"),
+    }
+}
+
 async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
     let dir = state_dir.unwrap_or_else(rmm_platform::default_state_dir);
+    #[cfg(windows)]
+    relock_data_folder(&dir);
     let ident = match identity::load(&dir) {
         Ok(Some(i)) => i,
         Ok(None) => {
