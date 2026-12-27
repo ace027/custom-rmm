@@ -289,6 +289,9 @@ mod tests {
 
     use super::*;
 
+    /// The first cmdlet can take a minute while PowerShell examines every
+    /// installed module.
+    const SLOW: u64 = 300;
     const STOP: &str = "$ErrorActionPreference = 'Stop'\n";
 
     struct Private(PathBuf);
@@ -327,13 +330,13 @@ mod tests {
     #[test]
     fn exit_codes_and_errors() {
         let d = Private::new("codes");
-        assert_eq!(d.run("Write-Output ok", &[], 120).code, Some(0));
-        assert_eq!(d.run("exit 5", &[], 120).code, Some(5));
+        assert_eq!(d.run("Write-Output ok", &[], SLOW).code, Some(0));
+        assert_eq!(d.run("exit 5", &[], SLOW).code, Some(5));
         // The first line makes a failed command end the script.
         let r = d.run(
             "Write-Output before\nStop-Service rmm-no-such-service\nWrite-Output after",
             &[],
-            120,
+            SLOW,
         );
         assert_eq!(r.code, Some(1), "{r:?}");
         assert!(
@@ -342,7 +345,7 @@ mod tests {
         );
         assert!(r.stderr.contains("rmm-no-such-service"), "{r:?}");
         // So does a script that does not parse.
-        let r = d.run("if (", &[], 120);
+        let r = d.run("if (", &[], SLOW);
         assert!(r.code.is_some_and(|c| c != 0), "{r:?}");
     }
 
@@ -353,7 +356,7 @@ mod tests {
         let r = d.run(
             "Write-Output \"[$env:RMM_PARAM_A][ü]\"",
             &[("RMM_PARAM_A", hard)],
-            120,
+            SLOW,
         );
         assert_eq!(r.code, Some(0), "{r:?}");
         assert_eq!(r.stdout.trim_end(), format!("[{hard}][ü]"));
@@ -362,8 +365,12 @@ mod tests {
     #[test]
     fn work_folder_lasts_for_the_run() {
         let d = Private::new("work");
-        d.run("Set-Content (Join-Path $env:RMM_WORK_DIR s) kept", &[], 120);
-        let r = d.run("Get-Content (Join-Path $env:RMM_WORK_DIR s)", &[], 120);
+        d.run(
+            "Set-Content (Join-Path $env:RMM_WORK_DIR s) kept",
+            &[],
+            SLOW,
+        );
+        let r = d.run("Get-Content (Join-Path $env:RMM_WORK_DIR s)", &[], SLOW);
         assert_eq!(r.stdout.trim(), "kept");
         assert!(create_private_dir(&d.0).is_err(), "must be new");
     }
@@ -374,7 +381,7 @@ mod tests {
         let r = d.run(
             "Get-ChildItem env: | ForEach-Object { $_.Name }\nWrite-Output \"modules=$env:PSModulePath\"",
             &[("RMM_PARAM_A", "1")],
-            120,
+            SLOW,
         );
         let (names, modules) = r.stdout.split_once("modules=").expect("both parts");
         let got: BTreeSet<String> = names.lines().map(|l| l.trim().to_lowercase()).collect();
@@ -401,7 +408,11 @@ mod tests {
     #[test]
     fn a_time_limit_ends_the_script() {
         let d = Private::new("late");
-        let r = d.run("Write-Output begun\nStart-Sleep 120", &[], 20);
+        let r = d.run(
+            "[Console]::WriteLine('begun')\n[Threading.Thread]::Sleep(600000)",
+            &[],
+            30,
+        );
         assert_eq!((r.code, r.timed_out), (None, true));
         assert!(r.stdout.contains("begun"), "{r:?}");
     }
@@ -410,17 +421,19 @@ mod tests {
     fn a_time_limit_ends_the_children_too() {
         let d = Private::new("children");
         let r = d.run(
-            "$p = Start-Process cmd -ArgumentList '/c ping -n 120 127.0.0.1 > nul' -PassThru -WindowStyle Hidden\n\
-             Set-Content (Join-Path $env:RMM_WORK_DIR id) $p.Id\nStart-Sleep 120",
+            // No cmdlets: loading them could take longer than the limit.
+            "$p = [Diagnostics.Process]::Start(\"$env:SystemRoot\\System32\\ping.exe\", '-n 900 127.0.0.1')\n\
+             [IO.File]::WriteAllText(\"$env:RMM_WORK_DIR\\id\", $p.Id)\n\
+             [Threading.Thread]::Sleep(600000)",
             &[],
-            20,
+            30,
         );
         assert!(r.timed_out, "{r:?}");
         let r = d.run(
             "$id = Get-Content (Join-Path $env:RMM_WORK_DIR id)\n\
              if (Get-Process -Id $id -ErrorAction SilentlyContinue) { exit 7 }",
             &[],
-            120,
+            SLOW,
         );
         assert_eq!(r.code, Some(0), "the child was still running: {r:?}");
     }
@@ -436,7 +449,7 @@ mod tests {
              $all | Where-Object { $_.IdentityReference.Value -notin 'S-1-5-18', $me } | \
              ForEach-Object { Write-Output $_.IdentityReference.Value; exit 9 }",
             &[],
-            120,
+            SLOW,
         );
         assert_eq!(r.code, Some(0), "{r:?}");
     }
@@ -449,7 +462,7 @@ mod tests {
         let r = d.run(
             "cmd /c 'echo note 1>&2' 2>&1 | Out-Null\nWrite-Output after",
             &[],
-            120,
+            SLOW,
         );
         assert_eq!(r.code, Some(1), "{r:?}");
     }

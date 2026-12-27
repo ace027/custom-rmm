@@ -424,7 +424,7 @@ fn script(text: &str) -> Step {
             ),
             (
                 "timeout_s".into(),
-                Arg::Lit(ciborium::Value::Integer(60.into())),
+                Arg::Lit(ciborium::Value::Integer(300.into())),
             ),
         ]),
         retries: 0,
@@ -435,7 +435,7 @@ fn script(text: &str) -> Step {
 /// A reversible action made of scripts only.
 fn scripted(steps: &[&str], rollback: &[&str]) -> Verified {
     let mut v = spooler();
-    v.definition.timeout_s = 120;
+    v.definition.timeout_s = 600;
     v.definition.precheck = Vec::new();
     v.definition.steps = steps.iter().map(|s| script(s)).collect();
     v.definition.verify = Vec::new();
