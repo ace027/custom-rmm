@@ -175,6 +175,21 @@ fn key_dir_sddl() -> Result<Vec<u16>, PlatformError> {
 /// Create `dir` (and missing parents) with the protected key-directory DACL on
 /// the leaf. An existing directory is left untouched.
 pub(crate) fn create_protected_dir(dir: &Path) -> Result<(), PlatformError> {
+    protected_dir(dir).map(|_| ())
+}
+
+/// [`create_protected_dir`], but an existing directory is an error: someone
+/// else may have made it with other permissions.
+pub(crate) fn create_new_protected_dir(dir: &Path) -> Result<(), PlatformError> {
+    if protected_dir(dir)? {
+        Ok(())
+    } else {
+        Err(os_err("create private folder", "it already exists"))
+    }
+}
+
+/// Whether the directory was created (false: it existed).
+fn protected_dir(dir: &Path) -> Result<bool, PlatformError> {
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent).map_err(|e| os_err("create parent dir", e))?;
     }
@@ -201,8 +216,8 @@ pub(crate) fn create_protected_dir(dir: &Path) -> Result<(), PlatformError> {
     // SAFETY: `path` is NUL-terminated and `attrs` (with the descriptor kept
     // alive by `_guard`) outlives the call.
     match unsafe { CreateDirectoryW(PCWSTR(path.as_ptr()), Some(&attrs)) } {
-        Ok(()) => Ok(()),
-        Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() => Ok(()),
+        Ok(()) => Ok(true),
+        Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() => Ok(false),
         Err(e) => Err(os_err("create state dir", e)),
     }
 }

@@ -14,6 +14,7 @@ How it works, in short:
 - You need the `release` YubiKey (`yubikey-setup.md`), the `rmm-sign` binary from a reviewed commit, an Admin token for the API and the version number. Versions are semantic versions and must be strictly higher than the running one; the sequence number must be strictly higher than every earlier release.
 - The first release that includes the platform check for actions must be version `0.2.0` or later. New catalog actions ask for at least that version, so an agent numbered lower refuses them.
 - Deploy the server before you publish agent `0.2.0`. An older server cannot decode the new `platform` reject reason, so it drops those results.
+- `0.3.0` is the first release that runs scripts in actions. Do not use that number for a build without them.
 - The manifest installed on the server must grant the `release` role to your key (`root-ceremony.md`).
 
 ## Build

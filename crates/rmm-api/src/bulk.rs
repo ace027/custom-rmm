@@ -201,6 +201,8 @@ impl Binding<'_> {
 
 /// Request fields shared by preview and execute.
 struct Fields<'a> {
+    /// Technician id of the caller.
+    tech: &'a str,
     client_id: Uuid,
     definition_content_id: &'a str,
     params: &'a JsonValue,
@@ -255,6 +257,7 @@ async fn resolve(state: &AppState, tx: &mut Tx<'_>, f: &Fields<'_>) -> Result<Re
     }
     let content_id = decode_content_id(f.definition_content_id)?;
     let invocation = check_invocation(state, tx, &content_id, f.params).await?;
+    invocation.authorize(state, tx, f.tech, f.client_id).await?;
     let matching = db_actions::bulk_targets(tx, f.client_id, f.site_id, f.device_ids).await?;
     if matching.is_empty() {
         return Err(ApiError::Unprocessable("no active devices match".into()));
@@ -323,6 +326,7 @@ pub async fn preview(
         &state,
         &mut tx,
         &Fields {
+            tech: caller.claims.identity(),
             client_id: req.client_id,
             definition_content_id: &req.definition_content_id,
             params: &req.params,
@@ -393,6 +397,7 @@ pub async fn execute(
         &state,
         &mut tx,
         &Fields {
+            tech: caller.claims.identity(),
             client_id: req.client_id,
             definition_content_id: &req.definition_content_id,
             params: &req.params,

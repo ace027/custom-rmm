@@ -24,7 +24,9 @@ use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::telemetry::{AgentTelemetryRow, agent_for_telemetry};
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_recipe::definition::{Definition, TYPE_DEFINITION};
-use rmm_recipe::validate::{BLOCKS, PATCH_CAPABILITY, validate_definition, validate_params};
+use rmm_recipe::validate::{
+    BLOCKS, PATCH_CAPABILITY, SCRIPT_BLOCK, SCRIPT_CAPABILITY, validate_definition, validate_params,
+};
 use rmm_trust::docs::{Command, CommandBody, Role};
 use rmm_trust::envelope::{
     ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_COMMAND, signing_message,
@@ -40,6 +42,7 @@ use utoipa::ToSchema;
 
 use crate::auth::{Admin, CallerKind, ROLE_ADMIN, ROLE_TECHNICIAN, RequireRole};
 use crate::caller::Caller;
+use crate::shell::shell_credentials;
 use crate::state::AppState;
 use crate::{ApiError, ErrorBody};
 
@@ -137,6 +140,11 @@ pub(crate) async fn load_trust(tx: &mut Tx<'_>, state: &AppState) -> Result<Trus
         && let Err(err) = store.apply_revocations(env, &SystemClock, &mut seqs)
     {
         tracing::warn!(%err, "stored revocations did not replay");
+    }
+    if let Some((_, _, env)) = find("techlist")
+        && let Err(err) = store.apply_techlist(env, &SystemClock, &mut seqs)
+    {
+        tracing::warn!(%err, "stored technician list did not replay");
     }
     Ok(store)
 }
@@ -410,7 +418,55 @@ pub(crate) struct Invocation {
     params_json: JsonValue,
 }
 
+/// Who may run a script action on devices of `client_id`: only a technician
+/// who could open a SYSTEM shell there. Same registered key and client as for
+/// a shell grant, and listed in the signed technician list with that client
+/// and one of those keys, which for shells the agent checks.
+async fn require_script_access(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    tech: &str,
+    client_id: Uuid,
+) -> Result<(), ApiError> {
+    let creds = shell_credentials(tx, tech, client_id).await?;
+    let store = load_trust(tx, state).await?;
+    let client = client_id.to_string();
+    let listed = store.techlist().is_some_and(|l| {
+        l.techs.iter().any(|t| {
+            t.tech_id == tech
+                && t.in_scope(&client)
+                && t.creds
+                    .iter()
+                    .any(|c| creds.iter().any(|r| r.cred_id == c.cred_id.0))
+        })
+    });
+    if listed {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden)
+    }
+}
+
 impl Invocation {
+    /// 403 when this runs scripts and `tech` may not (see
+    /// [`require_script_access`]). Every way to run an action must call it.
+    pub(crate) async fn authorize(
+        &self,
+        state: &AppState,
+        tx: &mut Tx<'_>,
+        tech: &str,
+        client_id: Uuid,
+    ) -> Result<(), ApiError> {
+        // The validator allows the block only in this capability; both are
+        // checked so neither rule alone decides who runs code as SYSTEM.
+        let scripts = self.def.capability == SCRIPT_CAPABILITY
+            || self.def.all_steps().any(|(_, s)| s.block == SCRIPT_BLOCK);
+        if scripts {
+            require_script_access(state, tx, tech, client_id).await?;
+        }
+        Ok(())
+    }
+
     /// Why a device with this `os_family` and agent version cannot run it.
     /// The agent checks both again; a version that does not parse is left to it.
     pub(crate) fn unsupported(&self, os_family: &str, agent_version: &str) -> Option<String> {
@@ -568,6 +624,9 @@ pub(crate) async fn issue_in(
 ) -> Result<Issued, ApiError> {
     let key = command_key(state)?;
     let agent_id = agent.agent_id;
+    invocation
+        .authorize(state, tx, info.oid, agent.client_id)
+        .await?;
     let (os_family, agent_version) = actions::agent_runtime(tx, agent_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("unknown agent".into()))?;

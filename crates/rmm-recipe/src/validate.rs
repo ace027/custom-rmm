@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::RecipeError;
-use crate::definition::{Arg, Definition, ParamKind, ParamSpec};
+use crate::definition::{Arg, Definition, ParamKind, ParamSpec, Platform};
 
 /// Most steps (all stages together) a definition may contain.
 pub const MAX_STEPS: usize = 32;
@@ -24,6 +24,21 @@ pub const MAX_DESCRIPTION: usize = 1000;
 /// older agents refuse fields they do not know.
 pub const PLATFORMS_SINCE: semver::Version = semver::Version::new(0, 2, 0);
 
+/// The block that runs a script.
+pub const SCRIPT_BLOCK: &str = "script.run";
+/// Capability of definitions that run scripts. No other capability may use
+/// [`SCRIPT_BLOCK`]; the server and the PSA decide who may run a script by it.
+pub const SCRIPT_CAPABILITY: &str = "script";
+/// First agent release that can run [`SCRIPT_BLOCK`].
+pub const SCRIPTS_SINCE: semver::Version = semver::Version::new(0, 3, 0);
+/// Most script text a definition may contain, in bytes.
+pub const MAX_SCRIPT_BYTES: usize = 64 * 1024;
+/// Required first line of every script. Without it PowerShell carries on after
+/// a failed command and ends with exit code 0, which would count as success.
+pub const SCRIPT_FIRST_LINE: &str = "$ErrorActionPreference = 'Stop'";
+/// Highest `max_autonomy` of a definition that runs scripts.
+pub const SCRIPT_MAX_AUTONOMY: u8 = 1;
+
 /// Value type of a block argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgKind {
@@ -33,6 +48,9 @@ pub enum ArgKind {
     Int,
     /// Boolean.
     Bool,
+    /// Script text: only a literal, never a parameter or snapshot, so nobody
+    /// but the signer decides what code runs.
+    Script,
 }
 
 /// Schema of one building block.
@@ -117,11 +135,24 @@ pub const BLOCKS: &[BlockSpec] = &[
         ],
         produces_snapshot: false,
     },
+    BlockSpec {
+        name: SCRIPT_BLOCK,
+        capability: SCRIPT_CAPABILITY,
+        args: &[
+            ("script", ArgKind::Script, true),
+            ("timeout_s", ArgKind::Int, true),
+        ],
+        produces_snapshot: false,
+    },
 ];
 
 /// Extra block capability groups a definition capability may use.
 /// A service recovery action may move files (quarantine its spool).
-const ALLOWED_EXTRA: &[(&str, &str)] = &[("service", "files.write")];
+const ALLOWED_EXTRA: &[(&str, &str)] = &[
+    ("service", "files.write"),
+    (SCRIPT_CAPABILITY, "service"),
+    (SCRIPT_CAPABILITY, "files.write"),
+];
 
 /// Whether a definition of capability `def_cap` may use a block of `block_cap`.
 pub fn capability_allowed(def_cap: &str, block_cap: &str) -> bool {
@@ -224,13 +255,23 @@ fn check_arg(
     snapshots: &BTreeSet<&str>,
 ) -> Result<(), RecipeError> {
     let err = |m: &str| Err(RecipeError::InvalidArg(format!("{block}.{name}: {m}")));
+    if want == ArgKind::Script {
+        return match arg {
+            Arg::Lit(ciborium::Value::Text(s)) if s.contains('\0') => err("contains a NUL"),
+            Arg::Lit(ciborium::Value::Text(s)) => match s.lines().next() {
+                Some(SCRIPT_FIRST_LINE) => Ok(()),
+                _ => err(&format!("the first line must be {SCRIPT_FIRST_LINE}")),
+            },
+            _ => err("must be literal text, not a parameter or snapshot"),
+        };
+    }
     match arg {
         Arg::Lit(v) => {
             let ok = match (want, v) {
                 (ArgKind::Str, ciborium::Value::Text(_)) => true,
                 (ArgKind::Bool, ciborium::Value::Bool(_)) => true,
                 (ArgKind::Int, ciborium::Value::Integer(i)) => i64::try_from(*i).is_ok(),
-                _ => false,
+                _ => false, // `Script` was handled above.
             };
             if ok {
                 Ok(())
@@ -261,6 +302,36 @@ fn check_arg(
 fn turns_text(text: &str) -> bool {
     text.chars()
         .any(|c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+/// The rules for a definition that runs scripts.
+fn validate_scripts(def: &Definition, min_agent: &semver::Version) -> Result<(), RecipeError> {
+    let mut bytes = 0;
+    let mut any = false;
+    for (_, step) in def.all_steps().filter(|(_, s)| s.block == SCRIPT_BLOCK) {
+        any = true;
+        if let Some(Arg::Lit(ciborium::Value::Text(s))) = step.args.get("script") {
+            bytes += s.len();
+        }
+    }
+    if !any {
+        return Ok(());
+    }
+    if bytes > MAX_SCRIPT_BYTES {
+        return invalid_def("scripts exceed 64 KiB in total");
+    }
+    if def.platforms != [Platform::Windows] {
+        return invalid_def("scripts run on windows only: platforms must be exactly [windows]");
+    }
+    if def.max_autonomy > SCRIPT_MAX_AUTONOMY {
+        return invalid_def("max_autonomy of a definition with scripts is at most 1");
+    }
+    if *min_agent < SCRIPTS_SINCE {
+        return Err(RecipeError::InvalidDefinition(format!(
+            "{SCRIPT_BLOCK} needs min_agent_version {SCRIPTS_SINCE} or later"
+        )));
+    }
+    Ok(())
 }
 
 /// Statically validate `def` against the block `registry`.
@@ -363,7 +434,7 @@ pub fn validate_definition(def: &Definition, registry: &[BlockSpec]) -> Result<(
             snapshots.insert(spec.name);
         }
     }
-    Ok(())
+    validate_scripts(def, &min_agent)
 }
 
 fn bad_param<T>(name: &str, m: &str) -> Result<T, RecipeError> {
@@ -389,6 +460,11 @@ pub fn validate_params(
             }
             continue;
         };
+        // Values become environment variables of scripts, where a NUL would end
+        // one variable and start the next.
+        if matches!(value, Value::Text(s) if s.contains('\0')) {
+            return bad_param(&spec.name, "contains a NUL");
+        }
         match (spec.kind, value) {
             (ParamKind::String, Value::Text(s)) => {
                 let max = spec.max_len.unwrap_or(DEFAULT_MAX_LEN);

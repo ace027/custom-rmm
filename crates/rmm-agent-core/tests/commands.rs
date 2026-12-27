@@ -4,12 +4,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
-use rmm_agent_core::blocks::{Args, BlockOutput, BlockRunner, StepCtx};
+use rmm_agent_core::blocks::{Args, BlockOutput, BlockRunner, PlatformBlocks, StepCtx};
 use rmm_agent_core::commands::{
     self, Agent, Verified, VerifyCtx, accept, handle, load_trust, process_pending,
 };
 use rmm_agent_core::store::{STORE_KEY_FILE, Store};
+use rmm_platform::services::{self, ServiceState, Services};
 use rmm_recipe::result::{ActionResult, Outcome, RejectReason, TYPE_RESULT};
 use rmm_trust::envelope::Envelope;
 use rmm_trust::keys::PublicKey;
@@ -128,6 +130,25 @@ impl BlockRunner for Recorder {
             snapshot: Some("running".into()),
             detail: String::new(),
         })
+    }
+}
+
+/// Lets a test inspect the fake after handing it to the blocks.
+#[derive(Debug)]
+struct Shared(std::sync::Arc<rmm_platform::fake::FakeServices>);
+
+impl Services for Shared {
+    fn query(&self, name: &str) -> services::Result<ServiceState> {
+        self.0.query(name)
+    }
+    fn stop(&self, name: &str, timeout: Duration) -> services::Result<()> {
+        self.0.stop(name, timeout)
+    }
+    fn start(&self, name: &str, timeout: Duration) -> services::Result<()> {
+        self.0.start(name, timeout)
+    }
+    fn wait(&self, name: &str, want: ServiceState, timeout: Duration) -> services::Result<()> {
+        self.0.wait(name, want, timeout)
     }
 }
 
@@ -397,6 +418,52 @@ fn pending_command_survives_restart() {
     let results = queued_results(&store);
     assert_eq!(results.len(), before + 1);
     assert_eq!(results[before].reason, Some(RejectReason::Replay));
+}
+
+#[test]
+fn a_command_cut_short_in_its_scripts_is_reported_and_not_run_again() {
+    let tmp = TempDir::new();
+    let env = fixture("cmd-valid.env");
+    let fake = std::sync::Arc::new(rmm_platform::fake::FakeServices::new());
+    let blocks = || {
+        PlatformBlocks::test_platform(Box::new(Shared(fake.clone())), tmp.path())
+            .expect("test platform")
+    };
+    let cmd_id = {
+        let store = enrolled_store(tmp.path());
+        let cmd_id = accept(&store, &env).expect("accept");
+        blocks().begin_scripts(&cmd_id).expect("begin");
+        cmd_id
+        // The agent stops here.
+    };
+    let store = open(tmp.path());
+    let n = process_pending(&store, &agent(), &blocks(), &FixedClock(NOW)).expect("process");
+    assert_eq!(n, 1);
+    assert!(fake.calls().is_empty(), "nothing runs again");
+    let results = queued_results(&store);
+    assert_eq!(results.len(), 1);
+    let r = &results[0];
+    assert_eq!((r.outcome, r.reason), (Outcome::Failed, None));
+    assert_eq!(r.cmd_id.0, cmd_id);
+    assert_eq!(
+        r.definition_content_id.0,
+        definition_id("definition-valid.env")
+    );
+    assert_eq!(r.stages.len(), 1);
+    assert!(r.stages[0].detail.contains("not rolled back"), "{r:#?}");
+    assert!(!tmp.path().join("scripts").exists(), "no folder is left");
+}
+
+#[test]
+fn a_script_folder_without_a_pending_command_is_removed() {
+    let tmp = TempDir::new();
+    let store = enrolled_store(tmp.path());
+    let fake = Box::new(rmm_platform::fake::FakeServices::new());
+    let blocks = PlatformBlocks::test_platform(fake, tmp.path()).expect("test platform");
+    blocks.begin_scripts(&[9; 16]).expect("begin");
+    let n = process_pending(&store, &agent(), &blocks, &FixedClock(NOW)).expect("process");
+    assert_eq!(n, 0);
+    assert!(!tmp.path().join("scripts").exists());
 }
 
 #[test]

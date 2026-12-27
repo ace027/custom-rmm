@@ -15,9 +15,9 @@ use rmm_db::repo::{self, Tx};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_recipe::definition::{Definition, Platform};
 use rmm_recipe::validate::{
-    ArgKind, BLOCKS, DEFAULT_MAX_LEN, MAX_DESCRIPTION, MAX_PARAMS, MAX_RETRIES, MAX_STEPS,
-    MAX_STRING_LEN, MAX_TIMEOUT_S, PATCH_CAPABILITY, PLATFORMS_SINCE, capability_allowed,
-    validate_definition,
+    ArgKind, BLOCKS, DEFAULT_MAX_LEN, MAX_DESCRIPTION, MAX_PARAMS, MAX_RETRIES, MAX_SCRIPT_BYTES,
+    MAX_STEPS, MAX_STRING_LEN, MAX_TIMEOUT_S, PATCH_CAPABILITY, PLATFORMS_SINCE, SCRIPT_FIRST_LINE,
+    SCRIPTS_SINCE, capability_allowed, validate_definition,
 };
 use rmm_trust::envelope::Envelope;
 use serde::{Deserialize, Serialize};
@@ -56,6 +56,9 @@ pub struct BlockArg {
     pub kind: String,
     /// Whether a step must supply it.
     pub required: bool,
+    /// Whether it must be written in the definition, not taken from a
+    /// parameter or snapshot (script text).
+    pub literal_only: bool,
 }
 
 /// One building block a step can use.
@@ -101,6 +104,12 @@ pub struct CatalogLimits {
     pub max_string_len: u32,
     /// Oldest `min_agent_version` a new definition may set.
     pub lowest_min_agent_version: String,
+    /// Oldest `min_agent_version` of a definition that uses `script.run`.
+    pub script_min_agent_version: String,
+    /// Most script text a definition may contain, in bytes.
+    pub max_script_bytes: usize,
+    /// The line every script must start with.
+    pub script_first_line: String,
 }
 
 /// Everything needed to build a definition form.
@@ -385,12 +394,13 @@ pub async fn list_blocks(
                     .map(|(name, kind, required)| BlockArg {
                         name: (*name).to_owned(),
                         kind: match kind {
-                            ArgKind::Str => "string",
+                            ArgKind::Str | ArgKind::Script => "string",
                             ArgKind::Int => "int",
                             ArgKind::Bool => "bool",
                         }
                         .to_owned(),
                         required: *required,
+                        literal_only: *kind == ArgKind::Script,
                     })
                     .collect(),
                 produces_snapshot: b.produces_snapshot,
@@ -418,6 +428,9 @@ pub async fn list_blocks(
             default_max_len: DEFAULT_MAX_LEN,
             max_string_len: MAX_STRING_LEN,
             lowest_min_agent_version: PLATFORMS_SINCE.to_string(),
+            script_min_agent_version: SCRIPTS_SINCE.to_string(),
+            max_script_bytes: MAX_SCRIPT_BYTES,
+            script_first_line: SCRIPT_FIRST_LINE.to_owned(),
         },
     }))
 }

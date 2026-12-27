@@ -10,6 +10,7 @@ pub mod health;
 pub mod identity;
 pub mod patching;
 pub mod refresh;
+pub mod scripts;
 pub mod shell;
 pub mod shell_verify;
 pub mod store;

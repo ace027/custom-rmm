@@ -36,7 +36,7 @@ The user's own PSA (integration identity and technician-facing interface), techn
 - REQ-19: Duplicate device handling: merge a held duplicate into the original, remove stale devices, audited
 
 ### Out of Scope
-- Creating or signing catalog definitions or scripts on the server; script.run
+- Signing catalog definitions or scripts on the server (unsigned drafts are kept there; `script.run` was out of scope here and came with FR-4, see BACKLOG.md)
 - Shell without the technician's hardware-key co-signature, or via the PSA app identity
 - Any RMM write into the PSA with stored PSA credentials (ticket requests are webhook events)
 - Policies, monitors, thresholds and alerts (product roadmap P2)

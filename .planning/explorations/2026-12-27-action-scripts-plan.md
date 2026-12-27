@@ -1,6 +1,6 @@
 # Plan: scripts in signed actions (FR-4, stage 3)
 
-Status: planned 2026-12-27, not built. It implements the "Scripts" part of [the action builder design](2026-12-27-action-builder-design.md), and waits for the agent slot after patching and the security dashboard's collection. No migration.
+Status: built 2026-12-27, off until the manifest lists `script`. How to use it: [the runbook](../../docs/runbooks/action-scripts.md). It implements the "Scripts" part of [the action builder design](2026-12-27-action-builder-design.md), and waits for the agent slot after patching and the security dashboard's collection. No migration.
 
 ## The block
 

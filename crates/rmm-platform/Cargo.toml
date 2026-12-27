@@ -18,6 +18,7 @@ serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
+    "Win32_Globalization",
     "Win32_NetworkManagement_NetManagement",
     "Win32_NetworkManagement_WindowsFirewall",
     "Win32_System_Com",

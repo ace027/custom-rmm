@@ -11,6 +11,7 @@ pub mod process;
 mod process_unix;
 pub mod pty;
 pub mod quarantine;
+pub mod scripts;
 pub mod security;
 pub mod services;
 pub mod smbios;

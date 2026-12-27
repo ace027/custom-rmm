@@ -24,7 +24,7 @@ use rmm_recipe::definition::{OnFail, Stage, Step};
 use rmm_recipe::result::{
     ActionResult, MAX_DETAIL, Outcome, RejectReason, StageOutcome, TYPE_RESULT,
 };
-use rmm_recipe::validate::BLOCKS;
+use rmm_recipe::validate::{BLOCKS, SCRIPT_BLOCK};
 use rmm_trust::docs::CommandBody;
 use rmm_trust::envelope::{ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, signing_message};
 use rmm_trust::keys::{Bytes, KeyId, PublicKey, Sig64};
@@ -35,16 +35,24 @@ use crate::commands::Verified;
 /// Pause between attempts of a retried step.
 pub const RETRY_PAUSE: Duration = Duration::from_millis(500);
 
+/// Bytes kept free for what is written around a step's detail: the block name,
+/// the outcome and "time budget exceeded".
+const STEP_LABEL: usize = 48;
+
+/// Detail of a run that the agent's own stop cut short.
+pub const INTERRUPTED: &str = "the agent stopped while this action was running; it was not \
+     rolled back and the device may be partly changed";
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
 }
 
-/// Cut `s` to at most [`MAX_DETAIL`] bytes on a character boundary.
-fn clip(mut s: String) -> String {
-    if s.len() > MAX_DETAIL {
-        let mut end = MAX_DETAIL;
+/// Cut `s` to at most `max` bytes on a character boundary.
+fn clip(mut s: String, max: usize) -> String {
+    if s.len() > max {
+        let mut end = max;
         while !s.is_char_boundary(end) {
             end -= 1;
         }
@@ -62,10 +70,18 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn step(&mut self, step: &Step, deadline: Instant) -> Result<BlockOutput, String> {
+    fn step(
+        &mut self,
+        step: &Step,
+        deadline: Instant,
+        max_detail: usize,
+    ) -> Result<BlockOutput, String> {
         let args = resolve_args(step, &self.params, &self.snapshots)?;
         let ctx = StepCtx {
             cmd_id: &self.verified.command.cmd_id.0,
+            params: &self.params,
+            deadline,
+            max_detail,
         };
         let attempts = 1 + u32::from(step.retries.min(rmm_recipe::validate::MAX_RETRIES));
         let mut last = String::new();
@@ -98,11 +114,20 @@ impl Run<'_> {
         let started_at = now_secs();
         let mut ok = true;
         let mut lines = Vec::new();
+        // Scripts can print a lot: give each step an equal share, so the first
+        // one cannot push the others out of the result.
+        let share = if steps.iter().any(|s| s.block == SCRIPT_BLOCK) {
+            (MAX_DETAIL / steps.len()).saturating_sub(1)
+        } else {
+            MAX_DETAIL
+        };
         for step in steps {
-            match self.step(step, deadline) {
-                Ok(out) => lines.push(format!("{}: ok {}", step.block, out.detail)),
+            match self.step(step, deadline, share.saturating_sub(STEP_LABEL)) {
+                Ok(out) => {
+                    lines.push(clip(format!("{}: ok {}", step.block, out.detail), share));
+                }
                 Err(e) => {
-                    lines.push(format!("{}: FAILED {e}", step.block));
+                    lines.push(clip(format!("{}: FAILED {e}", step.block), share));
                     if step.on_fail == OnFail::Abort || keep_going {
                         ok = false;
                         if !keep_going {
@@ -120,7 +145,7 @@ impl Run<'_> {
             ok,
             started_at,
             finished_at: now_secs(),
-            detail: clip(lines.join("\n")),
+            detail: clip(lines.join("\n"), MAX_DETAIL),
         });
         ok
     }
@@ -141,7 +166,7 @@ impl Run<'_> {
             ok: true,
             started_at: at,
             finished_at: at,
-            detail: clip(detail),
+            detail: clip(detail, MAX_DETAIL),
         });
     }
 }
@@ -160,6 +185,16 @@ pub fn run(verified: &Verified, blocks: &dyn BlockRunner) -> ActionResult {
         snapshots: BTreeMap::new(),
         stages: Vec::new(),
     };
+    if def.all_steps().any(|(_, s)| s.block == SCRIPT_BLOCK)
+        && let Err(e) = blocks.begin_scripts(&verified.command.cmd_id.0)
+    {
+        return failed(
+            verified.command.cmd_id.0.clone(),
+            &verified.command.agent_id,
+            verified.content_id,
+            format!("cannot prepare the scripts: {e}"),
+        );
+    }
     let budget = Duration::from_secs(u64::from(def.timeout_s));
     let deadline = Instant::now() + budget;
 
@@ -190,6 +225,32 @@ pub fn run(verified: &Verified, blocks: &dyn BlockRunner) -> ActionResult {
         reason: None,
         stages: r.stages,
         finished_at: now_secs(),
+    }
+}
+
+/// The result of a run that failed outside its own steps: one failed precheck
+/// stage with `detail`.
+pub fn failed(
+    cmd_id: Vec<u8>,
+    agent_id: &str,
+    definition_content_id: [u8; 32],
+    detail: String,
+) -> ActionResult {
+    let at = now_secs();
+    ActionResult {
+        cmd_id: Bytes(cmd_id),
+        agent_id: agent_id.to_owned(),
+        definition_content_id: KeyId(definition_content_id),
+        outcome: Outcome::Failed,
+        reason: None,
+        stages: vec![StageOutcome {
+            stage: Stage::Precheck,
+            ok: false,
+            started_at: at,
+            finished_at: at,
+            detail: clip(detail, MAX_DETAIL),
+        }],
+        finished_at: at,
     }
 }
 
@@ -240,7 +301,7 @@ mod tests {
     #[test]
     fn clip_respects_char_boundaries() {
         let s = "é".repeat(MAX_DETAIL);
-        let c = clip(s);
+        let c = clip(s, MAX_DETAIL);
         assert!(c.len() <= MAX_DETAIL);
         assert!(c.chars().all(|ch| ch == 'é'));
     }

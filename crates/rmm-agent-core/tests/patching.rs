@@ -383,7 +383,12 @@ fn the_block_starts_a_run() {
         ),
         ("restart".into(), ArgValue::Bool(false)),
     ]);
-    let ctx = StepCtx { cmd_id: &[0; 16] };
+    let ctx = StepCtx {
+        cmd_id: &[0; 16],
+        params: &std::collections::BTreeMap::new(),
+        deadline: std::time::Instant::now() + Duration::from_secs(60),
+        max_detail: 4096,
+    };
     let blocks = PlatformBlocks::for_agent(Path::new("."));
     assert!(blocks.run("patch.install", &args, &ctx).is_err());
     let blocks = blocks.with_patching(Some(rig.installing(|_, _| done(false))));

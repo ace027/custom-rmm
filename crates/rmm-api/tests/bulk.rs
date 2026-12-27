@@ -15,12 +15,13 @@ use rmm_api::auth::{AuthConfig, Authenticator, DEV_ISSUER, rsa_private_der_from_
 use rmm_api::{AppState, TrustRoots};
 use rmm_db::repo::{self, NewAgent, NewDevice};
 use rmm_db::scope::{Scope, begin_scoped};
-use rmm_db::shell;
+use rmm_db::shell::{self, NewCredential};
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_recipe::definition::{Definition, TYPE_DEFINITION};
-use rmm_trust::docs::{Cert, Role, TrustManifest};
+use rmm_trust::docs::{Cert, Credential, Role, Technician, TechnicianList, TrustManifest};
 use rmm_trust::envelope::{
-    ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_MANIFEST, signing_message,
+    ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_MANIFEST, TYPE_TECHLIST,
+    signing_message,
 };
 use rmm_trust::keys::{Bytes, PublicKey, Sig64};
 use serde_json::{Value, json};
@@ -82,14 +83,18 @@ fn manifest() -> Vec<u8> {
         root_keys: vec![Bytes(public(&key(ROOT)).to_bytes().to_vec())],
         root_threshold: 1,
         certs: vec![
-            cert(&key(CATALOG), vec![Role::Catalog], "catalog"),
+            cert(
+                &key(CATALOG),
+                vec![Role::Catalog, Role::Techlist],
+                "catalog",
+            ),
             cert(&key(COMMAND), vec![Role::Command], "command"),
         ],
-        thresholds: BTreeMap::from([(Role::Catalog, 1), (Role::Command, 1)]),
+        thresholds: BTreeMap::from([(Role::Catalog, 1), (Role::Command, 1), (Role::Techlist, 1)]),
         revoked_keys: vec![],
         console_rp_id: "console.test".into(),
         console_origins: vec!["https://console.test".into()],
-        capability_ceiling: vec!["service".into(), "files.write".into()],
+        capability_ceiling: vec!["service".into(), "files.write".into(), "script".into()],
         revocation_mirrors: vec![],
     };
     sign_env(TYPE_MANIFEST, to_canonical_vec(&doc).unwrap(), &key(ROOT))
@@ -444,6 +449,134 @@ async fn devices_that_cannot_run_it_are_skipped(pool: PgPool) {
     let (s, r) = execute(&ctx, req, token).await;
     assert_eq!((s, &r["count"]), (StatusCode::ACCEPTED, &json!(1)), "{r}");
     assert_eq!(r["agent_ids"][0], v["devices"][0]["agent_id"]);
+}
+
+/// A signed technician list naming one technician with one key.
+fn techlist(seq: u64, tech_id: &str, client: Uuid, cred_id: &[u8]) -> Vec<u8> {
+    let doc = TechnicianList {
+        seq,
+        issued_at: now() - 100,
+        expires_at: now() + 86_400,
+        techs: vec![Technician {
+            tech_id: tech_id.into(),
+            client_scope: vec![client.to_string()],
+            perms: vec!["shell".into()],
+            creds: vec![Credential {
+                cred_id: Bytes(cred_id.to_vec()),
+                alg: -7,
+                cose_pubkey: Bytes(vec![1; 77]),
+                aaguid: Bytes(vec![0x42; 16]),
+            }],
+        }],
+    };
+    sign_env(
+        TYPE_TECHLIST,
+        to_canonical_vec(&doc).unwrap(),
+        &key(CATALOG),
+    )
+}
+
+/// Script actions follow the SYSTEM shell rule on every route; others do not.
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn scripts_need_the_right_to_a_system_shell(pool: PgPool) {
+    const CRED: &[u8] = &[7; 32];
+    let ctx = setup(pool, None).await;
+    let mut def: Value = serde_json::from_str(SPOOLER).unwrap();
+    def["id"] = json!("test.script");
+    def["capability"] = json!("script");
+    def["platforms"] = json!(["windows"]);
+    def["min_agent_version"] = json!("0.3.0");
+    def["steps"] = json!([{"block": "script.run", "args": {
+        "script": {"lit": "$ErrorActionPreference = 'Stop'\nGet-Date"},
+        "timeout_s": {"lit": 30},
+    }}]);
+    let (env, cid) = signed(serde_json::from_value(def).unwrap());
+    let stored = put(&ctx.app, "/api/v1/catalog", env).await;
+    assert_eq!(stored, StatusCode::CREATED);
+    sqlx::query("update tenant.agent set version = '0.3.0'")
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let agent: Uuid =
+        sqlx::query_scalar("select id from tenant.agent where client_id = $1 limit 1")
+            .bind(ctx.client)
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    let mut script = request(&ctx);
+    script["definition_content_id"] = json!(cid);
+
+    // Preview, execute and single run, as `who`.
+    let all = async |who: fn() -> String, body: &Value| {
+        let single = format!("/api/v1/agents/{agent}/actions");
+        let (p, v) = post(&ctx, "/api/v1/bulk-actions/preview", who(), body.clone()).await;
+        let mut run = body.clone();
+        run["confirmation_token"] = v["confirmation_token"].clone();
+        if run["confirmation_token"].is_null() {
+            run["confirmation_token"] = json!("none");
+        }
+        let (e, _) = post(&ctx, "/api/v1/bulk-actions", who(), run).await;
+        let one = json!({"definition_content_id": body["definition_content_id"], "params": {}});
+        let (s, _) = post(&ctx, &single, who(), one).await;
+        [p, e, s]
+    };
+    let no = [StatusCode::FORBIDDEN; 3];
+    let yes = [StatusCode::OK, StatusCode::ACCEPTED, StatusCode::ACCEPTED];
+    let tess: fn() -> String = || tech(PSA);
+
+    // An admin has no key and is not on the list; other actions still work.
+    assert_eq!(all(admin, &script).await, no, "admin");
+    assert_eq!(all(admin, &request(&ctx)).await, yes, "ordinary action");
+
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    shell::add_technician_client(&mut tx, "tech-oid", ctx.client)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(all(tess, &script).await, no, "no key");
+    assert_eq!(all(tess, &request(&ctx)).await, yes, "ordinary action");
+
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    let key = NewCredential {
+        cred_id: CRED.to_vec(),
+        tech_id: "tech-oid".into(),
+        alg: -7,
+        cose_pubkey: vec![1; 77],
+        aaguid: vec![0x42; 16],
+        sign_count: 0,
+        attestation_fmt: "packed".into(),
+    };
+    assert!(shell::insert_credential(&mut tx, key).await.unwrap());
+    tx.commit().await.unwrap();
+    assert_eq!(all(tess, &script).await, no, "no signed list");
+
+    let other = Uuid::from_u128(5);
+    for (seq, list, want, why) in [
+        (
+            1,
+            techlist(1, "someone", ctx.client, CRED),
+            no,
+            "not listed",
+        ),
+        (2, techlist(2, "tech-oid", other, CRED), no, "other client"),
+        (
+            3,
+            techlist(3, "tech-oid", ctx.client, &[8; 32]),
+            no,
+            "other key",
+        ),
+        (4, techlist(4, "tech-oid", ctx.client, CRED), yes, "listed"),
+    ] {
+        let s = put(&ctx.app, "/api/v1/trust/techlist", list).await;
+        assert_eq!(s, StatusCode::NO_CONTENT, "list {seq}");
+        assert_eq!(all(tess, &script).await, want, "{why}");
+    }
+    // The list does not help someone else.
+    assert_eq!(all(admin, &script).await, no, "admin");
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
