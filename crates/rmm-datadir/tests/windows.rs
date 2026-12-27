@@ -40,6 +40,19 @@ fn sddl(path: &Path) -> String {
         .to_owned()
 }
 
+/// Owner and the sorted access entries. Windows works out the "inherited" mark
+/// of a file by comparing it with its parent when it is read, so the mark can
+/// change without anyone touching the file.
+fn owner_and_access(path: &Path) -> Vec<String> {
+    let mut parts: Vec<String> = sddl(path)
+        .replace(";ID;", ";;")
+        .split('(')
+        .map(str::to_owned)
+        .collect();
+    parts[1..].sort();
+    parts
+}
+
 fn assert_root_locked(root: &Path) {
     let got = sddl(root);
     assert!(got.starts_with("O:BAD:P"), "{got}");
@@ -280,10 +293,10 @@ fn quarantined_files_keep_their_owner_and_access() {
     agent_files(&s.root());
     let dir = s.root().join("quarantine").join("01");
     icacls(&dir.join("000000"), &["/setowner", OTHER]);
-    let before = sddl(&dir.join("000000"));
+    let before = owner_and_access(&dir.join("000000"));
     let report = secure(&s.root()).expect("secure");
     assert!(report.untrusted.is_empty());
-    assert_eq!(sddl(&dir.join("000000")), before);
+    assert_eq!(owner_and_access(&dir.join("000000")), before);
 
     // The manifest decides where files are restored to, so it is not exempt.
     icacls(&dir.join("manifest.json"), &["/setowner", OTHER]);
