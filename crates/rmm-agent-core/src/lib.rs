@@ -1,5 +1,5 @@
 //! Platform-agnostic agent core: enrollment, persistent identity, the NATS
-//! transport, telemetry, signed command execution, co-signed shells and the
+//! transport, telemetry, signed command execution, co-signed shells, updates and the
 //! periodic trust and release refresh.
 
 pub mod blocks;
@@ -8,6 +8,7 @@ pub mod enroll;
 pub mod executor;
 pub mod health;
 pub mod identity;
+pub mod patching;
 pub mod refresh;
 pub mod shell;
 pub mod shell_verify;

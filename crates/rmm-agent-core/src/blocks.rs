@@ -1,5 +1,5 @@
-//! Building blocks: the six [`rmm_recipe::validate::BLOCKS`] mapped onto
-//! `rmm-platform` calls, plus argument resolution (`lit`, `param`,
+//! Building blocks: the [`rmm_recipe::validate::BLOCKS`] mapped onto
+//! `rmm-platform` calls and [`crate::patching`], plus argument resolution (`lit`, `param`,
 //! `snapshot`).
 //!
 //! `files.quarantine` takes a root *name* (`spool`), never a path; the name is
@@ -16,6 +16,8 @@ use rmm_platform::quarantine;
 use rmm_platform::services::{ServiceState, Services};
 use rmm_recipe::definition::{Arg, Step};
 use rmm_recipe::validate::MAX_TIMEOUT_S;
+
+use crate::patching::{Patching, Run};
 
 /// Environment variable that enables the test platform (debug builds only).
 pub const TEST_PLATFORM_ENV: &str = "RMM_AGENT_TEST_PLATFORM";
@@ -133,6 +135,7 @@ pub struct PlatformBlocks {
     roots: BTreeMap<String, PathBuf>,
     allowed: Vec<PathBuf>,
     quarantine_base: PathBuf,
+    patching: Option<Patching>,
 }
 
 impl PlatformBlocks {
@@ -149,7 +152,16 @@ impl PlatformBlocks {
             roots,
             allowed,
             quarantine_base: state_dir.join(QUARANTINE_DIR),
+            patching: None,
         }
+    }
+
+    /// Let `patch.install` start runs on `patching`; without it the block
+    /// fails.
+    #[must_use]
+    pub fn with_patching(mut self, patching: Option<Patching>) -> Self {
+        self.patching = patching;
+        self
     }
 
     /// The real platform: the OS service controller and the platform's
@@ -284,6 +296,32 @@ impl BlockRunner for PlatformBlocks {
                 Ok(BlockOutput {
                     snapshot: None,
                     detail: format!("{n} file(s) restored"),
+                })
+            }
+            "patch.install" => {
+                let int = match args.get("window_end") {
+                    Some(ArgValue::Int(n)) => *n,
+                    _ => return Err("argument window_end must be an integer".into()),
+                };
+                let restart = match args.get("restart") {
+                    Some(ArgValue::Bool(b)) => *b,
+                    _ => return Err("argument restart must be true or false".into()),
+                };
+                let run = Run::parse(
+                    str_arg(args, "run_id")?,
+                    str_arg(args, "windows")?,
+                    str_arg(args, "winget")?,
+                    int,
+                    restart,
+                )?;
+                let n = run.updates.len();
+                self.patching
+                    .as_ref()
+                    .ok_or("this agent cannot install updates")?
+                    .start(run)?;
+                Ok(BlockOutput {
+                    snapshot: None,
+                    detail: format!("installing {n} update(s)"),
                 })
             }
             other => Err(format!("unknown block {other}")),
