@@ -236,6 +236,83 @@ async fn integration_sees_only_linked_clients(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn only_admins_see_registry_data(pool: PgPool) {
+    let ctx = setup(pool).await;
+    let value = |data: Value| json!({"name": "Pw", "size": 16, "truncated": false, "type": "REG_SZ", "data": data});
+    let other =
+        json!({"name": "o", "size": 2, "type": "OTHER", "data": {"code": 9, "hex": "s3cret"}});
+    let service = json!({"name": "Spooler", "status": "running"});
+    let rows = [
+        (
+            "tools.request",
+            json!({"op": "registry.set_value", "params": {
+            "path": "HKLM\\SOFTWARE\\X", "name": "Pw",
+            "value": {"type": "REG_SZ", "data": "s3cret"}}}),
+        ),
+        (
+            "tools.result",
+            json!({"op": "registry.set_value",
+            "before": value(json!("s3cret")), "after": value(json!(["s3cret"]))}),
+        ),
+        (
+            "tools.result",
+            json!({"op": "registry.delete_key",
+            "before": {"keys": [{"path": "HKLM\\SOFTWARE\\X", "values": [value(json!("s3cret")), other]}]}}),
+        ),
+        (
+            "tools.result",
+            json!({"op": "services.stop", "before": service}),
+        ),
+        // Other events keep their detail.
+        ("seed.detail", json!({"data": "kept"})),
+    ];
+    for (action, detail) in &rows {
+        sqlx::query(
+            "insert into msp.audit_event (actor, action, client_id, target, detail)
+             values ('seed', $1, $2, 't', $3)",
+        )
+        .bind(action)
+        .bind(ctx.a)
+        .bind(detail)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    }
+    let details = |page: &Value| -> Vec<Value> {
+        let items = page["items"].as_array().unwrap();
+        let mut d: Vec<Value> = items
+            .iter()
+            .filter(|i| i["actor"] == "seed" && i["action"] != "seed.op")
+            .map(|i| i["detail"].clone())
+            .collect();
+        d.reverse();
+        d
+    };
+    let (s, v) = get(&ctx, "/api/v1/audit", Some(admin())).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let all: Vec<Value> = rows.iter().map(|(_, d)| d.clone()).collect();
+    assert_eq!(details(&v), all);
+
+    for caller in [tech(), app()] {
+        let (s, v) = get(&ctx, "/api/v1/audit", Some(caller)).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert!(!v.to_string().contains("s3cret"), "{v}");
+        let d = details(&v);
+        assert_eq!(d.len(), rows.len());
+        assert_eq!(
+            d[0]["params"],
+            json!({"path": "HKLM\\SOFTWARE\\X", "name": "Pw",
+                   "value": {"type": "REG_SZ", "hidden": true}})
+        );
+        let hidden =
+            json!({"name": "Pw", "size": 16, "truncated": false, "type": "REG_SZ", "hidden": true});
+        assert_eq!((&d[1]["before"], &d[1]["after"]), (&hidden, &hidden));
+        assert_eq!(d[2]["before"]["keys"][0]["values"][1]["type"], "OTHER");
+        assert_eq!(&d[3..], &all[3..]);
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn technician_without_clients_sees_nothing(pool: PgPool) {
     let ctx = setup(pool).await;
     let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")

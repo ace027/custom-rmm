@@ -765,7 +765,7 @@
         "tags": [
           "audit"
         ],
-        "summary": "Read the audit log, newest first. Admin sees every event; Technician and\nIntegration callers see only events of their clients. The read is audited.",
+        "summary": "Read the audit log, newest first. Admin sees every event; Technician and\nIntegration callers see only events of their clients, and `\"hidden\": true` in\nplace of the registry data in `tools.` events. The read is audited.",
         "operationId": "list_audit",
         "parameters": [
           {
