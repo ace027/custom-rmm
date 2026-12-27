@@ -24,6 +24,7 @@ use rmm_db::telemetry::agent_for_telemetry;
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_proto::shell::MAX_DURATION_SECS;
 use rmm_proto::subjects::sid_from_grant_id;
+use rmm_proto::tools::SHELL_NAME as TOOLS;
 use rmm_trust::docs::{self, Command, CommandBody, ShellGrant, TrustManifest, decode_doc};
 use rmm_trust::keys::{Bytes as KeyBytes, PublicKey};
 use rmm_trust::store::{Clock, DocKind, SeqStore, TrustStore};
@@ -47,7 +48,8 @@ pub const OPEN_WINDOW_SECS: u64 = 60;
 /// Validity of a WebSocket ticket in seconds.
 pub const TICKET_TTL_SECS: i32 = 60;
 /// Shells a grant may name; the agent maps them to the platform's shells.
-pub const SHELLS: &[&str] = &["sh", "cmd", "powershell"];
+/// `tools` opens the live management tools instead of a terminal.
+pub const SHELLS: &[&str] = &["sh", "cmd", "powershell", TOOLS];
 
 fn unix_now() -> u64 {
     u64::try_from(Utc::now().timestamp()).unwrap_or(0)
@@ -165,7 +167,8 @@ impl RunAs {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrantRequest {
-    /// `sh`, `cmd` or `powershell`.
+    /// `sh`, `cmd`, `powershell`, or `tools` for the live management tools
+    /// (services, processes and registry; Windows only, always as `system`).
     pub shell: String,
     /// Longest session length in seconds (default 3600, at most 14400).
     #[serde(default)]
@@ -211,6 +214,11 @@ pub async fn issue_grant(
             "shell must be one of {}",
             SHELLS.join(", ")
         )));
+    }
+    if req.shell == TOOLS && req.run_as == RunAs::User {
+        return Err(ApiError::BadRequest(
+            "tools always run as system; leave run_as out".into(),
+        ));
     }
     let max_duration = req.max_duration_secs.unwrap_or(DEFAULT_DURATION_SECS);
     if max_duration == 0 || u64::from(max_duration) > MAX_DURATION_SECS {
@@ -263,7 +271,8 @@ pub async fn issue_grant(
         open_by: now + OPEN_WINDOW_SECS,
         max_duration,
         shell: req.shell.clone(),
-        record: true,
+        // Tools have no terminal; their changes are audited instead.
+        record: req.shell != TOOLS,
         e2e_pubkey: None,
         run_as: req.run_as.in_grant(),
     };

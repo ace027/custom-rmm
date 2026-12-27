@@ -24,6 +24,7 @@ pub mod scan;
 pub mod shell;
 pub mod state;
 pub mod technicians;
+pub mod tools;
 pub mod webhooks;
 
 use axum::extract::DefaultBodyLimit;
