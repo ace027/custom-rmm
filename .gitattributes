@@ -2,6 +2,9 @@
 crates/rmm-watchdog/tests/fixtures/** -text
 crates/rmm-agent-core/tests/fixtures/** -text
 
+# The definitions hold the scripts byte for byte, and are checked against them on Windows too.
+catalog/** text eol=lf
+
 # Windows reads these with its own line ends, Linux these without.
 *.cmd text eol=crlf
 *.sh text eol=lf

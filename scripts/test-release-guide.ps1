@@ -79,6 +79,7 @@ $server = Start-Job -ArgumentList $Port, $dirs.server, $sign, (Join-Path $repo '
         $reply = $null
         $bytes = $null
         $kind = $path.Split('/')[-1]
+        if ($path -eq '/stop') { $c.Response.Close(); break }
         if ($path -eq '/healthz') { $reply = @{} }
         elseif ($c.Request.Headers['Authorization'] -ne 'Bearer test-token') { $status = 401 }
         elseif ($path -like '/api/v1/trust/*') {
@@ -103,14 +104,14 @@ $server = Start-Job -ArgumentList $Port, $dirs.server, $sign, (Join-Path $repo '
             $status = 201
             $reply = @{}
         }
-        elseif ($path -eq '/api/v1/catalog') { $reply = , @($catalogItems) }
+        elseif ($path -eq '/api/v1/catalog') { $reply = @($catalogItems) }
         elseif ($path -eq '/api/v1/webhooks' -and $method -eq 'POST') {
             $h = [Text.Encoding]::UTF8.GetString($body) | ConvertFrom-Json
             $null = $hooks.Add(@{ id = "$([guid]::NewGuid())"; url = $h.url; event_types = @($h.event_types); client_ids = $null })
             $status = 201
             $reply = @{ id = $hooks[-1].id; secret = 'whsec_test' }
         }
-        elseif ($path -eq '/api/v1/webhooks') { $reply = , @($hooks) }
+        elseif ($path -eq '/api/v1/webhooks') { $reply = @($hooks) }
         elseif ($path -eq '/api/v1/admin/techlist-draft') {
             $reply = @{ seq = 5; issued_at = $now - 60; expires_at = $now + 86400 * 30; techs = @(@{
                         tech_id = 'tech-1'; client_scope = @('*'); perms = @('shell'); creds = @(@{
@@ -152,7 +153,7 @@ function Invoke-Offline {
     $global:GuideTest.trips++
     if ($onWindows) {
         $folders = if ($global:GuideTest.trips -eq 1) { @('-NewKeyFolder', $dirs.root, '-CopyFolder', $dirs.copy) } else { @('-KeyFile', (Join-Path $dirs.root 'root.age')) }
-        'yes' | & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kit 'offline-sign.ps1') -TestWithNetwork @folders | Write-Host
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kit 'offline-sign.ps1') -TestWithNetwork @folders | Write-Host
     }
     else {
         $env:RMM_TEST_WITH_NETWORK = '1'
@@ -267,7 +268,7 @@ try {
     Remove-Item (Join-Path $kit 'manifest.env')
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    if ($onWindows) { 'yes' | & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kit 'offline-sign.ps1') -TestWithNetwork -KeyFile $other 2>&1 | Out-Null }
+    if ($onWindows) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kit 'offline-sign.ps1') -TestWithNetwork -KeyFile $other 2>&1 | Out-Null }
     else { $env:RMM_KEY_FILE = $other; 'yes' | & bash (Join-Path $kit 'offline-sign.sh') 2>&1 | Out-Null }
     $code = $LASTEXITCODE
     $ErrorActionPreference = $old
@@ -277,6 +278,9 @@ try {
     Write-Host 'ALL CHECKS PASSED'
 }
 finally {
+    # Stopping the job while it waits for a request takes minutes on Windows.
+    try { $null = Invoke-WebRequest "http://localhost:$Port/stop" -UseBasicParsing -TimeoutSec 10 } catch { }
+    $null = Wait-Job $server -Timeout 10
     Stop-Job $server
     $why = Receive-Job $server -ErrorAction SilentlyContinue *>&1
     if ($why) { Write-Host "server: $why" }

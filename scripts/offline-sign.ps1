@@ -16,7 +16,7 @@ param(
     # First manifest only: the two folders for the key and its copy.
     [string]$NewKeyFolder,
     [string]$CopyFolder,
-    # Only for a test with throwaway keys.
+    # Only for a test with throwaway keys: allows a network and does not ask for the yes.
     [switch]$TestWithNetwork
 )
 
@@ -105,6 +105,7 @@ try {
     Write-Host 'Below, lines with - go away and lines with + are new. Read them before you type yes.'
     $arguments = @('sign', '--type', 'manifest', '--in', $draft, '--backend', "file:$KeyFile", '--out', $out, '--force')
     if (-not $first) { $arguments += '--prev', $current }
+    if ($TestWithNetwork) { $arguments += '--yes' }
     & $sign @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Nothing was signed.' }
     & $sign verify --roots $root --root-threshold 1 $out | Out-Null
