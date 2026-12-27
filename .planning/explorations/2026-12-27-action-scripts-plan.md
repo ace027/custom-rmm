@@ -57,6 +57,8 @@ So the validator requires the first line above. The line is part of the signed t
 - `param(...)` and `using` must come first in a script, so neither can be used. Parameters arrive as environment variables instead.
 - **It does not cover programs the script starts.** After each one the author must check `$LASTEXITCODE` and `exit` with an error. The form and the signing runbook say so.
 
+**To confirm on Windows CI:** with this setting, redirecting a program's error output (`2>&1` or `2>$null`) may end the script even when the program succeeded. If so, the form's hint and the signing runbook warn about it.
+
 The author can still switch the setting back or catch an error later in the script. That is their choice and the signer sees it.
 
 A timeout or a failure to start is also a failed step.
@@ -76,11 +78,12 @@ A timeout or a failure to start is also a failed step.
 | Where | Check for a definition with capability `script` |
 | --- | --- |
 | RMM API | The same checks as a shell grant: a registered hardware key, and the device's client assigned to the caller. Also, the caller is in the stored signed technician list with that client in scope, which for shells the agent checks. Admins need this too. Otherwise 403. |
-| PSA proxy | `rmm:shell_system`, on top of `rmm:act`. The request names only a content id, so for someone without `rmm:shell_system` the PSA looks up its capability in the RMM catalog. If the lookup fails or the id is unknown, it refuses. |
+| PSA, both ways to run an action: the proxy (`agents/{id}/actions` and both `bulk-actions` routes) and a ticket (`POST /tickets/{id}/rmm-runs`, `rmm_runs.start`) | `rmm:shell_system`, on top of `rmm:act`. One shared function reads the action's capability from the RMM catalog; the ticket route already loads it. For someone without `rmm:shell_system` it answers 403 for a script, and also refuses if the lookup fails or the id is unknown. |
 | PSA pages | Script actions are not offered to people without that permission. |
 
 - The RMM check is one function shared with the shell grant, so the two cannot drift apart. Bulk runs check once for the client and again for each device when its command is sent.
 - **Both sides are needed.** Managers can hold `RMM.Technician`, so the RMM cannot tell them from technicians by role. Only the PSA knows the difference, and only the RMM sees calls that do not come through the PSA.
+- **Any later way to run an action** (schedules, automation rules) must call the same PSA function and the same RMM function. The RMM cannot catch a path the PSA forgets, because it cannot tell a manager from a technician.
 - **PSA first.** The PSA check must be live before the manifest that turns scripts on is signed.
 - **A limit compared with shells:** a shell needs a hardware-key touch that the agent verifies. An action does not, so the agent cannot check who asked. Someone who takes over the RMM server could run an already signed script with parameters of their choice. They could not change its text.
 
@@ -102,7 +105,7 @@ A timeout or a failure to start is also a failed step.
 | `rmm-agent-core` | The block, the deadline, output cleaning, folder cleanup, the result after a restart |
 | `rmm-api` | Block list fields; who can run a script, for single and bulk runs |
 | `rmm-sign` | Already prints scripts as numbered lines; adds the parameter list and the warning |
-| PSA | The permission check in the proxy, and script actions hidden from people without it (separate PR) |
+| PSA | One permission check used by the proxy and the ticket route, and script actions hidden from people without it (separate PR) |
 | Docs | Signing runbook, stopping scripts, release order (server first), and the `script.run` line in `PROJECT.md` that lists it as out of scope |
 
 ## Tests
@@ -111,7 +114,7 @@ A timeout or a failure to start is also a failed step.
 - Agent without `script` in its manifest refuses it.
 - A NUL in a parameter value is refused by the validator, and again when the environment block is built.
 - RMM API: a caller with no hardware key, one without the client, and one missing from the signed technician list each get 403, for single, preview and bulk. Other actions are unaffected.
-- PSA: a manager gets 403 for a script action and can still run others; an unknown content id is refused.
+- PSA: a manager gets 403 for a script action **through the proxy, in bulk and from a ticket**, and can still run other actions each way; an unknown content id or a failed lookup is refused.
 - A restart in the middle of a script reports `failed`, runs nothing again, and leaves no folder behind.
 - Any OS, with the fake: output tail, control characters, deadline, rollback reads a file an earlier step saved, folder removed afterwards.
 - Windows CI: **a failed command in the middle of a script fails the step and starts rollback**; a script that does not parse fails; the script sees exactly the listed environment and the three module folders; exit codes, accented text both ways, a parameter holding `"; Remove-Item` stays data, a grandchild process dies on timeout, a non-admin cannot read or write the folder.
