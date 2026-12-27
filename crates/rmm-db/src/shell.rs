@@ -577,6 +577,23 @@ pub async fn reject_shell_by_cmd(
     Ok(res.rows_affected() == 1)
 }
 
+/// Mark the session opened by command `cmd_id` on `agent_id` as `open`: the
+/// agent reported that the shell started. False if none matches (unknown
+/// command, other agent, or the session has ended). `opened_at` is left to the
+/// relay: the ingest role may not write it.
+pub async fn open_shell_by_cmd(tx: &mut Tx<'_>, agent_id: Uuid, cmd_id: &[u8]) -> Result<bool> {
+    let res = sqlx::query(
+        "update tenant.shell_session set
+           status = 'open'
+         where open_cmd_id = $2 and agent_id = $1 and status in ('opening', 'open')",
+    )
+    .bind(agent_id)
+    .bind(cmd_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(res.rows_affected() == 1)
+}
+
 /// Store the hash of a WebSocket ticket for a session, valid for `ttl_secs`.
 pub async fn insert_ws_ticket(
     tx: &mut Tx<'_>,
