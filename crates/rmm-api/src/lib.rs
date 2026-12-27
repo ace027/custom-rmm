@@ -19,6 +19,8 @@ pub mod history;
 pub mod integration;
 pub mod metrics;
 pub mod patch_policy;
+pub mod patch_runs;
+pub mod patch_scheduler;
 pub mod patches;
 pub mod recording;
 pub mod recording_crypto;
@@ -220,6 +222,8 @@ impl Modify for BearerAuth {
         patch_policy::put_policy,
         patch_policy::delete_policy,
         patch_policy::put_decisions,
+        patch_runs::list_runs,
+        patch_runs::get_run,
         history::list_action_runs,
         history::list_enrollment_tokens,
         history::revoke_enrollment_token,
@@ -323,6 +327,10 @@ impl Modify for BearerAuth {
         patch_policy::UpdateRef,
         patch_policy::DecisionRequest,
         patch_policy::DecisionKind,
+        patch_runs::PatchRunItem,
+        patch_runs::PatchRunPage,
+        patch_runs::PatchRunUpdate,
+        patch_runs::PatchRunBody,
         history::EventItem,
         history::EventPage,
         history::RunItem,
@@ -394,6 +402,11 @@ pub fn router(state: AppState) -> Router {
             "/api/v1/clients/{client_id}/update-decisions",
             put(patch_policy::put_decisions),
         )
+        .route(
+            "/api/v1/clients/{client_id}/patch-runs",
+            get(patch_runs::list_runs),
+        )
+        .route("/api/v1/patch-runs/{run_id}", get(patch_runs::get_run))
         .route("/api/v1/action-runs", get(history::list_action_runs))
         .route(
             "/api/v1/agents/{agent_id}/revoke",

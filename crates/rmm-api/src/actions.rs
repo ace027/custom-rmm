@@ -21,10 +21,10 @@ use rmm_db::actions::{self, NewActionRun};
 use rmm_db::drafts;
 use rmm_db::repo::{self, Tx};
 use rmm_db::scope::{Scope, begin_scoped};
-use rmm_db::telemetry::agent_for_telemetry;
+use rmm_db::telemetry::{AgentTelemetryRow, agent_for_telemetry};
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_recipe::definition::{Definition, TYPE_DEFINITION};
-use rmm_recipe::validate::{BLOCKS, validate_definition, validate_params};
+use rmm_recipe::validate::{BLOCKS, PATCH_CAPABILITY, validate_definition, validate_params};
 use rmm_trust::docs::{Command, CommandBody, Role};
 use rmm_trust::envelope::{
     ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_COMMAND, signing_message,
@@ -402,6 +402,7 @@ pub struct ActorInfo<'a> {
 
 /// A definition that passed every check for being invoked with `params`.
 pub(crate) struct Invocation {
+    content_id: Vec<u8>,
     envelope: Vec<u8>,
     def: Definition,
     policy_hash: [u8; 32],
@@ -433,9 +434,26 @@ pub(crate) fn decode_content_id(s: &str) -> Result<Vec<u8>, ApiError> {
         .ok_or_else(|| unprocessable("definition_content_id must be 32 bytes of hex"))
 }
 
+/// [`check_any_invocation`] for actions people run. Installing updates is
+/// refused here: it would bypass approvals and maintenance windows.
+pub(crate) async fn check_invocation(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    content_id: &[u8],
+    params: &JsonValue,
+) -> Result<Invocation, ApiError> {
+    let invocation = check_any_invocation(state, tx, content_id, params).await?;
+    if invocation.def.capability == PATCH_CAPABILITY {
+        return Err(unprocessable(
+            "updates are installed by approving them and setting a maintenance schedule",
+        ));
+    }
+    Ok(invocation)
+}
+
 /// Load the definition `content_id`, verify it against the stored trust
 /// artifacts and validate `params` against it.
-pub(crate) async fn check_invocation(
+pub(crate) async fn check_any_invocation(
     state: &AppState,
     tx: &mut Tx<'_>,
     content_id: &[u8],
@@ -472,6 +490,7 @@ pub(crate) async fn check_invocation(
         Sha256::digest(to_canonical_vec(&manifest.capability_ceiling).map_err(ApiError::internal)?)
             .into();
     Ok(Invocation {
+        content_id: row.content_id,
         envelope: row.envelope,
         def,
         policy_hash,
@@ -505,17 +524,28 @@ pub async fn issue_command_as(
     agent_id: Uuid,
     req: &IssueRequest,
 ) -> Result<Issued, ApiError> {
-    let key = command_key(state)?;
+    command_key(state)?;
     let content_id = decode_content_id(&req.definition_content_id)?;
-
     let mut tx = begin_scoped(&state.pool, scope, actor).await?;
-    let agent = agent_for_telemetry(&mut tx, agent_id)
+    let agent = issuable_agent(&mut tx, agent_id).await?;
+    let invocation = check_invocation(state, &mut tx, &content_id, &req.params).await?;
+    let issued = issue_in(state, &mut tx, actor, info, &agent, invocation).await?;
+    tx.commit().await?;
+    Ok(issued)
+}
+
+/// The agent, when it may be sent commands.
+pub(crate) async fn issuable_agent(
+    tx: &mut Tx<'_>,
+    agent_id: Uuid,
+) -> Result<AgentTelemetryRow, ApiError> {
+    let agent = agent_for_telemetry(tx, agent_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("unknown agent".into()))?;
     let client_status: Option<String> =
         sqlx::query_scalar("select status from tenant.client where id = $1")
             .bind(agent.client_id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
     if client_status.as_deref() == Some("disabled") {
         return Err(ApiError::Conflict("client is disabled".into()));
@@ -523,14 +553,29 @@ pub async fn issue_command_as(
     if agent.status != "active" {
         return Err(ApiError::Conflict("agent is not active".into()));
     }
-    let invocation = check_invocation(state, &mut tx, &content_id, &req.params).await?;
-    let (os_family, agent_version) = actions::agent_runtime(&mut tx, agent_id)
+    Ok(agent)
+}
+
+/// Sign, record and publish `invocation` for `agent` inside `tx`. Publishing
+/// comes last, so the caller must commit right after.
+pub(crate) async fn issue_in(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    actor: &str,
+    info: ActorInfo<'_>,
+    agent: &AgentTelemetryRow,
+    invocation: Invocation,
+) -> Result<Issued, ApiError> {
+    let key = command_key(state)?;
+    let agent_id = agent.agent_id;
+    let (os_family, agent_version) = actions::agent_runtime(tx, agent_id)
         .await?
         .ok_or_else(|| ApiError::NotFound("unknown agent".into()))?;
     if let Some(why) = invocation.unsupported(&os_family, &agent_version) {
         return Err(unprocessable(why));
     }
     let Invocation {
+        content_id,
         envelope,
         def,
         policy_hash,
@@ -559,7 +604,7 @@ pub async fn issue_command_as(
     }
 
     actions::insert_action_run(
-        &mut tx,
+        tx,
         NewActionRun {
             cmd_id,
             client_id: agent.client_id,
@@ -584,7 +629,7 @@ pub async fn issue_command_as(
         detail["bulk_id"] = serde_json::json!(bulk_id);
     }
     repo::insert_audit(
-        &mut tx,
+        tx,
         actor,
         "action.issue",
         Some(agent.client_id),
@@ -596,7 +641,6 @@ pub async fn issue_command_as(
     if let Some(js) = &js {
         publish_command(js, agent_id, cmd_id, &command).await?;
     }
-    tx.commit().await?;
     Ok(Issued { cmd_id, command })
 }
 

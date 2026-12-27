@@ -366,6 +366,8 @@ pub struct PolicyRow {
     pub timezone: String,
     /// `never` or `if_needed`.
     pub restart: String,
+    /// Whether app updates come from winget.
+    pub winget_enabled: bool,
     /// Windows classifications approved by rule.
     pub auto_classifications: Vec<String>,
     /// Days after release before that rule applies.
@@ -376,6 +378,10 @@ pub struct PolicyRow {
     pub updated_by: String,
     /// When they did.
     pub updated_at: DateTime<Utc>,
+    /// When an admin confirmed that it may install.
+    pub install_confirmed_at: Option<DateTime<Utc>>,
+    /// Who confirmed it.
+    pub install_confirmed_by: Option<String>,
     /// Start of the open or next window.
     pub window_starts_at: Option<DateTime<Utc>>,
     /// End of that window.
@@ -389,6 +395,9 @@ pub struct NewPolicy<'a> {
     pub site_id: Option<Uuid>,
     /// Whether anything is installed.
     pub enabled: bool,
+    /// Confirm that it may install. An earlier confirmation is kept for as
+    /// long as the schedule stays enabled.
+    pub confirm_install: bool,
     /// ISO weekdays a window starts on.
     pub days: &'a [i16],
     /// Local start time, `HH:MM`.
@@ -399,6 +408,8 @@ pub struct NewPolicy<'a> {
     pub timezone: &'a str,
     /// `never` or `if_needed`.
     pub restart: &'a str,
+    /// Whether app updates come from winget.
+    pub winget_enabled: bool,
     /// Windows classifications approved by rule.
     pub auto_classifications: &'a [String],
     /// Days after release before that rule applies.
@@ -423,7 +434,8 @@ pub async fn policies(tx: &mut Tx<'_>, client_id: Uuid) -> Result<Vec<PolicyRow>
     Ok(sqlx::query_as(
         "select p.site_id, p.enabled, p.days, to_char(p.start_time, 'HH24:MI') as start_time,
                 p.duration_minutes, p.timezone, p.restart, p.auto_classifications,
-                p.auto_after_days, p.auto_apps, p.updated_by, p.updated_at,
+                p.auto_after_days, p.auto_apps, p.winget_enabled, p.updated_by, p.updated_at,
+                p.install_confirmed_at, p.install_confirmed_by,
                 w.starts_at as window_starts_at, w.ends_at as window_ends_at
          from tenant.patch_policy p
          left join lateral tenant.patch_window(
@@ -443,16 +455,23 @@ pub async fn put_policy(
     actor: &str,
 ) -> Result<()> {
     sqlx::query(
-        "insert into tenant.patch_policy
+        "insert into tenant.patch_policy as t
            (client_id, site_id, enabled, days, start_time, duration_minutes, timezone, restart,
-            auto_classifications, auto_after_days, auto_apps, updated_by)
-         values ($1, $2, $3, $4, $5::text::time, $6, $7, $8, $9, $10, $11, $12)
+            auto_classifications, auto_after_days, auto_apps, updated_by, winget_enabled,
+            install_confirmed_at, install_confirmed_by)
+         values ($1, $2, $3, $4, $5::text::time, $6, $7, $8, $9, $10, $11, $12, $13,
+                 case when $3 and $14 then now() end, case when $3 and $14 then $12 end)
          on conflict (client_id, site_id) do update set
            enabled = excluded.enabled, days = excluded.days, start_time = excluded.start_time,
            duration_minutes = excluded.duration_minutes, timezone = excluded.timezone,
-           restart = excluded.restart, auto_classifications = excluded.auto_classifications,
+           restart = excluded.restart, winget_enabled = excluded.winget_enabled,
+           auto_classifications = excluded.auto_classifications,
            auto_after_days = excluded.auto_after_days, auto_apps = excluded.auto_apps,
-           updated_by = excluded.updated_by, updated_at = now()",
+           updated_by = excluded.updated_by, updated_at = now(),
+           install_confirmed_at = case when excluded.enabled
+               then coalesce(excluded.install_confirmed_at, t.install_confirmed_at) end,
+           install_confirmed_by = case when excluded.enabled
+               then coalesce(excluded.install_confirmed_by, t.install_confirmed_by) end",
     )
     .bind(client_id)
     .bind(p.site_id)
@@ -466,6 +485,8 @@ pub async fn put_policy(
     .bind(p.auto_after_days)
     .bind(p.auto_apps)
     .bind(actor)
+    .bind(p.winget_enabled)
+    .bind(p.confirm_install)
     .execute(&mut **tx)
     .await?;
     Ok(())

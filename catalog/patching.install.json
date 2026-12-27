@@ -1,0 +1,30 @@
+{
+  "id": "patching.install",
+  "version": 1,
+  "title": "Install approved updates",
+  "capability": "patch",
+  "reversible": false,
+  "max_autonomy": 1,
+  "min_agent_version": "0.2.0",
+  "timeout_s": 60,
+  "platforms": ["windows"],
+  "params": [
+    { "name": "run_id", "kind": "string", "required": true, "max_len": 36 },
+    { "name": "windows", "kind": "string", "required": true, "max_len": 4096 },
+    { "name": "winget", "kind": "string", "required": true, "max_len": 4096 },
+    { "name": "window_end", "kind": "int", "required": true, "min": 0 },
+    { "name": "restart", "kind": "bool", "required": true }
+  ],
+  "steps": [
+    {
+      "block": "patch.install",
+      "args": {
+        "run_id": { "param": "run_id" },
+        "windows": { "param": "windows" },
+        "winget": { "param": "winget" },
+        "window_end": { "param": "window_end" },
+        "restart": { "param": "restart" }
+      }
+    }
+  ]
+}

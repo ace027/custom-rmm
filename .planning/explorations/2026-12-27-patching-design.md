@@ -38,8 +38,9 @@ Covers Windows updates and winget app updates: scan, approve, schedule, install,
 ## Build order
 
 1. Missing updates: tables, ingest, read routes, scan on request (migration 0021).
-2. Approvals, policies, runs and the scheduler (the next migration).
-3. Agent: Windows updates.
-4. Agent: winget.
+2. Approvals and schedules (migration 0022).
+3. Runs and the scheduler (migration 0024).
+4. Agent: Windows updates.
+5. Agent: winget.
 
 Turning it on takes an agent release (0.2.0 or later), a root-signed manifest that lists `patch`, and a signed `patching.install`.

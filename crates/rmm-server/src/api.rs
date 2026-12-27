@@ -130,6 +130,8 @@ pub async fn build_router() -> Result<Router> {
         retention_days,
     ));
 
+    tokio::spawn(rmm_api::patch_scheduler::run(state.clone()));
+
     // Agents fetch the latest trust documents and release over NATS.
     tracing::info!(dir = %state.artifact_dir.display(), "release artifacts");
     rmm_api::artifacts::sweep_stale(&state.artifact_dir);

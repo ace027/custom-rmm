@@ -12,8 +12,10 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rmm_db::devices;
+use rmm_db::patch_run;
 use rmm_db::repo;
 use rmm_db::scope::{Scope, begin_scoped};
+use rmm_proto::patch::{COLLECT_UPDATES, COLLECT_UPDATES_WINGET};
 use rmm_trust::docs::CommandBody;
 use sqlx::types::Uuid;
 
@@ -49,12 +51,12 @@ impl Scan {
     fn kind(self) -> &'static str {
         match self {
             Self::Inventory => "inventory",
-            Self::Updates => rmm_proto::patch::COLLECT_UPDATES,
+            Self::Updates => COLLECT_UPDATES,
         }
     }
 
     /// The audit action.
-    fn action(self) -> &'static str {
+    pub(crate) fn action(self) -> &'static str {
         match self {
             Self::Inventory => "inventory.scan",
             Self::Updates => "updates.scan",
@@ -115,6 +117,11 @@ pub async fn issue_scan(
     if let Err(retry) = claim_slot((device_id, scan), Instant::now()) {
         return Ok(Err(retry));
     }
+    let kind = if scan == Scan::Updates && patch_run::winget_enabled(&mut tx, device_id).await? {
+        COLLECT_UPDATES_WINGET
+    } else {
+        scan.kind()
+    };
     let result = publish_scan(
         state,
         &mut tx,
@@ -123,7 +130,8 @@ pub async fn issue_scan(
         agent_id,
         info,
         device_id,
-        scan,
+        scan.action(),
+        kind,
     )
     .await;
     match result {
@@ -142,7 +150,7 @@ pub async fn issue_scan(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn publish_scan(
+pub(crate) async fn publish_scan(
     state: &AppState,
     tx: &mut repo::Tx<'_>,
     actor: &str,
@@ -150,22 +158,21 @@ async fn publish_scan(
     agent_id: Uuid,
     info: ActorInfo<'_>,
     device_id: Uuid,
-    scan: Scan,
+    action: &str,
+    kind: &str,
 ) -> Result<Issued, ApiError> {
     let key = command_key(state)?;
     let (cmd_id, cmd) = new_command(
         agent_id,
         client_id,
         [0; 32],
-        CommandBody::Collect {
-            kind: scan.kind().into(),
-        },
+        CommandBody::Collect { kind: kind.into() },
     )?;
     let command = sign_command(key, &cmd)?;
     repo::insert_audit(
         tx,
         actor,
-        scan.action(),
+        action,
         Some(client_id),
         &format!("device:{device_id}"),
         &serde_json::json!({

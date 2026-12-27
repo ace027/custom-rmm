@@ -45,7 +45,11 @@ pub struct BlockSpec {
     pub produces_snapshot: bool,
 }
 
-/// The six phase-6 building blocks.
+/// Capability group of installing updates. Its actions are only issued by the
+/// patch scheduler, which checks approvals and maintenance windows.
+pub const PATCH_CAPABILITY: &str = "patch";
+
+/// The building blocks.
 pub const BLOCKS: &[BlockSpec] = &[
     BlockSpec {
         name: "service.query",
@@ -94,6 +98,20 @@ pub const BLOCKS: &[BlockSpec] = &[
         name: "files.restore",
         capability: "files.write",
         args: &[],
+        produces_snapshot: false,
+    },
+    // Starts installing in the background; `windows` and `winget` are
+    // comma-separated update keys, `window_end` is in unix seconds.
+    BlockSpec {
+        name: "patch.install",
+        capability: PATCH_CAPABILITY,
+        args: &[
+            ("run_id", ArgKind::Str, true),
+            ("windows", ArgKind::Str, true),
+            ("winget", ArgKind::Str, true),
+            ("window_end", ArgKind::Int, true),
+            ("restart", ArgKind::Bool, true),
+        ],
         produces_snapshot: false,
     },
 ];
