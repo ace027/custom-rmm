@@ -12,6 +12,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use rmm_platform::cleanup::{self, Area, Cleaned, Roots};
 use rmm_platform::quarantine;
 use rmm_platform::scripts::Scripts;
 use rmm_platform::services::{ServiceState, Services};
@@ -161,6 +162,7 @@ pub struct PlatformBlocks {
     quarantine_base: PathBuf,
     patching: Option<Patching>,
     scripts: ScriptRuns,
+    clean: Option<Roots>,
 }
 
 impl PlatformBlocks {
@@ -179,6 +181,7 @@ impl PlatformBlocks {
             quarantine_base: state_dir.join(QUARANTINE_DIR),
             patching: None,
             scripts: ScriptRuns::new(rmm_platform::scripts::scripts(), state_dir),
+            clean: None,
         }
     }
 
@@ -197,6 +200,14 @@ impl PlatformBlocks {
         self
     }
 
+    /// Let `files.clean` delete in the folders of `roots`; without them the
+    /// block fails.
+    #[must_use]
+    pub fn with_clean(mut self, roots: Option<Roots>) -> Self {
+        self.clean = roots;
+        self
+    }
+
     /// The real platform: the OS service controller and the platform's
     /// allowlisted roots.
     pub fn native(state_dir: &Path) -> Self {
@@ -210,6 +221,7 @@ impl PlatformBlocks {
             quarantine::allowed_roots(),
             state_dir,
         )
+        .with_clean(Roots::native())
     }
 
     /// The CI test platform: `services` instead of the OS, and `spool` mapped
@@ -252,6 +264,25 @@ impl PlatformBlocks {
             .query(name)
             .map_err(|e| format!("query {name}: {e}"))
     }
+}
+
+/// What a cleaning did, in words.
+fn cleaned(area: Area, days: u32, preview: bool, c: &Cleaned) -> String {
+    let mut text = format!(
+        "{}: {} {} file(s) older than {} days, {} MB",
+        area.as_str(),
+        if preview { "would delete" } else { "deleted" },
+        c.files,
+        days.max(area.min_days()),
+        c.bytes / 1_000_000,
+    );
+    if c.kept > 0 {
+        text.push_str(&format!("; {} in use or protected, kept", c.kept));
+    }
+    if c.cut_short {
+        text.push_str("; time ran out, run it again for the rest");
+    }
+    text
 }
 
 impl BlockRunner for PlatformBlocks {
@@ -329,6 +360,35 @@ impl BlockRunner for PlatformBlocks {
                 Ok(BlockOutput {
                     snapshot: None,
                     detail: format!("{n} file(s) restored"),
+                })
+            }
+            "files.clean" => {
+                let area = str_arg(args, "area")?;
+                let area = Area::parse(area).ok_or_else(|| format!("unknown area {area}"))?;
+                let preview = match str_arg(args, "mode")? {
+                    "show only" => true,
+                    "delete" => false,
+                    other => return Err(format!("unknown mode {other}")),
+                };
+                let days = match args.get("older_than_days") {
+                    Some(ArgValue::Int(n)) => {
+                        u32::try_from(*n).map_err(|_| "argument older_than_days is out of range")?
+                    }
+                    _ => return Err("argument older_than_days must be an integer".into()),
+                };
+                let roots = self
+                    .clean
+                    .as_ref()
+                    .ok_or("cleaning is not available on this device")?;
+                let opts = cleanup::Options {
+                    days,
+                    preview,
+                    deadline: ctx.deadline.min(Instant::now() + timeout_arg(args)?),
+                };
+                let done = cleanup::clean(roots, area, opts).map_err(|e| e.to_string())?;
+                Ok(BlockOutput {
+                    snapshot: None,
+                    detail: cleaned(area, days, preview, &done),
                 })
             }
             "patch.install" => {

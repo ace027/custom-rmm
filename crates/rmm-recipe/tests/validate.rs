@@ -147,6 +147,14 @@ fn text_direction_cannot_be_changed() {
     }
 }
 
+#[test]
+fn cleaning_needs_a_new_enough_agent() {
+    let text = include_str!("../../../catalog/maintenance.disk-cleanup.json");
+    let mut d: Definition = serde_json::from_str(text).expect("parses");
+    d.min_agent_version = "0.2.9".into();
+    assert!(validate_definition(&d, BLOCKS).is_err());
+}
+
 /// Definitions signed before `platforms` existed must keep their bytes.
 #[test]
 fn absent_platforms_stay_out_of_the_encoding() {

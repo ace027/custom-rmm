@@ -13,13 +13,13 @@ How it works, in short:
 
 - You need the `release` YubiKey (`yubikey-setup.md`), the `rmm-sign` binary from a reviewed commit, an Admin token for the API and the version number. Versions are semantic versions and must be strictly higher than the running one; the sequence number must be strictly higher than every earlier release.
 - The first release that includes the platform check for actions must be version `0.2.0` or later. New catalog actions ask for at least that version, so an agent numbered lower refuses them.
-- Deploy the server before you publish agent `0.2.0`. An older server cannot decode the new `platform` reject reason, so it drops those results.
+- Deploy the server before you publish agent `0.2.0` or later. An older server cannot decode the new `platform` reject reason, so it drops those results.
 - `0.3.0` is the first release that runs scripts in actions. Do not use that number for a build without them.
 - The manifest installed on the server must grant the `release` role to your key (`root-ceremony.md`).
 
 ## Check the installer on Windows 10 and 11
 
-Do this once before agent `0.2.0`, and again whenever the installer changes. CI only covers Windows Server. Use one throwaway VM of each, with a snapshot to go back to. `msi-validation.md` (steps 1 to 3) says how to build the MSI, reach the dev server and get a token.
+Do this once before agent `0.3.0`, and again whenever the installer changes. CI only covers Windows Server. Use one throwaway VM of each, with a snapshot to go back to. `msi-validation.md` (steps 1 to 3) says how to build the MSI, reach the dev server and get a token.
 
 Run the commands in PowerShell as administrator. On each VM:
 

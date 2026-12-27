@@ -65,9 +65,12 @@ The run is reported as `failed` with "the agent stopped while this action was ru
 
 ## Turn scripts on
 
-1. Deploy the server, then release agent `0.3.0` or later ([release.md](release.md)).
+1. Deploy the server.
 2. Check that the PSA refuses a manager who tries to run a `script` action.
 3. Sign a trust manifest with a higher `seq` and `script` in `capability_ceiling`, using the offline root key ([root-ceremony.md](root-ceremony.md)), and publish it.
+4. Release agent `0.3.0` or later ([release.md](release.md)).
+
+The first time, follow [sign-one-click-fixes.md](sign-one-click-fixes.md), which covers scripts, patching and the fixes in one go.
 
 ## Stop scripts
 

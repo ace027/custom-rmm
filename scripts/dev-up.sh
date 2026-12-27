@@ -129,6 +129,8 @@ upload /api/v1/trust/revocations deploy/dev/trust/revocations.env
 upload /api/v1/catalog deploy/dev/trust/printing.spooler-restart.env
 upload /api/v1/catalog deploy/dev/trust/patching.install.env
 upload /api/v1/catalog deploy/dev/trust/service.restart.env
+upload /api/v1/catalog deploy/dev/trust/maintenance.disk-cleanup.env
+upload /api/v1/catalog deploy/dev/trust/maintenance.recycle-bin.env
 
 cat <<EOF
 

@@ -1,8 +1,8 @@
 # One-click fixes
 
-What each signed fix in `catalog/` does to a device. A technician runs one from the device page or a ticket in the PSA. The agent runs only what was signed, with the choices listed here.
+What each signed fix in `catalog/` does to a device. How to sign them: [checklist](runbooks/sign-one-click-fixes.md). A technician runs one from the device page or a ticket in the PSA. The agent runs only what was signed, with the choices listed here.
 
-No fix deletes or changes a user's documents.
+No fix changes a user's documents, and only one deletes any: emptying the recycle bin, which is a separate fix and optional to sign.
 
 | Fix | Needs | Who can run it |
 | --- | --- | --- |
@@ -11,10 +11,12 @@ No fix deletes or changes a user's documents.
 | Close a hung app | Same | Same |
 | Sync Intune and Group Policy | Same | Same |
 | Reset Windows Update | Same | Same |
+| Clean up the disk | Agent 0.3.0 | Anyone who may run actions |
+| Empty old items from the recycle bin | Agent 0.3.0 | Anyone who may run actions |
 
-The last four run a script ([action-scripts.md](runbooks/action-scripts.md)). Edit it in `catalog/scripts/`, then run `cargo run -p xtask -- catalog`, which copies it into the definition.
+The four that need scripts turned on run a script ([action-scripts.md](runbooks/action-scripts.md)). Edit it in `catalog/scripts/`, then run `cargo run -p xtask -- catalog`, which copies it into the definition.
 
-**See it before it runs:** closing an app and resetting Windows Update have a `mode`. `show only` lists what would be closed or moved on that device, with sizes, and changes nothing.
+**See it before it runs:** closing an app, resetting Windows Update and both cleanups have a `mode`. `show only` tells what would be closed, moved or deleted on that device, with sizes, and changes nothing.
 
 ## Restart a stuck Windows service (`service.restart`)
 
@@ -66,3 +68,21 @@ Ends every process of one app: Outlook (`OUTLOOK`, new Outlook `olk`), Word, Exc
 - If a step fails, the old folder is put back. If another program holds files in the new folder, that can fail too: the fix then says where the old folder is and still starts the services again.
 - It refuses while an update is being installed, while a restart is pending, and when the Windows Update service is disabled. It does not notice updates that are only being downloaded, so do not run it during the device's patching window.
 - It does not check for updates afterwards.
+
+## Clean up the disk (`maintenance.disk-cleanup`)
+
+Deletes files that were neither created nor changed in the last `older_than_days` days (7 to 365). This cannot be undone.
+
+| Place | What goes |
+| --- | --- |
+| `C:\Windows\Temp` | Old files |
+| `AppData\Local\Temp` of every user | Old files |
+| Chrome, Edge and Firefox caches of every user | Old cached pages and scripts. Not passwords, cookies, history or downloads |
+| `SoftwareDistribution\Download`, and the folder a Windows Update reset left | Files older than 30 days, whatever was asked for |
+
+- Never: documents, desktop, downloads, mail, files in use, read-only files, folders, and links or what they lead to. An app that keeps something important in a temporary folder can lose it after that time.
+- It works through the places for at most 15 minutes, then stops and says so. Run it again for the rest.
+
+## Empty old items from the recycle bin (`maintenance.recycle-bin`)
+
+Permanently deletes files that people have thrown away: what anyone on the device put in the recycle bin of the system drive `deleted_days_ago` days ago or earlier (30 to 365). This cannot be undone. Newer items stay.

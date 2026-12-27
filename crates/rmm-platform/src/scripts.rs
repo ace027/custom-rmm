@@ -72,6 +72,12 @@ pub fn create_private_dir(dir: &Path) -> Result<(), PlatformError> {
     }
 }
 
+/// The Windows folder and the folder that holds the user profiles.
+#[cfg(windows)]
+pub(crate) fn windows_and_profiles() -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    native::windows_and_profiles()
+}
+
 /// Scripts are not available here.
 #[cfg(not(windows))]
 #[derive(Debug)]
@@ -100,7 +106,7 @@ mod native {
     use ::windows::Win32::UI::Shell::{
         FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_ProgramFiles,
         FOLDERID_ProgramFilesCommon, FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData,
-        KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+        FOLDERID_UserProfiles, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
     };
     use ::windows::core::{GUID, PWSTR};
 
@@ -185,6 +191,15 @@ mod native {
         // SAFETY: allocated by the call above, freed once.
         unsafe { CoTaskMemFree(Some(p.0.cast())) };
         Some(s)
+    }
+
+    pub(super) fn windows_and_profiles() -> Option<(PathBuf, PathBuf)> {
+        let windows = filled("Windows folder", |b| {
+            // SAFETY: the buffer is writable for its whole length.
+            unsafe { GetSystemWindowsDirectoryW(Some(b)) as usize }
+        });
+        let profiles = known_folder(&FOLDERID_UserProfiles)?;
+        Some((windows.ok()?.into(), profiles.into()))
     }
 
     /// Every variable a script gets besides its parameters. The list is part

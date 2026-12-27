@@ -1,5 +1,6 @@
 //! Platform abstraction with per-OS implementations.
 
+pub mod cleanup;
 pub mod collect;
 #[cfg(debug_assertions)]
 pub mod fake;

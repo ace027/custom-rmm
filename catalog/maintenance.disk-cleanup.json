@@ -1,0 +1,22 @@
+{
+  "id": "maintenance.disk-cleanup",
+  "version": 1,
+  "title": "Clean up the disk (old temporary files, browser caches, update downloads)",
+  "description": "Deletes for good files not created or changed in the last older_than_days days: in C:\\Windows\\Temp, in every user's temporary folder, and in the Chrome, Edge and Firefox caches. Windows Update downloads go only after 30 days. It never touches documents, desktop, downloads, mail, the recycle bin, passwords, cookies or browser history, and it skips files in use. An app that keeps something important in a temporary folder can lose it. Choose 'show only' to see how much would go.",
+  "capability": "files.write",
+  "reversible": false,
+  "max_autonomy": 1,
+  "min_agent_version": "0.3.0",
+  "timeout_s": 900,
+  "platforms": ["windows"],
+  "params": [
+    { "name": "mode", "kind": "enum", "required": true, "enum_values": ["show only", "delete"] },
+    { "name": "older_than_days", "kind": "int", "required": true, "min": 7, "max": 365 }
+  ],
+  "steps": [
+    { "block": "files.clean", "args": { "area": { "lit": "windows_temp" }, "mode": { "param": "mode" }, "older_than_days": { "param": "older_than_days" }, "timeout_s": { "lit": 200 } } },
+    { "block": "files.clean", "args": { "area": { "lit": "user_temp" }, "mode": { "param": "mode" }, "older_than_days": { "param": "older_than_days" }, "timeout_s": { "lit": 300 } } },
+    { "block": "files.clean", "args": { "area": { "lit": "browser_cache" }, "mode": { "param": "mode" }, "older_than_days": { "param": "older_than_days" }, "timeout_s": { "lit": 200 } } },
+    { "block": "files.clean", "args": { "area": { "lit": "update_downloads" }, "mode": { "param": "mode" }, "older_than_days": { "param": "older_than_days" }, "timeout_s": { "lit": 100 } } }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "maintenance.recycle-bin",
+  "version": 1,
+  "title": "Empty old items from everyone's recycle bin (cannot be undone)",
+  "description": "Permanently deletes files that people have thrown away: everything that anyone on this device put in the recycle bin of the system drive at least deleted_days_ago days ago (30 or more). This cannot be undone. Newer items stay, and so do read-only files and files in use. Choose 'show only' to see how much would go.",
+  "capability": "files.write",
+  "reversible": false,
+  "max_autonomy": 1,
+  "min_agent_version": "0.3.0",
+  "timeout_s": 600,
+  "platforms": ["windows"],
+  "params": [
+    { "name": "mode", "kind": "enum", "required": true, "enum_values": ["show only", "delete"] },
+    { "name": "deleted_days_ago", "kind": "int", "required": true, "min": 30, "max": 365 }
+  ],
+  "steps": [
+    { "block": "files.clean", "args": { "area": { "lit": "recycle_bin" }, "mode": { "param": "mode" }, "older_than_days": { "param": "deleted_days_ago" }, "timeout_s": { "lit": 540 } } }
+  ]
+}
