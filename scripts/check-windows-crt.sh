@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 d=target/x86_64-pc-windows-msvc/debug
-[ $# -gt 0 ] || set -- "$d/rmm-agent.exe" "$d/rmm-watchdog.exe" "$d/rmm-session.exe"
+[ $# -gt 0 ] || set -- "$d/rmm-agent.exe" "$d/rmm-watchdog.exe" "$d/rmm-session.exe" "$d/rmm-secure-root.exe"
 rc=0
 for f in "$@"; do
   # Read the imports first so a missing file or objdump failure fails the check.

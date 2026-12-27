@@ -9,7 +9,7 @@ report() { # status message
   if [ "$1" = FAIL ]; then fail=1; fi
 }
 
-required="rmm-proto rmm-trust rmm-recipe rmm-platform rmm-agent-core rmm-agent rmm-watchdog rmm-session rmm-db rmm-api rmm-server rmm-sign"
+required="rmm-proto rmm-trust rmm-recipe rmm-platform rmm-datadir rmm-agent-core rmm-agent rmm-watchdog rmm-session rmm-db rmm-api rmm-server rmm-sign"
 members=$(cargo metadata --format-version 1 --no-deps | python3 -c \
   'import json,sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))')
 for c in $required; do

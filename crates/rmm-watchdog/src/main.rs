@@ -139,6 +139,19 @@ fn status(args: Vec<OsString>) -> Result<(), String> {
 }
 
 #[cfg(windows)]
+fn log_secured(root: &std::path::Path, report: &rmm_datadir::Report) {
+    rmm_watchdog::log(
+        "root_secured",
+        serde_json::json!({
+            "root": root.display().to_string(),
+            "foreign_owner": report.foreign_owner,
+            "set_aside": report.set_aside.as_ref().map(|p| p.display().to_string()),
+            "untrusted": report.untrusted.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        }),
+    );
+}
+
+#[cfg(windows)]
 fn service(opts: RunOpts) -> Result<(), String> {
     service_windows::run(opts)
 }

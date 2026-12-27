@@ -3049,6 +3049,7 @@ dependencies = [
  "anyhow",
  "clap",
  "rmm-agent-core",
+ "rmm-datadir",
  "rmm-platform",
  "tokio",
  "tracing",
@@ -3118,6 +3119,13 @@ dependencies = [
  "uuid",
  "x509-cert",
  "zeroize",
+]
+
+[[package]]
+name = "rmm-datadir"
+version = "0.1.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
@@ -3252,6 +3260,7 @@ dependencies = [
 name = "rmm-watchdog"
 version = "0.1.0"
 dependencies = [
+ "rmm-datadir",
  "rmm-proto",
  "rmm-trust",
  "serde",

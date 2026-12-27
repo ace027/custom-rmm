@@ -9,7 +9,8 @@ A security-first remote monitoring and management backend written as a Rust Carg
 | rmm-proto | lib | Wire types, IDs, NATS subject builders | yes |
 | rmm-trust | lib | Trust-chain verification; `sign` feature gates signing code | yes |
 | rmm-recipe | lib | Action-definition schema and static recipe validation | yes |
-| rmm-platform | lib | Platform trait with per-OS implementations (only crate allowing unsafe) | yes |
+| rmm-platform | lib | Platform trait with per-OS implementations | yes |
+| rmm-datadir | lib | Keeps the data folder on Windows to SYSTEM and Administrators (installer, watchdog, agent) | yes |
 | rmm-agent-core | lib | Platform-agnostic agent logic | yes |
 | rmm-agent | bin | Endpoint agent | yes |
 | rmm-watchdog | bin | Watchdog and updater (std only, no tokio) | yes |

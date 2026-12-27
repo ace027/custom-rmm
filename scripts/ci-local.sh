@@ -28,7 +28,7 @@ job_windows_cross() {
   # rmm-agent is built alone so the `sign` feature of rmm-sign is not unified in.
   run cargo xwin build --target x86_64-pc-windows-msvc -p rmm-agent --locked
   run cargo xwin build --target x86_64-pc-windows-msvc \
-    -p rmm-watchdog -p rmm-session -p rmm-sign --locked
+    -p rmm-watchdog -p rmm-session -p rmm-datadir -p rmm-sign --locked
   run scripts/check-agent-no-sign.sh
   # The aarch64 Windows check runs only in CI's test-windows job (native MSVC).
   test -f target/x86_64-pc-windows-msvc/debug/rmm-agent.exe
