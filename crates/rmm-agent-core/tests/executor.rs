@@ -10,6 +10,7 @@ use std::time::Duration;
 use rmm_agent_core::blocks::{BlockRunner, PlatformBlocks, SPOOL_ROOT, TEST_SPOOL_DIR};
 use rmm_agent_core::commands::Verified;
 use rmm_agent_core::executor::{run, sign_result};
+use rmm_platform::cleanup::Roots;
 use rmm_platform::fake::FakeServices;
 use rmm_platform::scripts::{ScriptEnd, ScriptRun, Scripts};
 use rmm_platform::services::{self, ServiceState, Services};
@@ -550,4 +551,69 @@ fn a_failed_command_in_powershell_rolls_back() {
     assert!(r.stages[3].detail.contains("automatic"), "{r:#?}");
     rig.blocks.finished(&CMD_ID);
     assert!(!script_dir(&rig).exists());
+}
+
+/// `catalog/maintenance.disk-cleanup.json` as an agent runs it.
+#[test]
+fn disk_cleanup_shows_first_and_deletes_only_when_asked() {
+    let mut rig = Rig::new(FakeServices::new());
+    let base = rig.tmp.path().join("disk");
+    let temp = base.join("Users/ann/AppData/Local/Temp");
+    for d in [
+        &temp,
+        &base.join("Windows"),
+        &base.join("Users/ann/Documents"),
+    ] {
+        std::fs::create_dir_all(d).expect("folder");
+    }
+    let old = std::time::SystemTime::now() - Duration::from_secs(400 * 86_400);
+    let times = std::fs::FileTimes::new().set_modified(old);
+    #[cfg(windows)]
+    let times = std::os::windows::fs::FileTimesExt::set_created(times, old);
+    let (junk, letter) = (temp.join("a.tmp"), base.join("Users/ann/Documents/letter"));
+    for p in [&junk, &letter] {
+        let f = std::fs::File::create(p).expect("file");
+        f.set_times(times).expect("times");
+    }
+    let mut v = spooler();
+    v.definition = serde_json::from_str(include_str!(
+        "../../../catalog/maintenance.disk-cleanup.json"
+    ))
+    .expect("json");
+    let ask = |v: &mut Verified, mode: &str| {
+        let CommandBody::Invoke { params, .. } = &mut v.command.body else {
+            panic!("an invoke command");
+        };
+        params.insert("mode".into(), ciborium::Value::Text(mode.into()));
+        params.insert(
+            "older_than_days".into(),
+            ciborium::Value::Integer(14.into()),
+        );
+    };
+
+    // Without the folders, as on Linux, it fails and says why.
+    ask(&mut v, "delete");
+    let r = run(&v, &rig.blocks);
+    assert_eq!(r.outcome, Outcome::Failed);
+    assert!(r.stages[2].detail.contains("not available"), "{r:#?}");
+
+    let roots = Roots::new(
+        &base.join("Windows"),
+        &base.join("Users"),
+        &base.join("no-bin"),
+    );
+    rig.blocks = rig.blocks.with_clean(Some(roots.expect("roots")));
+    ask(&mut v, "show only");
+    let r = run(&v, &rig.blocks);
+    assert_eq!(r.outcome, Outcome::Succeeded, "{r:#?}");
+    let want = "user_temp: would delete 1 file(s) older than 14 days, 0 MB";
+    assert!(r.stages[2].detail.contains(want), "{r:#?}");
+    assert!(junk.exists());
+
+    ask(&mut v, "delete");
+    let r = run(&v, &rig.blocks);
+    assert_eq!(r.outcome, Outcome::Succeeded, "{r:#?}");
+    let want = "update_downloads: deleted 0 file(s) older than 30 days";
+    assert!(r.stages[2].detail.contains(want), "{r:#?}");
+    assert!(!junk.exists() && letter.exists());
 }

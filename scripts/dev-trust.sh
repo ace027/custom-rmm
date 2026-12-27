@@ -13,6 +13,7 @@
 #   printing.spooler-restart.env   catalog-signed spooler definition
 #   patching.install.env    catalog-signed definition of update installations
 #   service.restart.env     catalog-signed definition of a service restart
+#   maintenance.*.env       catalog-signed definitions of the two cleanups
 # and, next to it, for the dev co-signed shell:
 #   deploy/dev/webauthn     dev FIDO attestation root + AAGUID of the fake
 #                           authenticator (cargo run -p xtask -- fake-authn ca);
@@ -135,7 +136,8 @@ if [[ -z $force ]] && ! grep -qxF "$ceiling_line" "$dir/manifest.json" 2>/dev/nu
   force=1
 fi
 
-defs=(printing.spooler-restart patching.install service.restart)
+defs=(printing.spooler-restart patching.install service.restart
+  maintenance.disk-cleanup maintenance.recycle-bin)
 for def in "${defs[@]}"; do
   # The copy next to it is the record of what was signed.
   [[ -f $dir/$def.env ]] && cmp -s "catalog/$def.json" "$dir/$def.json" || force=1

@@ -292,3 +292,21 @@ fn windows_update_reset() {
         "the old folder is kept"
     );
 }
+
+/// Shows what cleaning this computer would do; deletes nothing.
+#[test]
+fn cleaning_shows_what_it_would_do() {
+    let _one = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    if !enabled() {
+        return;
+    }
+    for (id, days) in [
+        ("maintenance.disk-cleanup", "older_than_days"),
+        ("maintenance.recycle-bin", "deleted_days_ago"),
+    ] {
+        let days = (days, Value::Integer(30.into()));
+        let r = fix(catalog(id), &[("mode", text("show only")), days]);
+        assert_eq!(r.outcome, Outcome::Succeeded);
+        assert!(detail(&r, Stage::Steps).contains("would delete"));
+    }
+}

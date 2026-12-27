@@ -39,6 +39,11 @@ pub const SCRIPT_FIRST_LINE: &str = "$ErrorActionPreference = 'Stop'";
 /// Highest `max_autonomy` of a definition that runs scripts.
 pub const SCRIPT_MAX_AUTONOMY: u8 = 1;
 
+/// The block that deletes old temporary files.
+pub const CLEAN_BLOCK: &str = "files.clean";
+/// First agent release that has [`CLEAN_BLOCK`].
+pub const CLEAN_SINCE: semver::Version = semver::Version::new(0, 3, 0);
+
 /// Value type of a block argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgKind {
@@ -119,6 +124,20 @@ pub const BLOCKS: &[BlockSpec] = &[
         name: "files.restore",
         capability: "files.write",
         args: &[],
+        produces_snapshot: false,
+    },
+    // Deletes for good. The agent knows the areas (see
+    // `rmm_platform::cleanup`), so no path can be given; `mode` is `show only`
+    // or `delete`.
+    BlockSpec {
+        name: CLEAN_BLOCK,
+        capability: "files.write",
+        args: &[
+            ("area", ArgKind::Str, true),
+            ("mode", ArgKind::Str, true),
+            ("older_than_days", ArgKind::Int, true),
+            ("timeout_s", ArgKind::Int, true),
+        ],
         produces_snapshot: false,
     },
     // Starts installing in the background; `windows` and `winget` are
@@ -433,6 +452,11 @@ pub fn validate_definition(def: &Definition, registry: &[BlockSpec]) -> Result<(
         if spec.produces_snapshot {
             snapshots.insert(spec.name);
         }
+    }
+    if def.all_steps().any(|(_, s)| s.block == CLEAN_BLOCK) && min_agent < CLEAN_SINCE {
+        return Err(RecipeError::InvalidDefinition(format!(
+            "{CLEAN_BLOCK} needs min_agent_version {CLEAN_SINCE} or later"
+        )));
     }
     validate_scripts(def, &min_agent)
 }

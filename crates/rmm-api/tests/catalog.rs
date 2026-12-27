@@ -499,7 +499,7 @@ async fn block_list_describes_the_form(pool: PgPool) {
     let (s, b) = adm(&app, "GET", "/blocks", json!({})).await;
     assert_eq!(s, StatusCode::OK);
     let blocks = b["blocks"].as_array().unwrap();
-    assert_eq!(blocks.len(), 7);
+    assert_eq!(blocks.len(), 8);
     let args = &blocks.iter().find(|b| b["name"] == "script.run").unwrap()["args"];
     assert_eq!(
         args[0],
