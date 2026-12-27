@@ -1,5 +1,5 @@
 //! Building blocks: the [`rmm_recipe::validate::BLOCKS`] mapped onto
-//! `rmm-platform` calls and [`crate::patching`], plus argument resolution (`lit`, `param`,
+//! `rmm-platform` calls, [`crate::patching`] and [`crate::scripts`], plus argument resolution (`lit`, `param`,
 //! `snapshot`).
 //!
 //! `files.quarantine` takes a root *name* (`spool`), never a path; the name is
@@ -10,14 +10,16 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rmm_platform::quarantine;
+use rmm_platform::scripts::Scripts;
 use rmm_platform::services::{ServiceState, Services};
 use rmm_recipe::definition::{Arg, Step};
-use rmm_recipe::validate::MAX_TIMEOUT_S;
+use rmm_recipe::validate::{MAX_TIMEOUT_S, SCRIPT_BLOCK};
 
 use crate::patching::{Patching, Run};
+use crate::scripts::ScriptRuns;
 
 /// Environment variable that enables the test platform (debug builds only).
 pub const TEST_PLATFORM_ENV: &str = "RMM_AGENT_TEST_PLATFORM";
@@ -45,8 +47,14 @@ pub type Args = BTreeMap<String, ArgValue>;
 /// Per-step context handed to a block.
 #[derive(Debug, Clone, Copy)]
 pub struct StepCtx<'a> {
-    /// The command being run (keys the quarantine directory).
+    /// The command being run (keys the quarantine and script directories).
     pub cmd_id: &'a [u8],
+    /// The parameters it was sent with.
+    pub params: &'a BTreeMap<String, ciborium::Value>,
+    /// When the time of the running stage is up.
+    pub deadline: Instant,
+    /// Most bytes a step's detail may take without being cut.
+    pub max_detail: usize,
 }
 
 /// What a block reports on success.
@@ -62,6 +70,22 @@ pub struct BlockOutput {
 pub trait BlockRunner: fmt::Debug + Send + Sync {
     /// Run `block` with `args`; `Err` carries the failure detail.
     fn run(&self, block: &str, args: &Args, ctx: &StepCtx<'_>) -> Result<BlockOutput, String>;
+
+    /// Prepare for a command that contains scripts, before its first stage.
+    fn begin_scripts(&self, _cmd_id: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Whether the agent stopped while this command's scripts were running.
+    fn interrupted(&self, _cmd_id: &[u8]) -> bool {
+        false
+    }
+
+    /// The command's result is queued: forget its scripts.
+    fn finished(&self, _cmd_id: &[u8]) {}
+
+    /// No command is pending: remove what stopped runs left behind.
+    fn idle(&self) {}
 }
 
 fn cbor_to_arg(v: &ciborium::Value) -> Result<ArgValue, String> {
@@ -136,6 +160,7 @@ pub struct PlatformBlocks {
     allowed: Vec<PathBuf>,
     quarantine_base: PathBuf,
     patching: Option<Patching>,
+    scripts: ScriptRuns,
 }
 
 impl PlatformBlocks {
@@ -153,6 +178,7 @@ impl PlatformBlocks {
             allowed,
             quarantine_base: state_dir.join(QUARANTINE_DIR),
             patching: None,
+            scripts: ScriptRuns::new(rmm_platform::scripts::scripts(), state_dir),
         }
     }
 
@@ -161,6 +187,13 @@ impl PlatformBlocks {
     #[must_use]
     pub fn with_patching(mut self, patching: Option<Patching>) -> Self {
         self.patching = patching;
+        self
+    }
+
+    /// Run scripts with `host` instead of the platform's own way.
+    #[must_use]
+    pub fn with_scripts(mut self, host: Box<dyn Scripts>) -> Self {
+        self.scripts.set_host(host);
         self
     }
 
@@ -324,8 +357,30 @@ impl BlockRunner for PlatformBlocks {
                     detail: format!("installing {n} update(s)"),
                 })
             }
+            SCRIPT_BLOCK => Ok(BlockOutput {
+                snapshot: None,
+                detail: self
+                    .scripts
+                    .run(str_arg(args, "script")?, timeout_arg(args)?, ctx)?,
+            }),
             other => Err(format!("unknown block {other}")),
         }
+    }
+
+    fn begin_scripts(&self, cmd_id: &[u8]) -> Result<(), String> {
+        self.scripts.begin(cmd_id)
+    }
+
+    fn interrupted(&self, cmd_id: &[u8]) -> bool {
+        self.scripts.unfinished(cmd_id)
+    }
+
+    fn finished(&self, cmd_id: &[u8]) {
+        self.scripts.end(cmd_id);
+    }
+
+    fn idle(&self) {
+        self.scripts.clear();
     }
 }
 

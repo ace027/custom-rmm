@@ -3,16 +3,17 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rmm_agent_core::blocks::{PlatformBlocks, SPOOL_ROOT, TEST_SPOOL_DIR};
+use rmm_agent_core::blocks::{BlockRunner, PlatformBlocks, SPOOL_ROOT, TEST_SPOOL_DIR};
 use rmm_agent_core::commands::Verified;
 use rmm_agent_core::executor::{run, sign_result};
 use rmm_platform::fake::FakeServices;
+use rmm_platform::scripts::{ScriptEnd, ScriptRun, Scripts};
 use rmm_platform::services::{self, ServiceState, Services};
-use rmm_recipe::definition::{Definition, Stage};
+use rmm_recipe::definition::{Arg, Definition, OnFail, Stage, Step};
 use rmm_recipe::result::{ActionResult, Outcome, TYPE_RESULT};
 use rmm_trust::docs::{Command, CommandBody};
 use rmm_trust::envelope::Envelope;
@@ -371,4 +372,182 @@ fn service_restart_tries_again_and_never_creates_a_service() {
     let r = run(&restart("BITS"), &rig.blocks);
     assert_eq!(stages(&r), [(Stage::Precheck, false)]);
     assert!(rig.fake.calls().is_empty(), "nothing touched");
+}
+
+/// "Runs" scripts of one word per line: `save` and `read` a file in the run's
+/// folder, `vars` prints the variables, `flood` prints a lot, `late` reports a
+/// timeout, `fail` ends with code 1.
+#[derive(Debug, Default)]
+struct FakeScripts {
+    limits: Arc<Mutex<Vec<Duration>>>,
+}
+
+impl Scripts for FakeScripts {
+    fn run(&self, run: &ScriptRun<'_>) -> Result<ScriptEnd, String> {
+        self.limits.lock().expect("lock").push(run.timeout);
+        let file = run.dir.join("saved");
+        let mut end = ScriptEnd {
+            code: Some(0),
+            ..ScriptEnd::default()
+        };
+        for word in run.script.lines() {
+            match word {
+                "save" => std::fs::write(&file, "old value").map_err(|e| e.to_string())?,
+                "read" => {
+                    end.stdout += &std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+                }
+                "vars" => {
+                    for (k, v) in run.vars {
+                        end.stdout += &format!("{k}={v}\n");
+                    }
+                }
+                "flood" => end.stdout += &format!("{}the end", "x".repeat(10_000)),
+                "late" => (end.code, end.timed_out) = (None, true),
+                "fail" => {
+                    end.code = Some(1);
+                    end.stderr += "it broke";
+                }
+                other => return Err(format!("no such word: {other}")),
+            }
+        }
+        Ok(end)
+    }
+}
+
+fn script(text: &str) -> Step {
+    Step {
+        block: "script.run".into(),
+        args: BTreeMap::from([
+            (
+                "script".into(),
+                Arg::Lit(ciborium::Value::Text(text.into())),
+            ),
+            (
+                "timeout_s".into(),
+                Arg::Lit(ciborium::Value::Integer(60.into())),
+            ),
+        ]),
+        retries: 0,
+        on_fail: OnFail::Abort,
+    }
+}
+
+/// A reversible action made of scripts only.
+fn scripted(steps: &[&str], rollback: &[&str]) -> Verified {
+    let mut v = spooler();
+    v.definition.timeout_s = 120;
+    v.definition.precheck = Vec::new();
+    v.definition.steps = steps.iter().map(|s| script(s)).collect();
+    v.definition.verify = Vec::new();
+    v.definition.rollback = rollback.iter().map(|s| script(s)).collect();
+    v
+}
+
+fn script_dir(rig: &Rig) -> PathBuf {
+    rig.tmp.path().join("scripts").join("c1".repeat(16))
+}
+
+/// A rig with fake scripts, and the time limits they were given.
+fn script_rig() -> (Rig, Arc<Mutex<Vec<Duration>>>) {
+    let host = FakeScripts::default();
+    let limits = Arc::clone(&host.limits);
+    let mut rig = Rig::new(FakeServices::new());
+    rig.blocks = rig.blocks.with_scripts(Box::new(host));
+    (rig, limits)
+}
+
+#[test]
+fn a_failed_script_rolls_back_with_what_was_saved() {
+    let (rig, _) = script_rig();
+    let r = run(&scripted(&["save", "fail", "vars"], &["read"]), &rig.blocks);
+    assert_eq!(r.outcome, Outcome::RolledBack, "{r:#?}");
+    let steps = &r.stages[2];
+    assert_eq!(
+        steps.detail,
+        "script.run: ok exit code 0\nscript.run: FAILED exit code 1\nerrors:\nit broke"
+    );
+    assert_eq!(r.stages[3].detail, "script.run: ok exit code 0\nold value");
+    // Kept until the result is queued, so a restart in between is noticed.
+    assert!(rig.blocks.interrupted(&CMD_ID));
+    rig.blocks.finished(&CMD_ID);
+    assert!(!rig.blocks.interrupted(&CMD_ID));
+    assert!(!script_dir(&rig).exists());
+}
+
+#[test]
+fn a_timeout_or_a_script_that_cannot_start_fails_the_action() {
+    for (text, want) in [("late", "ran out of time"), ("nonsense", "no such word")] {
+        let (rig, _) = script_rig();
+        let r = run(&scripted(&[text], &[]), &rig.blocks);
+        assert_eq!(r.outcome, Outcome::Failed);
+        assert!(r.stages[2].detail.contains(want), "{r:#?}");
+    }
+}
+
+#[test]
+fn every_script_keeps_the_end_of_its_output() {
+    let (rig, _) = script_rig();
+    let r = run(&scripted(&["flood", "flood", "flood"], &[]), &rig.blocks);
+    assert_eq!(r.outcome, Outcome::Succeeded);
+    let detail = &r.stages[2].detail;
+    assert_eq!(detail.matches("the end").count(), 3, "{detail}");
+    assert!(detail.ends_with("the end"));
+    assert!(detail.contains("earlier bytes cut"));
+    r.validate().expect("within the limits");
+}
+
+#[test]
+fn a_script_gets_its_parameters_and_no_more_time_than_is_left() {
+    let (rig, limits) = script_rig();
+    let mut v = scripted(&["vars"], &[]);
+    v.definition.timeout_s = 20;
+    let CommandBody::Invoke { params, .. } = &mut v.command.body else {
+        panic!("an invoke command");
+    };
+    params.insert("days".into(), ciborium::Value::Integer(3.into()));
+    let r = run(&v, &rig.blocks);
+    assert!(r.stages[2].detail.ends_with("RMM_PARAM_DAYS=3"), "{r:#?}");
+    let limits = limits.lock().expect("lock").clone();
+    assert_eq!(limits.len(), 1);
+    assert!(limits[0] <= Duration::from_secs(20), "{limits:?}");
+}
+
+#[test]
+fn an_existing_script_folder_stops_the_action() {
+    let (rig, limits) = script_rig();
+    std::fs::create_dir_all(script_dir(&rig)).expect("planted folder");
+    let r = run(&scripted(&["save"], &["read"]), &rig.blocks);
+    assert_eq!(r.outcome, Outcome::Failed);
+    assert_eq!(stages(&r), [(Stage::Precheck, false)]);
+    assert!(limits.lock().expect("lock").is_empty(), "nothing ran");
+}
+
+#[test]
+fn actions_without_scripts_make_no_folder() {
+    let rig = Rig::new(FakeServices::new());
+    run(&spooler(), &rig.blocks);
+    assert!(!rig.tmp.path().join("scripts").exists());
+}
+
+/// Real PowerShell: a command that fails halfway ends the script, and the
+/// rollback script finds what the first one saved.
+#[cfg(windows)]
+#[test]
+fn a_failed_command_in_powershell_rolls_back() {
+    let rig = Rig::new(FakeServices::new());
+    let v = scripted(
+        &["$ErrorActionPreference = 'Stop'\n\
+           Set-Content (Join-Path $env:RMM_WORK_DIR was) 'automatic'\n\
+           Stop-Service rmm-no-such-service\n\
+           Write-Output 'not reached'"],
+        &["$ErrorActionPreference = 'Stop'\n\
+           Get-Content (Join-Path $env:RMM_WORK_DIR was)"],
+    );
+    let r = run(&v, &rig.blocks);
+    assert_eq!(r.outcome, Outcome::RolledBack, "{r:#?}");
+    assert!(r.stages[2].detail.contains("rmm-no-such-service"), "{r:#?}");
+    assert!(!r.stages[2].detail.contains("not reached"), "{r:#?}");
+    assert!(r.stages[3].detail.contains("automatic"), "{r:#?}");
+    rig.blocks.finished(&CMD_ID);
+    assert!(!script_dir(&rig).exists());
 }

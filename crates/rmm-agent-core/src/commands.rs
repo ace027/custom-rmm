@@ -709,7 +709,9 @@ pub fn accept(store: &Store, env_bytes: &[u8]) -> Result<Vec<u8>, StoreError> {
 }
 
 /// Work every pending inbox entry, oldest first: handle it, queue its result,
-/// mark it done. Returns how many were finished.
+/// mark it done. A command with scripts that was cut short by the agent's own
+/// stop is reported as failed and not run again. Returns how many were
+/// finished.
 pub fn process_pending(
     store: &Store,
     agent: &Agent,
@@ -730,6 +732,12 @@ pub fn process_pending_with(
     let mut n = 0;
     while let Some((cmd_id, env)) = store.inbox_next_pending_row()? {
         let result = match env {
+            // It ran in part before the agent stopped. Nobody knows how far it
+            // got, so neither the scripts nor the rollback run again.
+            Ok(env) if blocks.interrupted(&cmd_id) => {
+                let (id, def_id) = envelope_ids(&env);
+                executor::failed(id, &agent.agent_id, def_id, executor::INTERRUPTED.into())
+            }
             Ok(env) => handle_with(&env, agent, store, blocks, clock, shell),
             Err(e) => {
                 // Poison row: retire it with a rejection so the rows behind
@@ -754,8 +762,10 @@ pub fn process_pending_with(
         );
         queue_result(store, agent, &result)?;
         store.inbox_mark_done(&cmd_id)?;
+        blocks.finished(&cmd_id);
         n += 1;
     }
+    blocks.idle();
     Ok(n)
 }
 
