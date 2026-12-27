@@ -56,7 +56,7 @@ These are interactive, technician-gated sessions, like the shell: a hardware-key
 
 **Constraint:** the signing key must stay off the API server.
 
-**Design (2026-12-27):** drafts live in the RMM; an admin signs them locally with `rmm-sign` and a YubiKey, and uploads the result from the PSA. See [the action builder design](explorations/2026-12-27-action-builder-design.md) for the API, the script block, what the PSA needs and the build order. Stages 1 (drafts and signing) and 2 (platforms) are built; stages 3 (scripts) and 4 are not.
+**Design (2026-12-27):** drafts live in the RMM; an admin signs them locally with `rmm-sign` and a YubiKey, and uploads the result from the PSA. See [the action builder design](explorations/2026-12-27-action-builder-design.md) for the API, the script block, what the PSA needs and the build order. Stages 1 (drafts and signing) and 2 (platforms) are built; stage 3 (scripts) is [planned](explorations/2026-12-27-action-scripts-plan.md); stage 4 is not.
 
 ## FR-5: Shell as SYSTEM or as the signed-in user (Windows)
 
