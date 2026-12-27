@@ -1,0 +1,8 @@
+[Unit]
+Description=Install a new PSA or RMM release, if there is one
+# Never at the same time as the backup, which may run late after an outage.
+After=docker.service msp-recover.service msp-backup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mspctl update

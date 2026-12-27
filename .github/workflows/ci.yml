@@ -191,6 +191,25 @@ jobs:
           [ -f deploy/.env ] || cp deploy/.env.example deploy/.env
           docker compose -f deploy/compose.yaml down -v
 
+  server-kit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts and trust checks
+        run: |
+          shellcheck server-kit/install.sh
+          python3 -I server-kit/tests/test_checks.py
+          python3 -I server-kit/tests/test_undo.py
+      # A hosted runner is a real Ubuntu 24.04 server, so set it up like one.
+      - name: Set up the server itself
+        run: sudo python3 -I server-kit/tests/check_host_setup.py --throwaway-machine
+      - name: Build the server image
+        run: |
+          : >/tmp/empty
+          docker build --secret id=extra_ca,src=/tmp/empty -f deploy/server.Dockerfile -t rmm-server:test .
+      - name: Install, update, broken update, power cut, backup and restore
+        run: sudo python3 -I server-kit/tests/test_rmm_server.py
+
   msi:
     runs-on: ${{ matrix.os }}
     strategy:

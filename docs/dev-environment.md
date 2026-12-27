@@ -456,7 +456,7 @@ mounts it into api and notify as `RMM_WEBHOOK_KEY_FILE`. Delivery needs
 `RMM_WEBHOOK_HOST_ALLOWLIST` (empty delivers nothing). Rerunning `dev-up.sh` on
 an existing stack recreates containers onto the new networks. Production sets
 `RMM_WEBHOOK_KEY_HOST_FILE` and `RMM_WEBHOOK_HOST_ALLOWLIST`
-(`deploy/.env.production.example`).
+(`deploy/app.json`).
 
 ### Local webhook receiver (dev only)
 

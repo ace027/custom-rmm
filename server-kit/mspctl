@@ -1,0 +1,1274 @@
+#!/usr/bin/python3 -I
+"""Install, back up, update and undo the PSA and the RMM on one Ubuntu server.
+
+How it works and what it protects against: docs/runbooks/deployment.md.
+Standard library only. Runs as root.
+"""
+
+import argparse
+import base64
+import contextlib
+import datetime
+import fcntl
+import getpass
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+KIT_FORMAT = 1  # an app.json with a higher "needs_kit" is refused until the kit is updated
+
+# Where each app's releases come from. The signature check ties a release to exactly this
+# repository's release workflow on main.
+REPOS = {"rmm": "ace027/custom-rmm", "psa": "ace027/custom-psa-nolegion"}
+KIT_APP = "rmm"  # the kit itself ships with the RMM's releases
+ISSUER = "https://token.actions.githubusercontent.com"
+COSIGN = (
+    "ghcr.io/sigstore/cosign/cosign"
+    "@sha256:b29487e48205d875c324c79583e2806d9d269c0fa299e0861bbec023d8430c8b"  # v3.0.2
+)
+CADDY = "caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"  # 2-alpine
+CLOUDFLARED = (
+    "cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4"  # 2026.12.2
+)
+
+HOST_RE = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}")
+SHA_RE = re.compile(r"[0-9a-f]{64}")
+STAMP_RE = re.compile(r"\d{8}T\d{6}Z")
+MAX_FILE = 4 * 1024**3
+KEEP_BACKUPS_DAYS = 14
+KEEP_SNAPSHOT_DAYS = 7
+
+
+class Problem(Exception):
+    """Something a person can act on. Shown without a traceback."""
+
+
+def describe(err):
+    return str(err) if isinstance(err, Problem) else f"{type(err).__name__}: {err}"
+
+
+def say(text=""):
+    print(text, flush=True)
+
+
+def step(text):
+    say(f"==> {text}")
+
+
+def now_stamp():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def run(cmd, *, env=None, capture=False, stdin=None, check=True):
+    done = subprocess.run(
+        [str(c) for c in cmd],
+        env={**os.environ, **(env or {})},
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
+        input=stdin,
+        stdin=subprocess.DEVNULL if stdin is None else None,
+        text=True,
+    )
+    if check and done.returncode != 0:
+        detail = (done.stderr or "").strip()[-2000:]
+        raise Problem(f"'{' '.join(str(c) for c in cmd[:6])} ...' failed ({done.returncode}) {detail}")
+    return done
+
+
+def write_private(path, text, *, mode=0o600, owner=0):
+    """Replace a file in one step, never readable by others in between."""
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        if os.geteuid() == 0:
+            os.chown(tmp, owner, owner)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+
+
+def sha256_file(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def generate(spec):
+    kind, _, size = spec.partition(":")
+    if kind == "hex":
+        return secrets.token_hex(int(size))
+    if kind == "word":  # starts with a letter: the NATS config would read 12ab... as a number
+        return "k" + secrets.token_hex(int(size))
+    if kind == "fernet":
+        return base64.urlsafe_b64encode(os.urandom(32)).decode()
+    raise Problem(f"unknown generator {spec}")
+
+
+def ed25519_public(seed_hex):
+    """Public key and key id (as rmm-sign prints them) of a hex seed, through openssl."""
+    der = bytes.fromhex("302e020100300506032b657004220420") + bytes.fromhex(seed_hex.strip())
+    out = subprocess.run(
+        ["openssl", "pkey", "-inform", "DER", "-pubout", "-outform", "DER"],
+        input=der, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+    ).stdout  # fmt: skip
+    public = out[-32:]
+    return public.hex(), hashlib.sha256(public).hexdigest()
+
+
+# ------------------------------------------------------------------ releases
+
+
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise Problem("a download was redirected away from https")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def download(url, dest, limit):
+    if not url.startswith("https://"):
+        raise Problem("downloads must use https")
+    opener = urllib.request.build_opener(_HttpsOnly)
+    req = urllib.request.Request(url, headers={"User-Agent": "mspctl"})
+    try:
+        with opener.open(req, timeout=60) as src, open(dest, "wb") as out:
+            size = 0
+            while chunk := src.read(1 << 20):
+                size += len(chunk)
+                if size > limit:
+                    raise Problem(f"{url} is larger than expected")
+                out.write(chunk)
+    except OSError as err:
+        raise Problem(f"could not download {url}: {err}") from err
+
+
+def verify_signature(app, folder):
+    """release.json was signed by this app's release workflow on main, or this raises."""
+    identity = f"https://github.com/{REPOS[app]}/.github/workflows/release.yml@refs/heads/main"
+    done = run(
+        ["docker", "run", "--rm", "--read-only", "--tmpfs", "/tmp", "-e", "HOME=/tmp",
+         "-v", f"{folder}:/release:ro", COSIGN, "verify-blob",
+         "--bundle", "/release/release.sigstore.json",
+         "--certificate-identity", identity, "--certificate-oidc-issuer", ISSUER,
+         "/release/release.json"],
+        capture=True, check=False,
+    )  # fmt: skip
+    if done.returncode != 0:
+        raise Problem(
+            f"the {app} release is not signed by its release workflow. Nothing was changed. {done.stderr[-500:]}"
+        )
+
+
+def parse_release(app, text):
+    """The signed facts of a release, checked for shape: it decides file names and folders."""
+    r = json.loads(text)
+    ok = (
+        r.get("app") == app
+        and type(r.get("seq")) is int
+        and 0 < r["seq"] < 10**15
+        and re.fullmatch(r"[a-z0-9.-]{1,60}", r.get("tag", ""))
+        and isinstance(r.get("files"), dict)
+        and all(
+            re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,60}", name)
+            and SHA_RE.fullmatch(f.get("sha256", ""))
+            and type(f.get("size")) is int
+            and 0 < f["size"] <= MAX_FILE
+            for name, f in r["files"].items()
+        )
+    )
+    if not ok:
+        raise Problem(f"the {app} release description is not valid")
+    return r
+
+
+class GitHubReleases:
+    def latest(self, app, folder):
+        base = f"https://github.com/{REPOS[app]}/releases/latest/download"
+        os.chmod(folder, 0o755)  # the signature checker does not run as root
+        for name in ("release.json", "release.sigstore.json"):
+            download(f"{base}/{name}", folder / name, 1 << 20)
+            os.chmod(folder / name, 0o644)
+        verify_signature(app, folder)
+        return parse_release(app, (folder / "release.json").read_text())
+
+    def file(self, app, release, name, folder):
+        want = release["files"].get(name)
+        if not want:
+            raise Problem(f"the {app} release has no {name}")
+        dest = folder / name
+        url = f"https://github.com/{REPOS[app]}/releases/download/{release['tag']}/{name}"
+        download(url, dest, want["size"])
+        if sha256_file(dest) != want["sha256"]:
+            raise Problem(f"{name} does not match the signed release")
+        return dest
+
+
+def unpack(archive, dest):
+    """Unpack into a fresh folder and move it into place in one step."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(dir=dest.parent, prefix=".unpack-"))
+    try:
+        with tarfile.open(archive) as tar:
+            tar.extractall(tmp, filter="data")
+        # Containers read some of these folders as another user. Nothing in a release is secret.
+        for folder in (tmp, *(p for p in tmp.rglob("*") if p.is_dir())):
+            os.chmod(folder, 0o755)
+        if dest.exists():
+            shutil.rmtree(dest)
+        os.replace(tmp, dest)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+class Cloudflare:
+    """The few calls that set up a tunnel. The access token lives only in this object."""
+
+    base = "https://api.cloudflare.com/client/v4"
+
+    def __init__(self, token):
+        self.token = token
+
+    def call(self, method, path, body=None):
+        req = urllib.request.Request(
+            self.base + path,
+            json.dumps(body).encode() if body is not None else None,
+            {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json", "User-Agent": "mspctl"},
+            method=method,
+        )
+        try:
+            with urllib.request.build_opener(_HttpsOnly).open(req, timeout=30) as answer:
+                return json.load(answer)["result"]
+        except urllib.error.HTTPError as err:
+            try:
+                why = "; ".join(e["message"] for e in json.load(err)["errors"])
+            except (ValueError, KeyError, TypeError):
+                why = f"error {err.code}"
+            raise Problem(f"Cloudflare refused: {why}. Check the token's permissions") from None
+        except OSError as err:
+            raise Problem(f"Cloudflare could not be reached: {err}") from None
+
+    def zone(self, host):
+        """The domain at Cloudflare that a host name belongs to."""
+        labels = host.split(".")
+        for i in range(len(labels) - 1):
+            found = self.call("GET", f"/zones?name={'.'.join(labels[i:])}")
+            if found:
+                return found[0]
+        raise Problem(f"the domain of {host} is not in the Cloudflare account that this token opens")
+
+    def record(self, zone, host):
+        found = [
+            r for r in self.call("GET", f"/zones/{zone}/dns_records?name={host}") if r["type"] in ("A", "AAAA", "CNAME")
+        ]
+        if len(found) > 1:
+            raise Problem(f"{host} has more than one DNS record. Delete them at Cloudflare first")
+        return found[0] if found else None
+
+
+# ------------------------------------------------------------------ the kit
+
+
+class Kit:
+    def __init__(self, root="/", releases=None):
+        root = Path(root)
+        self.etc = root / "etc/msp"
+        self.lib = root / "var/lib/msp"
+        self.backups = root / "var/backups/msp"
+        self.code = root / "usr/local/lib/msp"
+        self.releases = releases or GitHubReleases()
+        for folder in (self.etc, self.lib, self.backups):
+            folder.mkdir(parents=True, exist_ok=True)
+            os.chmod(folder, 0o700)
+
+    # ---- settings and state
+
+    @property
+    def config(self):
+        path = self.etc / "kit.json"
+        return json.loads(path.read_text()) if path.exists() else {"apps": {}}
+
+    def save_config(self, config):
+        write_private(self.etc / "kit.json", json.dumps(config, indent=2) + "\n")
+
+    def host(self, app):
+        try:
+            return self.config["apps"][app]["host"]
+        except KeyError:
+            raise Problem(f"{app} is not set up here. Run: sudo mspctl setup {app}") from None
+
+    def state(self, app):
+        path = self.lib / app / "state.json"
+        if path.exists():
+            return json.loads(path.read_text())
+        # previous: the release whose data the snapshot holds, so the one that `undo` can go back to.
+        # in_progress: an update or restore that must be undone if it is interrupted.
+        # opening: `current` was chosen, but may not be running completely yet.
+        return {"current": None, "previous": None, "failed": [], "in_progress": None, "opening": False}
+
+    def save_state(self, app, **changes):
+        state = {**self.state(app), **changes}
+        (self.lib / app).mkdir(exist_ok=True)
+        write_private(self.lib / app / "state.json", json.dumps(state, indent=2) + "\n")
+        return state
+
+    @contextlib.contextmanager
+    def lock(self):
+        with open(self.lib / "lock", "w") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Problem("another mspctl is running. Try again in a few minutes.") from None
+            yield
+
+    def alert(self, text):
+        say(f"ALERT: {text}")
+        url = self.config.get("alert_url")
+        if not url:
+            return
+        body = json.dumps({"text": f"{os.uname().nodename}: {text}"}).encode()
+        req = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": "mspctl"})
+        try:
+            urllib.request.build_opener(_HttpsOnly).open(req, timeout=20).close()
+        except Exception as err:  # an alert that fails must not stop an undo
+            say(f"the alert could not be sent: {type(err).__name__}")
+
+    # ---- one release of one app
+
+    def folder(self, app, seq):
+        return self.lib / app / "releases" / str(seq)
+
+    def spec(self, app, seq):
+        spec = json.loads((self.folder(app, seq) / "app.json").read_text())
+        if spec["needs_kit"] > KIT_FORMAT:
+            raise Problem(f"this {app} release needs a newer server kit")
+        return spec
+
+    def compose(self, app, seq, *args, **kwargs):
+        folder = self.folder(app, seq)
+        cmd = ["docker", "compose", "--progress", "quiet", "-p", app, "-f", folder / self.spec(app, seq)["compose"],
+               "--env-file", self.etc / f"{app}.env", *args]  # fmt: skip
+        return run(cmd, env={"MSP_RELEASE": str(seq)}, **kwargs)
+
+    def fetch(self, app):
+        """Download and check the newest release. Returns its number, or None if there is nothing new."""
+        state = self.state(app)
+        with tempfile.TemporaryDirectory(dir=self.lib) as tmp:
+            tmp = Path(tmp)
+            release = self.releases.latest(app, tmp)
+            seq = release["seq"]
+            if seq <= (state["current"] or 0) or seq in state["failed"]:
+                return None
+            if app == KIT_APP and seq < self.version:
+                raise Problem(f"{app} {seq} is older than this server kit")
+            if not self.folder(app, seq).exists():
+                step(f"downloading {app} {release['tag']}")
+                need = 3 * sum(f["size"] for f in release["files"].values())
+                self.need_space(self.lib, need)
+                images = self.releases.file(app, release, "images.tar.gz", tmp)
+                bundle = self.releases.file(app, release, "bundle.tar.gz", tmp)
+                run(["docker", "load", "-q", "-i", images], capture=True)
+                unpack(bundle, self.folder(app, seq))
+        return seq
+
+    def need_space(self, where, size):
+        free = shutil.disk_usage(where).free
+        if free < size + 2 * 1024**3:
+            raise Problem(f"not enough disk space: {(size >> 30) + 2} GB needed, {free >> 30} GB free")
+
+    # ---- settings of an app
+
+    def read_env(self, app):
+        path = self.etc / f"{app}.env"
+        values = {}
+        if path.exists():
+            for line in path.read_text().splitlines():
+                if line and not line.startswith("#"):
+                    name, _, value = line.partition("=")
+                    values[name] = value[1:-1]
+        return values
+
+    def write_env(self, app, values):
+        lines = ["# Written by mspctl. To change a value: sudo mspctl set " + app + " NAME"]
+        for name, value in sorted(values.items()):
+            if re.search(r"['\r\n]", value):
+                raise Problem(f"{name} must not contain quotes or line breaks")
+            lines.append(f"{name}='{value}'")
+        write_private(self.etc / f"{app}.env", "\n".join(lines) + "\n")
+
+    def settle(self, app, seq, ask=None):
+        """Fill in every setting this release needs: make the secrets, ask for the rest.
+
+        Existing values always stay. Without `ask`, a missing answer stops the update before
+        anything is touched.
+        """
+        values = self.read_env(app)
+        host = self.host(app)
+        missing = []
+        keys = self.etc / app
+        keys.mkdir(mode=0o700, exist_ok=True)
+        for s in self.spec(app, seq)["settings"]:
+            name = s["name"]
+            if "file" in s:
+                path = keys / s["file"]
+                if not path.exists():
+                    text = generate(s["make"]) + "\n" if "make" in s else ""
+                    write_private(path, text, owner=s.get("owner", 0))
+                values[name] = str(path)
+            elif "value" in s:
+                values[name] = s["value"].replace("{host}", host)
+            elif values.get(name):
+                continue
+            elif "make" in s:
+                values[name] = generate(s["make"])
+            elif "command" in s:
+                out = run(["docker", "run", "--rm", "--network", "none",
+                           *[f"-e{k}={v}" for k, v in s.get("environment", {}).items()],
+                           s["image"].replace("{release}", str(seq)), *s["command"]], capture=True).stdout  # fmt: skip
+                made = dict(line.split("=", 1) for line in out.split())
+                for key, target in s["outputs"].items():
+                    values[target] = made[key]
+                values[name] = "made"
+            else:
+                values[name] = s.get("default", "")
+                # Save what exists first: the answer may depend on a key that was just made.
+                self.write_env(app, values)
+                if ask and not s.get("only_on_request"):
+                    values[name] = ask(s) or values[name]
+                if not values[name] and s.get("required"):
+                    missing.append(s)
+        self.write_env(app, values)
+        return missing
+
+    def change(self, app, name, prompts):
+        """Ask for one setting again and restart what uses it."""
+        seq = self.state(app)["current"]
+        if not seq:
+            raise Problem(f"{app} is not running yet. Run: sudo mspctl setup {app}")
+        found = [s for s in self.spec(app, seq)["settings"] if s["name"] == name and "ask" in s]
+        if not found:
+            names = ", ".join(s["name"] for s in self.spec(app, seq)["settings"] if "ask" in s)
+            raise Problem(f"these settings can be changed: {names}")
+        values = self.read_env(app)
+        values[name] = prompts.setting(found[0], required=found[0].get("required", False))
+        self.write_env(app, values)
+        self.open(app, seq)
+
+    def facts(self, app, seq):
+        """Public values that other steps need, such as the offline signing."""
+        for item in self.spec(app, seq).get("show", []):
+            public, key_id = ed25519_public((self.etc / app / item["ed25519_seed"]).read_text())
+            say(f"{item['label']}\n  public_key  {public}\n  key_id      {key_id}")
+
+    # ---- database copies
+
+    def volume(self, app, name):
+        out = run(["docker", "volume", "inspect", f"{app}_{name}", "-f", "{{.Mountpoint}}"], capture=True, check=False)
+        return Path(out.stdout.strip()) if out.returncode == 0 else None
+
+    def snapshot_volumes(self, app, seq):
+        pairs = [(n, self.volume(app, n)) for n in self.spec(app, seq)["snapshot_volumes"]]
+        return [(n, p) for n, p in pairs if p]
+
+    def take_snapshot(self, app, seq):
+        dest = self.lib / app / "snapshot"
+        shutil.rmtree(dest, ignore_errors=True)
+        dest.mkdir(mode=0o700)
+        for name, path in self.snapshot_volumes(app, seq):
+            run(["cp", "-a", "--reflink=auto", path, dest / name])
+        run(["sync", "-f", dest])
+
+    def restore_snapshot(self, app, seq):
+        source = self.lib / app / "snapshot"
+        for name, path in self.snapshot_volumes(app, seq):
+            if not (source / name).is_dir():
+                raise Problem(f"the copy of {name} is missing; its data was left as it is")
+            for item in path.iterdir():
+                shutil.rmtree(item) if item.is_dir() and not item.is_symlink() else item.unlink()
+            run(["cp", "-a", "--reflink=auto", f"{source / name}/.", path])
+            run(["sync", "-f", path])
+
+    # ---- starting
+
+    def start_database(self, app, seq):
+        db = self.spec(app, seq)["database"]
+        self.compose(app, seq, "up", "-d", "--wait", "--wait-timeout", "300", db["service"])
+        for sql in db.get("after_start", []):
+            self.sql(app, seq, sql)
+
+    def sql(self, app, seq, sql, database=None):
+        db = self.spec(app, seq)["database"]
+        self.compose(app, seq, "exec", "-T", db["service"], "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1",
+                     "-U", db["user"], "-d", database or db["name"], "-c", sql, capture=True)  # fmt: skip
+
+    def start_trial(self, app, seq):
+        """Everything that can be tested while nobody can reach the app and it sends nothing out."""
+        spec = self.spec(app, seq)
+        self.start_database(app, seq)
+        self.compose(app, seq, "up", "-d", "--wait", "--wait-timeout", "300", *spec["trial_services"])
+        for check in spec.get("trial_checks", []):
+            self.compose(app, seq, "run", "--rm", "--no-deps", "-T", *check, capture=True)
+
+    def start_all(self, app, seq):
+        spec = self.spec(app, seq)
+        optional = spec.get("optional_services", [])
+        listed = self.compose(app, seq, "config", "--services", capture=True).stdout.split()
+        always = [s for s in listed if s not in optional and s not in spec.get("one_shot", [])]
+        self.compose(app, seq, "up", "-d", "--wait", "--wait-timeout", "300", "--remove-orphans", *always)
+        if optional:
+            done = self.compose(app, seq, "up", "-d", "--no-deps", *optional, capture=True, check=False)
+            if done.returncode:
+                self.alert(f"{app}: {', '.join(optional)} did not start. The rest is running.")
+
+    # ---- update and undo
+
+    def apply(self, app, seq):
+        """Switch to a downloaded release, or put everything back."""
+        state = self.state(app)
+        old = state["current"]
+        missing = self.settle(app, seq)
+        if missing:
+            raise Problem(f"{app} needs an answer first ({missing[0]['ask']}). Run: sudo mspctl setup {app}")
+        self.edge_network(app)
+        self.compose(app, seq, "config", "-q")
+        self.compose(app, seq, "pull", "-q", "--policy", "missing", capture=True)
+        if old:
+            size = sum(int(run(["du", "-sb", p], capture=True).stdout.split()[0])
+                       for _, p in self.snapshot_volumes(app, old))  # fmt: skip
+            self.save_state(app, previous=None)
+            shutil.rmtree(self.lib / app / "snapshot", ignore_errors=True)
+            self.need_space(self.lib, size)
+        self.save_state(app, in_progress={"from": old, "to": seq, "copied": False})
+        try:
+            if old:
+                step(f"stopping {app} and copying its database")
+                self.compose(app, old, "down", "--timeout", "60")
+                self.take_snapshot(app, old)
+                self.save_state(app, in_progress={"from": old, "to": seq, "copied": True})
+            step(f"starting {app} {seq} for a test, not reachable yet")
+            self.start_trial(app, seq)
+            if not old:
+                for command in self.spec(app, seq).get("first_install", []):
+                    self.compose(app, seq, "run", "--rm", "--no-deps", "-T", *command, capture=True)
+        except (Exception, KeyboardInterrupt) as err:
+            self.undo(app, f"did not start ({describe(err)})")
+            raise Problem(f"{app} {seq} was not installed") from err
+        # From here on people use the new release, so nothing undoes it automatically.
+        self.save_state(app, current=seq, previous=old, in_progress=None, opening=True)
+        self.after_commit(app, seq)
+
+    def after_commit(self, app, seq):
+        try:
+            self.open(app, seq)
+        except Exception as err:
+            raise Problem(f"{app} {seq} passed its test, but part of it did not start: {describe(err)}") from err
+        self.prune(app)
+        step(f"{app} {seq} is running")
+
+    def open(self, app, seq):
+        """Start all of the current release and let people in. `recover` finishes this if it is interrupted."""
+        self.save_state(app, opening=True)
+        self.start_all(app, seq)
+        self.edge()
+        self.save_state(app, opening=False)
+
+    def undo(self, app, why):
+        """Go back to the release and database from before the update in progress."""
+        progress = self.state(app)["in_progress"]
+        old, new = progress["from"], progress["to"]
+        step(f"undoing {app} {new}: {why}")
+        self.compose(app, new, "logs", "--no-color", "--tail", "40", check=False)
+        self.compose(app, new, "down", "--timeout", "30", check=False)
+        if not old:
+            self.save_state(app, in_progress=None)
+            self.alert(f"{app} {new} could not be installed: {why}")
+            return
+        if progress["copied"]:
+            self.restore_snapshot(app, old)
+        failed = self.state(app)["failed"] + ([new] if new != old else [])
+        self.save_state(app, current=old, failed=failed[-50:], in_progress=None, opening=True)
+        try:
+            self.open(app, old)
+        except Exception as err:
+            raise Problem(f"{app} {new} was undone ({why}), but part of {old} did not start: {describe(err)}") from err
+        self.alert(f"{app} {new} did not work and was undone ({why}). {old} is running with its data from before.")
+
+    def recover(self):
+        """After a power cut: undo an update that was not finished, and finish opening the current release.
+
+        Returns the apps that still need a person.
+        """
+        problems = []
+        for app in self.config["apps"]:
+            try:
+                state = self.state(app)
+                if state["in_progress"]:
+                    self.undo(app, "it was interrupted")
+                elif state["opening"]:
+                    step(f"starting the rest of {app} {state['current']}")
+                    self.open(app, state["current"])
+            except Exception as err:
+                self.alert(f"{app} was interrupted and could not be put right: {describe(err)}")
+                problems.append(app)
+        return problems
+
+    def undo_last(self, app):
+        state = self.state(app)
+        old, new = state["previous"], state["current"]
+        if not old or not (self.lib / app / "snapshot").is_dir():
+            raise Problem(f"there is no earlier {app} release with its data to go back to")
+        say(f"This puts back {app} {old} and its database from before the update.")
+        say("Everything people did in it since then is lost.")
+        confirm(app)
+        self.save_state(app, previous=None, in_progress={"from": old, "to": new, "copied": True})
+        self.undo(app, "asked for by an administrator")
+
+    def prune(self, app):
+        """Keep the current and the previous release."""
+        state = self.state(app)
+        keep = {str(state["current"]), str(state["previous"])}
+        for folder in (self.lib / app / "releases").glob("[0-9]*"):
+            if folder.name not in keep:
+                for image in json.loads((folder / "app.json").read_text())["images"]:
+                    run(["docker", "image", "rm", f"{image}:{folder.name}"], capture=True, check=False)
+                shutil.rmtree(folder)
+
+    def update(self, apps):
+        problems = []
+        for app in apps:
+            try:
+                if self.state(app)["in_progress"]:
+                    raise Problem("an earlier update is not undone yet")
+                seq = self.fetch(app)
+                if seq is None:
+                    say(f"{app}: nothing new")
+                else:
+                    self.apply(app, seq)
+            except Exception as err:
+                self.alert(f"{app} update: {describe(err)}")
+                problems.append(app)
+        if problems:
+            raise Problem(f"not updated: {', '.join(problems)}")
+
+    @property
+    def version(self):
+        """Release that the installed kit came from; its folder is named after it. 0 in a checkout."""
+        name = (self.code / "current").resolve().name
+        return int(name) if name.isdigit() else 0
+
+    def update_kit(self):
+        """Replace this program first, when a release brings another one. True if it changed."""
+        with tempfile.TemporaryDirectory(dir=self.lib) as tmp:
+            tmp = Path(tmp)
+            release = self.releases.latest(KIT_APP, tmp)
+            if not self.version:
+                raise Problem("this server kit was not installed by install.sh")
+            if "kit.tar.gz" not in release["files"] or release["seq"] <= self.version:
+                return False
+            archive = self.releases.file(KIT_APP, release, "kit.tar.gz", tmp)
+            dest = self.code / str(release["seq"])
+            unpack(archive, dest)
+            run([dest / "mspctl", "--version"], capture=True)  # it at least starts on this server
+            link = self.code / "current"
+            new = self.code / ".current"
+            new.unlink(missing_ok=True)
+            new.symlink_to(dest)
+            os.replace(new, link)
+        return True
+
+    # ---- the public side
+
+    @property
+    def public_apps(self):
+        return {a: v for a, v in sorted(self.config["apps"].items()) if v.get("port")}
+
+    def caddyfile(self):
+        config = self.config
+        tunnel = config.get("tunnel")
+        out = ["{"]
+        if config.get("internal_certificates"):
+            out.append("\tlocal_certs")
+        out += ["\tservers {", "\t\tprotocols h1 h2"]
+        if tunnel:
+            # Only the tunnel's container can reach this server, and Cloudflare always sets this header.
+            out += ["\t\ttrusted_proxies static private_ranges", "\t\tclient_ip_headers Cf-Connecting-Ip"]
+        out += ["\t}", "}"]
+        for app, a in self.public_apps.items():
+            out += [
+                "",
+                f"{'http://' if tunnel else ''}{a['host']} {{",
+                # ">" replaces the app's own header instead of adding a second one.
+                '\theader >Strict-Transport-Security "max-age=31536000"',
+                f"\treverse_proxy {app}-web:{a['port']} {{",
+                "\t\theader_up X-Forwarded-For {client_ip}",
+                "\t\theader_up X-Forwarded-Proto https",
+                "\t}",
+                "\thandle_errors 502 503 504 {",
+                "\t\theader Retry-After 60",
+                '\t\trespond "Down for a moment, usually for an update. Try again in a few minutes." 503',
+                "\t}",
+                "}",
+            ]
+        return "\n".join(out) + "\n"
+
+    def edge_network(self, app):
+        """One network per app, so that the apps cannot reach each other through it."""
+        name = f"msp-edge-{app}"
+        if run(["docker", "network", "inspect", name], capture=True, check=False).returncode:
+            run(["docker", "network", "create", name], capture=True)
+
+    def edge(self):
+        """The way in from the internet: HTTPS on port 443, or a Cloudflare tunnel with no open port."""
+        apps = self.public_apps
+        tunnel = self.config.get("tunnel")
+        if not apps or (self.config.get("access") == "tunnel" and not tunnel):
+            return  # never open a port while waiting for the tunnel
+        folder = self.lib / "edge"
+        folder.mkdir(exist_ok=True)
+        for app in apps:
+            self.edge_network(app)
+        networks = [f"msp-edge-{a}" for a in apps]
+        locked_down = {
+            "restart": "unless-stopped",
+            "read_only": True,
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+        }
+        services = {
+            "caddy": {
+                **locked_down,
+                "image": CADDY,
+                "ports": [] if tunnel else ["80:80", "443:443"],
+                "volumes": ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"],
+                "networks": ["default", *networks],
+                "tmpfs": ["/config"],
+                "cap_add": ["NET_BIND_SERVICE"],
+                # A changed Caddyfile starts a new container; a bind-mounted file would keep the old one.
+                "labels": {"msp.caddyfile": hashlib.sha256(self.caddyfile().encode()).hexdigest()},
+            }
+        }
+        if tunnel:
+            services["tunnel"] = {
+                **locked_down,
+                "image": CLOUDFLARED,
+                "command": ["tunnel", "--no-autoupdate", "--management-diagnostics=false",
+                            "--metrics", "127.0.0.1:20241", "run", "--token-file", "/run/token"],
+                "volumes": [f"{self.tunnel_token}:/run/token:ro"],
+                "healthcheck": {
+                    "test": ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"],
+                    "interval": "5s", "timeout": "5s", "retries": 12,
+                },
+            }  # fmt: skip
+        compose = {
+            "name": "msp-edge",
+            "services": services,
+            "volumes": {"certificates": {}},
+            "networks": {"default": {}, **{n: {"external": True} for n in networks}},
+        }
+        write_private(folder / "Caddyfile", self.caddyfile(), mode=0o644)
+        write_private(folder / "compose.json", json.dumps(compose, indent=2))
+        # The tunnel comes second, so that a problem at Cloudflare leaves the rest running.
+        for service in services:
+            run(["docker", "compose", "-f", folder / "compose.json", "up", "-d", "--wait", "--remove-orphans", service],
+                capture=True)  # fmt: skip
+
+    @property
+    def tunnel_token(self):
+        return self.etc / "tunnel-token"
+
+    def tunnel_on(self, prompts):
+        """Connect every app's address to this server through a Cloudflare tunnel."""
+        config = self.config
+        hosts = [a["host"] for a in self.public_apps.values()]
+        tunnel = config.get("tunnel")
+        if tunnel and set(hosts) <= set(tunnel["hosts"]) and self.tunnel_token.exists():
+            return
+        say("\nMake a token at https://dash.cloudflare.com/profile/api-tokens (Create Custom Token) with:")
+        say("  Account > Cloudflare Tunnel > Edit,  Zone > DNS > Edit,  Zone > Zone > Read")
+        say("Limit it to your domain and let it expire tomorrow. It is not kept here.")
+        cloudflare = Cloudflare(prompts.text("cloudflare_token", "Cloudflare token", secret=True))
+        zones = {host: cloudflare.zone(host) for host in hosts}
+        accounts = {z["account"]["id"] for z in zones.values()}
+        if len(accounts) != 1:
+            raise Problem("the addresses belong to different Cloudflare accounts")
+        account = accounts.pop()
+        # Look at every address before changing anything.
+        records = {host: cloudflare.record(zones[host]["id"], host) for host in hosts}
+        for host, record in records.items():
+            if record and not record["content"].endswith(".cfargotunnel.com"):
+                say(f"{host} points at {record['content']} now. The tunnel replaces that.")
+                if prompts.answers is None:
+                    confirm(host)
+                elif not prompts.answers.get("replace_dns"):
+                    raise Problem(f'{host} is in use. To replace it, add "replace_dns": true to the answers')
+        made = config.get("tunnel_made")  # kept, so that trying again does not leave tunnels behind
+        if not made or made["account"] != account:
+            name = f"{os.uname().nodename}-{secrets.token_hex(3)}"
+            new = cloudflare.call("POST", f"/accounts/{account}/cfd_tunnel", {"name": name, "config_src": "cloudflare"})
+            made = {"account": account, "id": new["id"]}
+            self.save_config({**config, "tunnel_made": made})
+        base = f"/accounts/{account}/cfd_tunnel/{made['id']}"
+        token = cloudflare.call("GET", f"{base}/token")
+        ingress = [{"hostname": host, "service": "http://caddy:80"} for host in hosts]
+        ingress.append({"service": "http_status:404"})
+        cloudflare.call("PUT", f"{base}/configurations", {"config": {"ingress": ingress}})
+        write_private(self.tunnel_token, token, owner=65532)  # the user inside cloudflared's image
+        on = {**config, "access": "tunnel", "tunnel_made": made, "tunnel": {"hosts": (tunnel or {}).get("hosts", [])}}
+        self.save_config(on)
+        try:
+            self.edge()
+        except Problem:
+            self.save_config({**config, "tunnel_made": made})
+            self.edge()
+            raise
+        # Only a connected tunnel gets the addresses.
+        for host, record in records.items():
+            new = {"type": "CNAME", "name": host, "content": f"{made['id']}.cfargotunnel.com", "proxied": True}
+            zone = zones[host]["id"]
+            if record:
+                cloudflare.call("PUT", f"/zones/{zone}/dns_records/{record['id']}", new)
+            else:
+                cloudflare.call("POST", f"/zones/{zone}/dns_records", new)
+        self.save_config({**on, "tunnel": {"hosts": hosts}})
+        firewall(open_web=False)
+        step("the Cloudflare tunnel is connected. You can delete the token at Cloudflare now")
+
+    def tunnel_off(self):
+        """Go back to open ports. The addresses must be pointed at this server by hand."""
+        config = self.config
+        if not config.pop("tunnel", None):
+            raise Problem("the tunnel is not on")
+        config.pop("tunnel_made", None)
+        self.save_config({**config, "access": "ports"})
+        firewall(open_web=True)
+        self.edge()
+        self.tunnel_token.unlink(missing_ok=True)
+        say("The tunnel is off. Now, in this order:")
+        say("  1. Let ports 80 and 443 through to this server on your own firewall.")
+        hosts = ", ".join(a["host"] for a in self.public_apps.values())
+        say(f"  2. At Cloudflare, point {hosts} at your public IP address.")
+        say("  3. At Cloudflare, delete the tunnel under Networking > Tunnels.")
+
+    # ---- backups
+
+    def encrypt(self, cmd, dest, env=None):
+        """Pipe a command's output through age into a file. The file appears only when complete."""
+        recipient = self.config.get("backup_recipient")
+        if not recipient:
+            raise Problem("there is no backup key yet. Run: sudo mspctl setup")
+        partial = dest.with_name(dest.name + ".partial")
+        try:
+            with open(partial, "wb") as out:
+                os.fchmod(out.fileno(), 0o600)
+                src = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                       env={**os.environ, **(env or {})})  # fmt: skip
+                age = subprocess.Popen(["age", "-r", recipient], stdin=src.stdout, stdout=out)
+                src.stdout.close()
+                failed = age.wait() | src.wait()
+                os.fsync(out.fileno())
+            if failed:
+                raise Problem(f"the backup {dest.name} failed")
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
+        os.replace(partial, dest)
+
+    def backup(self, app):
+        seq = self.state(app)["current"]
+        if not seq:
+            raise Problem(f"{app} is not running, so there is nothing to back up")
+        spec = self.spec(app, seq)
+        folder = self.backups / app
+        folder.mkdir(mode=0o700, exist_ok=True)
+        stamp = now_stamp()
+        db = spec["database"]
+        step(f"backing up {app}")
+        self.encrypt(
+            ["docker", "compose", "-p", app, "-f", self.folder(app, seq) / spec["compose"],
+             "--env-file", self.etc / f"{app}.env", "exec", "-T", db["service"],
+             "pg_dump", "-U", db["user"], "-d", db["name"], "-Fc"],
+            folder / f"{app}-{stamp}.dump.age", {"MSP_RELEASE": str(seq)},
+        )  # fmt: skip
+        for name in spec["backup_volumes"]:
+            path = self.volume(app, name)
+            if path:
+                self.encrypt(["tar", "-C", path, "-cf", "-", "."], folder / f"{app}-{stamp}.{name}.tar.age")
+        cutoff = time.time() - KEEP_BACKUPS_DAYS * 86400
+        for old in folder.glob(f"{app}-*.age"):
+            if old.stat().st_mtime < cutoff:
+                old.unlink()
+        snapshot = self.lib / app / "snapshot"
+        if snapshot.is_dir() and snapshot.stat().st_mtime < time.time() - KEEP_SNAPSHOT_DAYS * 86400:
+            shutil.rmtree(snapshot)
+        self.save_state(app, last_backup=stamp)
+
+    def recovery_file(self):
+        """Settings and keys, encrypted. Kept apart from the data backups and never copied offsite."""
+        digest = hashlib.sha256()
+        for path in sorted(self.etc.rglob("*")):
+            if path.is_file():
+                digest.update(str(path).encode() + b"\0" + path.read_bytes())
+        folder = self.backups / "recovery"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        dest = folder / f"recovery-{digest.hexdigest()[:12]}.tar.age"
+        if not dest.exists():
+            self.encrypt(["tar", "-C", self.etc.parent, "-cf", "-", self.etc.name], dest)
+            for old in folder.glob("recovery-*.age"):
+                if old != dest:
+                    old.unlink()
+        return dest
+
+    def offsite(self):
+        remote = self.config.get("offsite")
+        if not remote:
+            say("no second place for backups is set. A backup on the same disk is lost with it.")
+            return
+        for app in self.config["apps"]:
+            run(["rclone", "copy", "--immutable", self.backups / app, f"{remote}/{app}"], capture=True)
+
+    def backup_all(self):
+        problems = []
+        for app in self.config["apps"]:
+            try:
+                self.backup(app)
+            except Exception as err:
+                problems.append(f"{app}: {describe(err)}")
+        try:
+            self.recovery_file()
+            self.offsite()
+        except Exception as err:
+            problems.append(describe(err))
+        if problems:
+            self.alert("backup failed. " + "; ".join(problems))
+            raise Problem("the backup is not complete")
+
+    def restore(self, app, stamp, key):
+        """Replace an app's data with a backup. If that fails, the data from before comes back."""
+        if not STAMP_RE.fullmatch(stamp):
+            raise Problem("name the backup by its time, such as 20270131T083000Z")
+        seq = self.state(app)["current"]
+        if not seq:
+            raise Problem(f"install {app} first: sudo mspctl setup {app}")
+        spec, db = self.spec(app, seq), self.spec(app, seq)["database"]
+        folder = self.backups / app
+        dump = folder / f"{app}-{stamp}.dump.age"
+        if not dump.exists():
+            raise Problem(f"{dump} does not exist")
+        run(["age", "-d", "-i", key, "-o", "/dev/null", dump], capture=True)  # right key, whole file
+        say(f"This replaces the {app} database with the backup from {stamp}.")
+        confirm(app)
+        # The snapshot is about to hold today's data, not the data of the release before.
+        self.save_state(app, previous=None, in_progress={"from": seq, "to": seq, "copied": False})
+        try:
+            self.compose(app, seq, "down", "--timeout", "60")
+            self.take_snapshot(app, seq)
+            self.save_state(app, in_progress={"from": seq, "to": seq, "copied": True})
+            self.start_database(app, seq)
+            self.sql(app, seq, f'DROP DATABASE "{db["name"]}" WITH (FORCE)', "postgres")
+            self.sql(app, seq, f'CREATE DATABASE "{db["name"]}" OWNER "{db["user"]}"', "postgres")
+            for sql in db.get("before_restore", []):
+                self.sql(app, seq, sql)
+            args = ["docker", "compose", "-p", app, "-f", self.folder(app, seq) / spec["compose"],
+                    "--env-file", self.etc / f"{app}.env", "exec", "-T", db["service"],
+                    "pg_restore", "-U", db["user"], "-d", db["name"], "--exit-on-error"]  # fmt: skip
+            self.decrypt(key, dump, args, {"MSP_RELEASE": str(seq)})
+            for sql in db.get("after_restore", []):
+                self.sql(app, seq, sql)
+            for name in spec["backup_volumes"]:
+                archive = folder / f"{app}-{stamp}.{name}.tar.age"
+                path = self.volume(app, name)
+                if archive.exists() and path:
+                    self.decrypt(key, archive, ["tar", "-C", path, "-xpf", "-"])
+            self.start_trial(app, seq)
+        except (Exception, KeyboardInterrupt) as err:
+            self.undo(app, f"the restore failed ({describe(err)})")
+            raise Problem("the backup was not restored; the data from before is back") from err
+        self.save_state(app, in_progress=None, opening=True)
+        self.after_commit(app, seq)
+
+    def decrypt(self, key, source, cmd, env=None):
+        age = subprocess.Popen(["age", "-d", "-i", key, source], stdout=subprocess.PIPE)
+        done = subprocess.run([str(c) for c in cmd], stdin=age.stdout, env={**os.environ, **(env or {})})
+        age.stdout.close()
+        if age.wait() | done.returncode:
+            raise Problem(f"{source.name} could not be restored")
+
+    # ---- status
+
+    def status(self):
+        for app, a in self.config["apps"].items():
+            state = self.state(app)
+            say(f"{app}  https://{a['host']}")
+            say(f"  release      {state['current'] or 'not installed'}")
+            say(f"  last backup  {state.get('last_backup', 'never')}")
+            if state["failed"]:
+                say(f"  undone       {', '.join(map(str, state['failed']))}")
+            if state["in_progress"] or state["opening"]:
+                say("  not finished. If no update is running now: sudo mspctl recover")
+            if state["current"]:
+                fmt = "  {{.Service}}  {{.Status}}"
+                say(self.compose(app, state["current"], "ps", "-a", "--format", fmt, capture=True).stdout.rstrip())
+
+
+# ------------------------------------------------------------------ setup
+
+
+def confirm(word):
+    if input(f"Type {word} to go on: ").strip() != word:
+        raise Problem("stopped; nothing was changed")
+
+
+class Prompts:
+    """Answers from a person, or from a JSON file for an install without anyone present."""
+
+    def __init__(self, answers=None):
+        self.answers = answers
+
+    def text(self, name, question, *, pattern=None, default="", secret=False, required=True):
+        if self.answers is not None:
+            value = str(self.answers.get(name, default)).strip()
+            if pattern and value and not re.fullmatch(pattern, value):
+                raise Problem(f"the answer for {name} is not valid")
+            if required and not value:
+                raise Problem(f"the answers file has no {name}")
+            return value
+        while True:
+            label = f"{question}{f' [{default}]' if default else ''}: "
+            value = (getpass.getpass(label) if secret else input(label)).strip() or default
+            if not value and not required:
+                return ""
+            if value and (not pattern or re.fullmatch(pattern, value)):
+                return value
+            say("That doesn't look right. Try again.")
+
+    def setting(self, s, required=False):
+        return self.text(s["name"], s["ask"], pattern=s.get("pattern"), default=s.get("default", ""),
+                         secret=s.get("secret", False), required=required)  # fmt: skip
+
+
+def backup_key(kit, prompts):
+    """The server keeps only the public half, so it cannot read its own backups."""
+    config = kit.config
+    if config.get("backup_recipient"):
+        return
+    age_public = r"age1[0-9a-z]{58}"
+    if prompts.answers is not None:
+        config["backup_recipient"] = prompts.text("backup_recipient", "", pattern=age_public)
+    else:
+        lines = run(["age-keygen"], capture=True).stdout.splitlines()
+        private = next(line for line in lines if line.startswith("AGE-SECRET-KEY-"))
+        public = next(line.split()[-1] for line in lines if line.startswith("# public key:"))
+        say("\nThis key opens your backups. It is shown once and not kept on this server.")
+        say(f"Save it in your password manager now:\n\n  {private}\n")
+        while input("Paste the key back from your password manager to check it: ").strip() != private:
+            say("That is not the same key. Try again.")
+        say("\033[2J\033[3J\033[H")
+        config["backup_recipient"] = public
+    kit.save_config(config)
+
+
+def setup_host(prompts, kit):
+    """The server itself: packages, firewall, security updates and the nightly jobs."""
+    step("installing packages")
+    env = {"DEBIAN_FRONTEND": "noninteractive"}
+    run(["apt-get", "update", "-q"], env=env, capture=True)
+    run(["apt-get", "install", "-y", "-q", "age", "docker.io", "docker-compose-v2", "openssl", "rclone", "ufw",
+         "unattended-upgrades"], env=env, capture=True)  # fmt: skip
+    config = kit.config
+    if "timezone" not in config:
+        current = run(["timedatectl", "show", "-p", "Timezone", "--value"], capture=True).stdout.strip()
+        zone = prompts.text("timezone", "Time zone, for the nightly work", pattern=r"[A-Za-z0-9_+/-]+", default=current)
+        run(["timedatectl", "set-timezone", zone])
+        kit.save_config({**config, "timezone": zone})
+    step("turning on the firewall and Ubuntu's security updates")
+    if "access" not in config:
+        say("\nHow do people and client PCs reach this server?")
+        say("  tunnel  through Cloudflare. No open ports, but Cloudflare can read the traffic.")
+        say("          Your domain must be managed at Cloudflare.")
+        say("  ports   directly. Ports 80 and 443 must be open to the internet.")
+        access = prompts.text("access", "tunnel or ports", pattern="tunnel|ports", default="ports")
+        kit.save_config({**kit.config, "access": access})
+    firewall(open_web=kit.config["access"] == "ports")
+    write_private(
+        "/etc/apt/apt.conf.d/52msp",
+        'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n'
+        'Unattended-Upgrade::Automatic-Reboot "true";\nUnattended-Upgrade::Automatic-Reboot-Time "04:30";\n',
+        mode=0o644,
+    )
+    install_units()
+
+
+def firewall(open_web):
+    run(["ufw", "allow", "OpenSSH"], capture=True)
+    for port in ("80/tcp", "443/tcp"):
+        run(["ufw", *([] if open_web else ["delete"]), "allow", port], capture=True, check=open_web)
+    run(["ufw", "--force", "enable"], capture=True)
+
+
+def install_units():
+    here = Path(__file__).resolve().parent
+    units = sorted((here / "systemd").iterdir())
+    for unit in units:
+        write_private(Path("/etc/systemd/system") / unit.name, unit.read_text(), mode=0o644)
+    run(["systemctl", "daemon-reload"])
+    run(["systemctl", "enable", "msp-recover.service"], capture=True)
+    run(["systemctl", "enable", "--now", *[u.name for u in units if u.suffix == ".timer"]], capture=True)
+
+
+def setup_app(kit, app, prompts):
+    config = kit.config
+    entry = config["apps"].setdefault(app, {})
+    if not entry.get("host"):
+        entry["host"] = prompts.text(f"{app}_host", f"Web address for the {app.upper()}, such as {app}.example.com",
+                                     pattern=HOST_RE.pattern).lower()  # fmt: skip
+        kit.save_config(config)
+    if kit.state(app)["in_progress"] and app in kit.recover():
+        raise Problem(f"{app} was interrupted and could not be put right")
+    current = kit.state(app)["current"]
+    seq = current or kit.fetch(app)
+
+    def ask(s):
+        if s.get("facts_first"):
+            kit.facts(app, seq)
+        return prompts.setting(s)
+
+    missing = kit.settle(app, seq, ask)
+    entry["port"] = kit.spec(app, seq)["port"]
+    kit.save_config(config)
+    if missing:
+        say(f"\n{app} is prepared but not started. Still needed:")
+        for s in missing:
+            say(f"  - {s['ask']}")
+        say(f"When you have it, run: sudo mspctl setup {app}")
+        return
+    if current:
+        kit.open(app, current)
+    else:
+        kit.apply(app, seq)
+    if kit.config.get("access") == "tunnel":
+        kit.tunnel_on(prompts)
+    kit.backup(app)
+    say(f"{app} is ready at https://{entry['host']}")
+
+
+def setup(kit, args):
+    answers = json.loads(Path(args.answers).read_text()) if args.answers else None
+    prompts = Prompts(answers)
+    setup_host(prompts, kit)
+    with kit.lock():
+        backup_key(kit, prompts)
+        config = kit.config
+        for name, question in (
+            ("alert_url", "Web address that gets alerts, such as a Slack webhook (optional)"),
+            ("offsite", "rclone remote and folder for a second copy of the backups (optional)"),
+        ):
+            if name not in config:
+                config[name] = prompts.text(name, question, required=False)
+        kit.save_config(config)
+        apps = args.app
+        if not apps:
+            both = prompts.text("apps", "Install psa, rmm or both", pattern="psa|rmm|both", default="both")
+            apps = ["rmm", "psa"] if both == "both" else [both]
+        for app in apps:
+            setup_app(kit, app, prompts)
+        say(f"\nSave this file in your password manager too: {kit.recovery_file()}")
+        say("It holds this server's settings and keys, and opens only with the backup key.")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="mspctl", description=__doc__.splitlines()[0])
+    parser.add_argument("--version", action="version", version=f"kit format {KIT_FORMAT}")
+    sub = parser.add_subparsers(dest="command", required=True)
+    apps = sorted(REPOS)
+    p = sub.add_parser("setup", help="install, or finish an install")
+    p.add_argument("app", nargs="*", choices=[[], *apps])
+    p.add_argument("--answers", help="JSON file with the answers, for an install without anyone present")
+    p = sub.add_parser("update", help="install the newest release now")
+    p.add_argument("app", nargs="*", choices=[[], *apps])
+    p.add_argument("--kit-done", action="store_true", help=argparse.SUPPRESS)
+    p = sub.add_parser("undo", help="go back to the release and data from before the last update")
+    p.add_argument("app", choices=apps)
+    p = sub.add_parser("set", help="change one setting, such as a renewed Microsoft secret")
+    p.add_argument("app", choices=apps)
+    p.add_argument("name")
+    p = sub.add_parser("tunnel", help="reach this server through Cloudflare, or through open ports")
+    p.add_argument("switch", choices=["on", "off"])
+    sub.add_parser("backup", help="back up now")
+    p = sub.add_parser("restore", help="replace an app's data with a backup")
+    p.add_argument("app", choices=apps)
+    p.add_argument("time", help="the time in the backup's name, such as 20270131T083000Z")
+    p.add_argument("--key", required=True, help="file that holds the backup key")
+    p = sub.add_parser("show", help="public keys that the offline signing needs")
+    p.add_argument("app", choices=apps)
+    sub.add_parser("status", help="what runs here")
+    sub.add_parser("recover", help="after an interruption: undo the update, or finish starting")
+    args = parser.parse_args(argv)
+
+    if os.geteuid() != 0:
+        raise Problem("run it with sudo")
+    os.umask(0o077)
+    kit = Kit()
+    if args.command == "setup":
+        return setup(kit, args)
+    if args.command == "status":
+        return kit.status()
+    with kit.lock():
+        if args.command == "update":
+            kit.recover()
+            if not args.kit_done:
+                try:
+                    changed = kit.update_kit()
+                except Exception as err:
+                    kit.alert(f"server kit update: {describe(err)}")
+                    raise
+                if changed:
+                    current = str(kit.code / "current" / "mspctl")
+                    os.execv(current, [current, "update", "--kit-done", *args.app])  # the lock closes with it
+            else:
+                install_units()
+            kit.update(args.app or list(kit.config["apps"]))
+        elif args.command == "undo":
+            kit.undo_last(args.app)
+        elif args.command == "set":
+            kit.change(args.app, args.name, Prompts())
+        elif args.command == "tunnel":
+            kit.tunnel_on(Prompts()) if args.switch == "on" else kit.tunnel_off()
+        elif args.command == "backup":
+            kit.backup_all()
+        elif args.command == "restore":
+            kit.restore(args.app, args.time, args.key)
+        elif args.command == "show":
+            seq = kit.state(args.app)["current"]
+            folders = sorted((kit.lib / args.app / "releases").glob("[0-9]*"), key=lambda p: int(p.name))
+            if not seq and not folders:
+                raise Problem(f"{args.app} is not set up here")
+            kit.facts(args.app, seq or int(folders[-1].name))
+        elif args.command == "recover":
+            problems = kit.recover()
+            if problems:
+                raise Problem(f"not put right: {', '.join(problems)}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Problem as err:
+        sys.exit(f"mspctl: {err}")
+    except KeyboardInterrupt:
+        sys.exit("mspctl: stopped")
