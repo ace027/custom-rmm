@@ -25,7 +25,7 @@ use rmm_db::actions;
 use rmm_db::repo;
 use rmm_db::shell;
 use rmm_recipe::definition::Stage;
-use rmm_recipe::result::{ActionResult, Outcome, TYPE_RESULT};
+use rmm_recipe::result::{ActionResult, Outcome, RejectReason, TYPE_RESULT};
 use rmm_trust::envelope::Envelope;
 use rmm_trust::keys::PublicKey;
 use uuid::Uuid;
@@ -228,20 +228,27 @@ impl ResultProcessor {
             tracing::warn!(%agent_id, %cmd_id, claimed = %result.agent_id, "result names another agent");
             return Ok(Verdict::Term);
         }
-        // A refused shell open is not an action run: tie its reason to the session.
-        if let Some(code) = shell_refusal(&result) {
-            if shell::reject_shell_by_cmd(&mut tx, agent_id, cmd_id.as_bytes(), &code).await? {
+        // A shell open is not an action run: its result belongs to the session.
+        if let Some(answer) = shell_answer(&result) {
+            let cmd = cmd_id.as_bytes();
+            let matched = match &answer {
+                ShellAnswer::Started => shell::open_shell_by_cmd(&mut tx, agent_id, cmd).await?,
+                ShellAnswer::Refused(code) => {
+                    shell::reject_shell_by_cmd(&mut tx, agent_id, cmd, code).await?
+                }
+            };
+            if matched {
                 tx.commit().await?;
                 ResultStats::bump(&s.applied);
                 return Ok(Verdict::Ack);
             }
             // The API publishes the command before it commits the session, so
-            // a quick refusal can get here first: try again for a short while.
+            // a quick answer can get here first: try again for a short while.
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
-            if now.abs_diff(result.finished_at) <= SHELL_REFUSAL_RETRY_SECS {
+            if now.abs_diff(result.finished_at) <= SHELL_ANSWER_RETRY_SECS {
                 return Ok(Verdict::Nak);
             }
         }
@@ -303,25 +310,57 @@ impl ResultProcessor {
     }
 }
 
-/// How long after it was written a shell refusal without a matching session is
+/// How long after it was written a shell answer without a matching session is
 /// delivered again.
-const SHELL_REFUSAL_RETRY_SECS: u64 = 30;
+const SHELL_ANSWER_RETRY_SECS: u64 = 30;
 
-/// The agent's refusal code when this is a rejected shell open: a failed
-/// `precheck` stage whose detail is `{"status":"rejected","reason":code}`.
-fn shell_refusal(result: &ActionResult) -> Option<String> {
+/// The agent's answer to a shell open.
+enum ShellAnswer {
+    Started,
+    /// Refused, with the agent's code.
+    Refused(String),
+}
+
+/// The value of a stage detail that is a JSON object with this `status`.
+fn detail_with_status(detail: &str, status: &str) -> Option<serde_json::Value> {
+    let v: serde_json::Value = serde_json::from_str(detail).ok()?;
+    (v["status"] == status).then_some(v)
+}
+
+/// The answer to a shell open, when this result is or may be one.
+///
+/// A started shell is a `steps` stage whose detail is
+/// `{"status":"started",..}`; a refusal by the shell checks is a failed
+/// `precheck` stage whose detail is `{"status":"rejected","reason":code}`. A
+/// command refused before those checks (expired, stale trust, bad signature,
+/// ...) is a bare rejection without stages or definition; it is one for a
+/// shell only if a session has this command id.
+fn shell_answer(result: &ActionResult) -> Option<ShellAnswer> {
+    let no_definition = result.definition_content_id.0 == [0; 32];
     if result.outcome == Outcome::Succeeded {
-        return None;
+        return (no_definition
+            && result.stages.iter().any(|st| {
+                st.stage == Stage::Steps && detail_with_status(&st.detail, "started").is_some()
+            }))
+        .then_some(ShellAnswer::Started);
+    }
+    if result.outcome == Outcome::Rejected && result.stages.is_empty() && no_definition {
+        // A bare `replay` is a redelivery of a command the agent already
+        // handled: its shell may be running, so it says nothing about it.
+        return result
+            .reason
+            .filter(|r| *r != RejectReason::Replay)
+            .and_then(|r| serde_json::to_value(r).ok())
+            .and_then(|v| v.as_str().map(|r| ShellAnswer::Refused(r.to_owned())));
     }
     result
         .stages
         .iter()
         .filter(|st| st.stage == Stage::Precheck && !st.ok)
         .find_map(|st| {
-            let v: serde_json::Value = serde_json::from_str(&st.detail).ok()?;
-            (v["status"] == "rejected")
-                .then(|| v["reason"].as_str().map(str::to_owned))
-                .flatten()
+            detail_with_status(&st.detail, "rejected")?["reason"]
+                .as_str()
+                .map(|r| ShellAnswer::Refused(r.to_owned()))
         })
 }
 

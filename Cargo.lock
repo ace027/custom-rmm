@@ -3105,6 +3105,7 @@ dependencies = [
  "rmm-proto",
  "rmm-recipe",
  "rmm-trust",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.1",

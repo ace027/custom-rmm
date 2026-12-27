@@ -189,6 +189,43 @@ async fn shell_session_and_ticket_are_scoped_per_client(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn ingest_records_the_agents_answer_with_its_own_grants(pool: PgPool) {
+    let a = seed(&pool, "A", 1).await;
+    tech_with_cred(&pool, "alice", 1).await;
+    insert_session(&pool, session(&a, "alice", 1, 0xa1)).await;
+    let mut tx = api(&pool, Scope::Clients(vec![a.client])).await;
+    shell::set_open_cmd(&mut tx, &[0xa1; 16], &[0xc1; 16])
+        .await
+        .unwrap();
+    shell::update_shell_status(&mut tx, &[0xa1; 16], &["pending"], "opening", None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = tx_as(&pool, "rmm_ingest", Scope::Service("ingest")).await;
+    let cmd = [0xc1; 16];
+    assert!(
+        !shell::open_shell_by_cmd(&mut tx, a.agent, &[0xc2; 16])
+            .await
+            .unwrap()
+    );
+    // Twice: the relay may have seen the first output already.
+    for _ in 0..2 {
+        assert!(
+            shell::open_shell_by_cmd(&mut tx, a.agent, &cmd)
+                .await
+                .unwrap()
+        );
+    }
+    assert!(
+        !shell::reject_shell_by_cmd(&mut tx, a.agent, &cmd, "expired")
+            .await
+            .unwrap(),
+        "a running shell is not refused"
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn ws_ticket_consumes_once_and_never_after_expiry(pool: PgPool) {
     let a = seed(&pool, "A", 1).await;
     tech_with_cred(&pool, "alice", 1).await;
