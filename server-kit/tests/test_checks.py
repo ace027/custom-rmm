@@ -235,6 +235,24 @@ class Checks(unittest.TestCase):
             run.return_value = account
             return *microsoft.setup("psa.example.com", "rmm.example.com", new_secrets), roles
 
+    def test_old_microsoft_secrets(self):
+        secrets = [{"keyId": str(year), "startDateTime": f"{year}-01-01T00:00:00Z"} for year in (2027, 2025, 2026)]
+        removed = []
+
+        def graph(method, path, body=None):
+            if method == "POST":
+                removed.append((path, body["keyId"]))
+            return {"value": [{"id": "x", "tags": tags, "passwordCredentials": secrets}]}
+
+        with mock.patch.object(microsoft, "graph", graph):
+            tags = [microsoft.TAG]
+            microsoft.remove_old_secrets()
+            self.assertEqual(removed, [("/applications/x/removePassword", year) for year in ("2025", "2026")] * 2)
+            tags = []  # an app made by hand
+            with self.assertRaises(microsoft.Problem):
+                microsoft.remove_old_secrets()
+        self.assertEqual(len(removed), 4)
+
     def test_microsoft_apps(self):
         apps = {}
         rmm, psa, connection, roles = self.microsoft_setup(apps)

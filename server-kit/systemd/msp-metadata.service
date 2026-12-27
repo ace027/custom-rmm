@@ -1,0 +1,14 @@
+[Unit]
+Description=Keep containers away from the cloud provider's metadata address
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft add table ip msp
+ExecStart=/usr/sbin/nft add chain ip msp containers "{ type filter hook forward priority -10; }"
+ExecStart=/usr/sbin/nft flush chain ip msp containers
+ExecStart=/usr/sbin/nft add rule ip msp containers ip daddr 169.254.169.254 drop
+
+[Install]
+WantedBy=multi-user.target

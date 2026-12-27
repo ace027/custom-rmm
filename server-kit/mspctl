@@ -1102,7 +1102,7 @@ def setup_host(prompts, kit):
     step("installing packages")
     env = {"DEBIAN_FRONTEND": "noninteractive"}
     run(["apt-get", "update", "-q"], env=env, capture=True)
-    run(["apt-get", "install", "-y", "-q", "age", "docker.io", "docker-compose-v2", "openssl", "rclone", "ufw",
+    run(["apt-get", "install", "-y", "-q", "age", "docker.io", "docker-compose-v2", "nftables", "openssl", "rclone", "ufw",
          "unattended-upgrades"], env=env, capture=True)  # fmt: skip
     config = kit.config
     if "timezone" not in config:
@@ -1142,6 +1142,7 @@ def install_units():
         write_private(Path("/etc/systemd/system") / unit.name, unit.read_text(), mode=0o644)
     run(["systemctl", "daemon-reload"])
     run(["systemctl", "enable", "msp-recover.service"], capture=True)
+    run(["systemctl", "enable", "--now", "msp-metadata.service"], capture=True)
     run(["systemctl", "enable", "--now", *[u.name for u in units if u.suffix == ".timer"]], capture=True)
 
 

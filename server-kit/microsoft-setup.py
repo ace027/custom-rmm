@@ -9,7 +9,8 @@ Global Administrator or as Cloud Application Administrator plus Privileged Role 
 
 It prints one line per server to paste into its setup. Those lines contain secrets. No server ever
 gets your administrator rights. Running it again repairs the same apps and makes new secrets only
-if you ask for them with --new-secrets. Details: docs/runbooks/entra-setup.md.
+if you ask for them with --new-secrets. The old ones keep working until you run it with
+--remove-old-secrets. Details: docs/runbooks/entra-setup.md.
 """
 
 import argparse
@@ -34,6 +35,8 @@ SIGN_IN_SCOPES = [
 # Fixed ids, so that running this again finds the same roles.
 ID = {name: str(uuid.uuid5(uuid.NAMESPACE_URL, f"https://github.com/ace027/custom-rmm/{name}"))
       for name in ("access_as_user", "RMM.Admin", "RMM.Technician", "RMM.Integration")}  # fmt: skip
+STAFF = "PSA staff sign-in (production)"
+LINK = "PSA to RMM (production)"
 HOST = r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}"
 
 
@@ -108,6 +111,18 @@ def secret(object_id):
     return retry(lambda: graph("POST", f"/applications/{object_id}/addPassword", body))["secretText"]
 
 
+def remove_old_secrets():
+    """Keep only the newest secret of each app that this script made."""
+    for name in (STAFF, LINK):
+        found = graph("GET", f"/applications?$filter=displayName eq '{name}'")["value"]
+        if len(found) != 1 or TAG not in found[0].get("tags", []):
+            raise Problem(f"there is no app named {name} that this script made")
+        old = sorted(found[0]["passwordCredentials"], key=lambda c: c["startDateTime"])[:-1]
+        for entry in old:
+            graph("POST", f"/applications/{found[0]['id']}/removePassword", {"keyId": entry["keyId"]})
+        print(f"  {name}: removed {len(old)} old, kept the newest")
+
+
 def rmm_api():
     settings = {
         "api": {
@@ -154,7 +169,7 @@ def setup(psa_host, rmm_host, new_secrets):
     assign(me["id"], api_principal, ID["RMM.Admin"])
 
     base = f"https://{psa_host}/api/v1"
-    staff = app("PSA staff sign-in (production)", {
+    staff = app(STAFF, {
         "web": {"redirectUris": [f"{base}/auth/callback", f"{base}/onboarding/consent/callback",
                                  f"{base}/auth/rmm/callback"]},
         "requiredResourceAccess": [access(GRAPH_APP, SIGN_IN_SCOPES, "Scope"),
@@ -169,9 +184,7 @@ def setup(psa_host, rmm_host, new_secrets):
         )
     )
 
-    link = app(
-        "PSA to RMM (production)", {"requiredResourceAccess": [access(api["appId"], [ID["RMM.Integration"]], "Role")]}
-    )
+    link = app(LINK, {"requiredResourceAccess": [access(api["appId"], [ID["RMM.Integration"]], "Role")]})
     assign(principal(link["appId"]), api_principal, ID["RMM.Integration"])
 
     def secret_of(entry):
@@ -218,7 +231,15 @@ def main():
     parser.add_argument("--psa-host")
     parser.add_argument("--rmm-host")
     parser.add_argument("--new-secrets", action="store_true", help="also make new secrets for apps that have one")
+    parser.add_argument("--remove-old-secrets", action="store_true", help="keep only the newest secret of each app")
     args = parser.parse_args()
+    if args.remove_old_secrets:
+        if args.new_secrets:
+            raise Problem("first make new secrets and give them to the servers, then remove the old ones")
+        print("This stops every secret but the newest. The PSA server and its RMM connection must use the newest.")
+        if input("Type remove to go on: ").strip() != "remove":
+            raise Problem("stopped; nothing was removed")
+        return remove_old_secrets()
     hosts = [args.psa_host or ask("Web address of the PSA"), args.rmm_host or ask("Web address of the RMM")]
     if not all(re.fullmatch(HOST, h) for h in hosts):
         raise Problem("the web addresses must look like psa.example.com")
@@ -230,6 +251,7 @@ def main():
         print(f"  {name:14} {value}")
     print("\nThe secrets work for one year. Put a reminder in your calendar for eleven months from now:")
     print("run this again with --new-secrets, then: sudo mspctl set psa ENTRA_CLIENT_SECRET")
+    print("When both work with the new ones, stop the old ones: run this with --remove-old-secrets.")
     print("Give each technician the role RMM Technician. In Entra: Enterprise applications >")
     print("RMM API (production) > Users and groups.")
     print("Close this window when you have pasted everything.")

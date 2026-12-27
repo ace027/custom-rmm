@@ -63,6 +63,9 @@ bash azure-setup.sh create rmm     # and once more with psa
 
 - Nothing can connect to the server except on 80 and 443, or not at all with a tunnel. SSH is open only for your session: `bash azure-setup.sh ssh rmm` opens it for your address and closes it when you leave.
 - Backups are also copied to a storage account. The server can add to it but not delete, and replaced versions are kept for 30 days. Backups there are deleted after 90 days.
+- **If it stops halfway,** the server may exist already and cost money. The script says so. Run the same `create` line again to carry on, or remove everything.
+- Cloud Shell forgets its files when it has no storage. Then download the script again with the first line above; `ssh` gives the server a new key.
+- If the window is cut off while SSH is open, run `bash azure-setup.sh close rmm`. The script says "SSH is closed" only after checking.
 - To remove everything: `az group delete -n msp-rmm`. That deletes the backups too.
 
 ## Cloudflare tunnel

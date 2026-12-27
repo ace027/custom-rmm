@@ -46,8 +46,9 @@ assert {"22/tcp", "80/tcp", "443/tcp"} <= {w.strip("()") for w in firewall.repla
     firewall
 )
 units = [str(u) for u in Path("/etc/systemd/system").glob("msp-*")]
-assert len(units) == 5, units
+assert len(units) == 6, units
 subprocess.run(["systemd-analyze", "verify", *units], check=True)
+assert "169.254.169.254 drop" in out("nft", "list", "chain", "ip", "msp", "containers")
 timers = out("systemctl", "list-timers", "--all")
 assert "msp-backup.timer" in timers and "msp-update.timer" in timers, timers
 assert out("systemctl", "is-enabled", "msp-recover.service").strip() == "enabled"
