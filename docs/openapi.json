@@ -4677,6 +4677,205 @@
         }
       }
     },
+    "/api/v1/software": {
+      "get": {
+        "tags": [
+          "software"
+        ],
+        "summary": "The programs installed on a client's active Windows devices. Devices\nwithout a list are not in it: see `software-status`.",
+        "operationId": "list_software",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "The client.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same client.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of programs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoftwarePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid client, limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/software-status": {
+      "get": {
+        "tags": [
+          "software"
+        ],
+        "summary": "Per active Windows device, whether its programs are known. Devices whose\nagent never listed them have a null `checked_at`.",
+        "operationId": "software_status",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Only devices of this client.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "description": "Only devices at this site.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same filters.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoftwareStatusPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/technicians/me/credentials": {
       "get": {
         "tags": [
@@ -8789,6 +8988,144 @@
           "reason": {
             "type": "string",
             "description": "Why it cannot run the action (platform or agent version)."
+          }
+        }
+      },
+      "SoftwareItem": {
+        "type": "object",
+        "description": "A program and the devices that have it.",
+        "required": [
+          "name",
+          "device_ids"
+        ],
+        "properties": {
+          "device_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Active devices of the client that have this name, version and publisher."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name as Windows shows it."
+          },
+          "publisher": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Publisher as the program states it; null when it does not."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Version as the program states it; null when it does not."
+          }
+        }
+      },
+      "SoftwarePage": {
+        "type": "object",
+        "description": "A page of programs.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SoftwareItem"
+            },
+            "description": "Each different name, version and publisher once. The order is stable\nbut not alphabetical."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
+          }
+        }
+      },
+      "SoftwareStatusItem": {
+        "type": "object",
+        "description": "How recent and complete the program list of one device is.",
+        "required": [
+          "device_id",
+          "client_id",
+          "site_id",
+          "hostname"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the list was read (RFC 3339); null means never."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the list could not be read."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Hostname."
+          },
+          "incomplete": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Some programs are missing from the list, so it cannot show that a\nprogram is absent. Null when it was never read."
+          },
+          "programs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many programs are listed; null when there is no list."
+          },
+          "site_id": {
+            "type": "string",
+            "description": "Site."
+          }
+        }
+      },
+      "SoftwareStatusPage": {
+        "type": "object",
+        "description": "A page of list states.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SoftwareStatusItem"
+            },
+            "description": "Active Windows devices, ordered by id."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
           }
         }
       },

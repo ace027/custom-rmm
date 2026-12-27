@@ -7,8 +7,9 @@
 //! failure and drains at once when the connection comes back. Ingest dedupes
 //! by `msg_id`, so a re-publish after a lost ack is harmless.
 //!
-//! Security settings go the same way from their own task ([`security_loop`]):
-//! reading them can take a minute, which must not delay a heartbeat.
+//! Security settings and installed programs go the same way, each from its own
+//! task ([`watch_loop`]): reading them can take a minute, which must not delay
+//! a heartbeat.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,6 +20,7 @@ use rand::TryRng;
 use rmm_platform::Platform;
 use rmm_platform::collect::{self, InventoryFacts};
 use rmm_proto::security::{KIND_SECURITY, SecurityChecks, SecurityReport};
+use rmm_proto::software::{self, KIND_SOFTWARE, SoftwareReport};
 use rmm_proto::telemetry::{
     self, Heartbeat, Inventory, KIND_HEARTBEAT, KIND_INVENTORY, KIND_METRIC, MetricBatch,
     SCHEMA_VERSION, Sample, TelemetryError,
@@ -44,6 +46,14 @@ const SEC_CHECK: Duration = Duration::from_secs(60 * 60);
 /// Wait before the first security check, so that services which start late
 /// (Windows Security Center) can answer after a boot.
 const SEC_FIRST: Duration = Duration::from_secs(2 * 60);
+/// How often the installed programs are re-checked for changes.
+const SOFT_CHECK: Duration = Duration::from_secs(6 * 60 * 60);
+/// Wait before the first look at the installed programs, after the security
+/// settings.
+const SOFT_FIRST: Duration = Duration::from_secs(3 * 60);
+/// An unchanged program list is sent again after this long: a list sent before
+/// the device was approved, or to an older server, was not stored.
+const SOFT_RESEND: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Smallest accepted interval from the environment.
 const MIN_INTERVAL_S: f64 = 0.01;
 /// Largest accepted interval from the environment (one day).
@@ -171,27 +181,37 @@ impl Intervals {
 
     /// Cadence of the security settings: first check, later checks and forced
     /// re-send, which follows the inventory's.
-    pub fn security(&self) -> SecurityCadence {
-        SecurityCadence {
+    pub fn security(&self) -> WatchCadence {
+        WatchCadence {
             first: self.inv.min(SEC_FIRST),
             check: self.inv.min(SEC_CHECK),
             resend: self.inv,
         }
     }
+
+    /// Cadence of the installed programs.
+    pub fn software(&self) -> WatchCadence {
+        WatchCadence {
+            first: self.inv.min(SOFT_FIRST),
+            check: self.inv.min(SOFT_CHECK),
+            resend: SOFT_RESEND,
+        }
+    }
 }
 
-/// When [`security_loop`] checks and sends.
+/// When [`watch_loop`] checks and sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SecurityCadence {
+pub struct WatchCadence {
     /// Wait before the first check.
     pub first: Duration,
     /// Period of the change check.
     pub check: Duration,
-    /// Unchanged settings are sent again after this long.
+    /// An unchanged value is sent again after this long.
     pub resend: Duration,
 }
 
-/// Telemetry subject for this identity and kind (`hb`, `inv`, `metric`, `sec`).
+/// Telemetry subject for this identity and kind (`hb`, `inv`, `metric`, `sec`,
+/// `soft`).
 pub fn subject(identity: &Identity, kind: &str) -> String {
     rmm_proto::subjects::telemetry(
         &identity.client_id.to_string(),
@@ -270,19 +290,22 @@ pub fn build_batch(samples: Vec<(String, f64)>) -> Option<MetricBatch> {
     })
 }
 
-/// Read the security settings and send them when they changed, when `resend`
-/// has passed or when `forced` is notified, until `shutdown`. Ends at once on
-/// a platform without settings to read (`collect` returns `None`). `send`
-/// returns whether the report is queued; if not, the next check tries again.
-pub async fn security_loop<C, S, F>(
+/// Read `what` and send it when its hash changed, when `resend` has passed or
+/// when `forced` is notified, until `shutdown`. Ends at once on a platform
+/// without it (`collect` returns `None`). `send` returns whether the report is
+/// queued; if not, the next check tries again.
+pub async fn watch_loop<T, C, S, F>(
+    what: &'static str,
     collect: C,
+    hash: fn(&T) -> [u8; 32],
     send: S,
-    cadence: SecurityCadence,
+    cadence: WatchCadence,
     forced: Arc<Notify>,
     shutdown: CancellationToken,
 ) where
-    C: Fn() -> Option<SecurityChecks> + Clone + Send + 'static,
-    S: Fn(SecurityReport) -> F,
+    T: Send + 'static,
+    C: Fn() -> Option<T> + Clone + Send + 'static,
+    S: Fn(T) -> F,
     F: Future<Output = bool>,
 {
     let mut last: Option<([u8; 32], Instant)> = None;
@@ -300,27 +323,21 @@ pub async fn security_loop<C, S, F>(
         std::thread::spawn(move || {
             let _ = tx.send(read());
         });
-        let checks = tokio::select! {
+        let value = tokio::select! {
             () = shutdown.cancelled() => return,
-            checks = rx => checks,
+            value = rx => value,
         };
-        match checks {
+        match value {
             Ok(None) => return,
-            Ok(Some(checks)) => {
-                let hash = checks.hash();
+            Ok(Some(value)) => {
+                let hash = hash(&value);
                 let due =
                     now || last.is_none_or(|(h, at)| h != hash || at.elapsed() >= cadence.resend);
-                let report = SecurityReport {
-                    v: SCHEMA_VERSION,
-                    msg_id: Uuid::now_v7(),
-                    sent_at: now_ms(),
-                    checks,
-                };
-                if due && send(report).await {
+                if due && send(value).await {
                     last = Some((hash, Instant::now()));
                 }
             }
-            Err(_) => tracing::warn!("reading the security settings failed"),
+            Err(_) => tracing::warn!("reading the {what} failed"),
         }
         next = Instant::now() + jitter(cadence.check);
     }
@@ -507,6 +524,20 @@ impl Publisher {
         }
     }
 
+    /// Encode and queue a report. Returns whether it is stored.
+    async fn report(&self, subject: String, msg_id: Uuid, report: &impl serde::Serialize) -> bool {
+        match telemetry::encode(report) {
+            Ok(bytes) => {
+                self.enqueue(subject, PRIORITY_INVENTORY, msg_id, bytes)
+                    .await
+            }
+            Err(e) => {
+                tracing::warn!("encoding a report for {subject} failed: {e}");
+                false
+            }
+        }
+    }
+
     /// Queue a message in the encrypted outbox and wake the drain task.
     /// Returns whether it is stored.
     async fn enqueue(&self, subject: String, priority: u8, msg_id: Uuid, payload: Vec<u8>) -> bool {
@@ -539,7 +570,8 @@ impl Publisher {
     }
 }
 
-/// Publish heartbeat, metrics, inventory and security settings until `shutdown` is cancelled.
+/// Publish heartbeat, metrics, inventory, security settings and installed
+/// programs until `shutdown` is cancelled.
 /// Metrics and inventory go through `store`'s outbox; `reconnect` must be
 /// notified whenever the NATS connection (re)connects. Publish errors are
 /// logged and never end the loop.
@@ -604,27 +636,51 @@ pub async fn run_telemetry_with_health(
     tokio::spawn({
         let publisher = Arc::clone(&publisher);
         let subject = subject(identity, KIND_SECURITY);
-        let send = move |report: SecurityReport| {
+        let send = move |checks: SecurityChecks| {
             let (publisher, subject) = (Arc::clone(&publisher), subject.clone());
             async move {
-                match telemetry::encode(&report) {
-                    Ok(bytes) => {
-                        publisher
-                            .enqueue(subject, PRIORITY_INVENTORY, report.msg_id, bytes)
-                            .await
-                    }
-                    Err(e) => {
-                        tracing::warn!("security settings encode failed: {e}");
-                        false
-                    }
-                }
+                let report = SecurityReport {
+                    v: SCHEMA_VERSION,
+                    msg_id: Uuid::now_v7(),
+                    sent_at: now_ms(),
+                    checks,
+                };
+                publisher.report(subject, report.msg_id, &report).await
             }
         };
-        security_loop(
+        watch_loop(
+            "security settings",
             rmm_platform::security::collect,
+            SecurityChecks::hash,
             send,
             intervals.security(),
             Arc::clone(&sec_now),
+            shutdown.clone(),
+        )
+    });
+    let soft_now = Arc::new(Notify::new());
+    tokio::spawn({
+        let publisher = Arc::clone(&publisher);
+        let subject = subject(identity, KIND_SOFTWARE);
+        let send = move |list| {
+            let (publisher, subject) = (Arc::clone(&publisher), subject.clone());
+            async move {
+                let report = SoftwareReport {
+                    v: SCHEMA_VERSION,
+                    msg_id: Uuid::now_v7(),
+                    sent_at: now_ms(),
+                    list,
+                };
+                publisher.report(subject, report.msg_id, &report).await
+            }
+        };
+        watch_loop(
+            "installed programs",
+            rmm_platform::software::collect,
+            software::hash,
+            send,
+            intervals.software(),
+            Arc::clone(&soft_now),
             shutdown.clone(),
         )
     });
@@ -681,6 +737,7 @@ pub async fn run_telemetry_with_health(
                     deferred = None;
                     trigger.mark_collected(now);
                     sec_now.notify_one();
+                    soft_now.notify_one();
                     send_inventory(&platform, &publisher, &inv_subject, &mut last_inv, None).await;
                 } else {
                     // Too soon after a collection: run it once the window ends.
@@ -694,6 +751,7 @@ pub async fn run_telemetry_with_health(
                     deferred = None;
                     trigger.mark_collected(now);
                     sec_now.notify_one();
+                    soft_now.notify_one();
                     send_inventory(&platform, &publisher, &inv_subject, &mut last_inv, None).await;
                 } else {
                     deferred = Some(trigger.next_allowed(now));
@@ -784,7 +842,7 @@ mod tests {
         }
     }
 
-    const CADENCE: SecurityCadence = SecurityCadence {
+    const CADENCE: WatchCadence = WatchCadence {
         first: Duration::from_millis(10),
         check: Duration::from_millis(10),
         resend: Duration::from_secs(3600),
@@ -804,26 +862,28 @@ mod tests {
                 Some(checks(uac.load(Ordering::SeqCst)))
             }
         };
-        let send = move |r: SecurityReport| {
-            let ok = tx.send(r).is_ok();
+        let send = move |c: SecurityChecks| {
+            let ok = tx.send(c).is_ok();
             async move { ok }
         };
-        let task = tokio::spawn(security_loop(
+        let task = tokio::spawn(watch_loop(
+            "settings",
             collect,
+            SecurityChecks::hash,
             send,
             CADENCE,
             Arc::clone(&forced),
             stop.clone(),
         ));
-        assert_eq!(rx.recv().await.expect("first").checks, checks(true));
+        assert_eq!(rx.recv().await.expect("first"), checks(true));
         while reads.load(Ordering::SeqCst) < 5 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         assert!(rx.try_recv().is_err(), "unchanged settings are not sent");
         forced.notify_one();
-        assert_eq!(rx.recv().await.expect("forced").checks, checks(true));
+        assert_eq!(rx.recv().await.expect("forced"), checks(true));
         uac.store(false, Ordering::SeqCst);
-        assert_eq!(rx.recv().await.expect("changed").checks, checks(false));
+        assert_eq!(rx.recv().await.expect("changed"), checks(false));
         stop.cancel();
         task.await.expect("task");
     }
@@ -831,8 +891,10 @@ mod tests {
     #[tokio::test]
     async fn a_platform_without_settings_ends_the_loop() {
         let never = |_| async { panic!("nothing to send") };
-        security_loop(
-            || None,
+        watch_loop(
+            "nothing",
+            || None::<SecurityChecks>,
+            SecurityChecks::hash,
             never,
             CADENCE,
             Arc::new(Notify::new()),

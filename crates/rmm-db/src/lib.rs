@@ -16,6 +16,7 @@ pub mod repo;
 pub mod scope;
 pub mod security;
 pub mod shell;
+pub mod software;
 pub mod telemetry;
 pub mod webhooks;
 

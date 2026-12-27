@@ -53,5 +53,6 @@ GitHub Actions runs lint, Windows cross-compilation, Linux tests and native Wind
 - Production deployment: [docs/runbooks/deployment.md](docs/runbooks/deployment.md)
 - Missing updates and patching: [docs/patching.md](docs/patching.md)
 - Security settings per device: [docs/security-status.md](docs/security-status.md)
+- Installed programs per device: [docs/installed-programs.md](docs/installed-programs.md)
 - Product spec: [docs/spec.md](docs/spec.md)
 - Phase 1 design: [.planning/explorations/2026-10-31-rmm-backend-phase1-design.md](.planning/explorations/2026-10-31-rmm-backend-phase1-design.md)

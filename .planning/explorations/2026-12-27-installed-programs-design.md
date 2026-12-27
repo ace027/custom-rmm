@@ -28,11 +28,13 @@ So this is a new collection. It repeats no scan that already runs.
 
 | Limit | Value |
 | --- | --- |
-| Programs per device | 1,000; more sets `truncated` |
+| Programs per device | 1,000; more sets `incomplete` |
 | Name, version, publisher | 256, 64 and 128 characters, control characters removed |
-| Whole list | 256 KiB; more is cut and sets `truncated` |
+| Whole list | 256 KiB; more is cut and sets `incomplete` |
 
-A truncated list can prove that a program is there, never that it is not.
+`incomplete` is also set when some entries could not be read.
+
+An incomplete list can prove that a program is there, never that it is not.
 
 ## When it is sent
 
@@ -46,9 +48,9 @@ Between reports the last list stands for as long as the device checks in. An old
 
 ## Server
 
-- Migration: `tenant.device_software`, one row per device: `device_id`, `client_id`, `checked_at`, `programs` (jsonb, null when it could not be read), `error`, `truncated`. Row level security like `device_security`. An older report never replaces a newer one.
+- Migration: `tenant.device_software`, one row per device: `device_id`, `client_id`, `checked_at`, `programs` (jsonb, null when it could not be read), `error`, `incomplete`. Row level security like `device_security`. An older report never replaces a newer one.
 - `GET /api/v1/software?client_id=`: each different name, version and publisher once, with the ids of the devices that have it. Paged. A client's PCs mostly share programs, so this is far smaller than a list per device.
-- `GET /api/v1/software-status?client_id=`: per active Windows device, when the list was read, the error, and whether it was cut. A null time means never.
+- `GET /api/v1/software-status?client_id=`: per active Windows device, when the list was read, the error, and whether some programs are missing. A null time means never.
 - Both take the roles and client scope of `security-status`. No webhook.
 
 A list of outdated programs helps an attacker, so it stays out of logs and of the client portal.

@@ -1,7 +1,7 @@
 //! The `ingest` subcommand: telemetry from JetStream into Postgres.
 //!
 //! Agents publish to `telemetry.<client>.<agent>.<kind>` (kinds `hb`, `inv`,
-//! `metric`, `patch`, `sec`); authd's per-agent JWT makes that subject unforgeable, so the
+//! `metric`, `patch`, `sec`, `soft`); authd's per-agent JWT makes that subject unforgeable, so the
 //! client and agent ids come only from the subject and payloads carry none.
 //! Ingest owns the `TELEM` stream and the durable pull consumer `ingest`,
 //! fetches batches of up to 500 messages or 1 s, and writes each batch in one
@@ -38,9 +38,11 @@ use rmm_db::patch::{self, ScanUpdate};
 use rmm_db::repo::Tx;
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::security;
+use rmm_db::software;
 use rmm_db::telemetry::{self, AgentTelemetryRow, InventoryUpdate, MetricRow};
 use rmm_proto::patch::PatchScan;
 use rmm_proto::security::SecurityReport;
+use rmm_proto::software::SoftwareReport;
 use rmm_proto::telemetry::{
     Heartbeat, Inventory, MetricBatch, SCHEMA_VERSION, decode as decode_payload,
 };
@@ -96,11 +98,13 @@ pub enum Kind {
     Patch,
     /// Security settings.
     Sec,
+    /// Installed programs.
+    Soft,
 }
 
 /// Split `telemetry.<client>.<agent>.<kind>` into its parts. Exactly four
 /// tokens, both ids valid UUIDs, kind one of `hb`, `inv`, `metric`, `patch`,
-/// `sec`.
+/// `sec`, `soft`.
 pub fn parse_subject(subject: &str) -> Option<(Uuid, Uuid, Kind)> {
     let mut tokens = subject.split('.');
     if tokens.next()? != "telemetry" {
@@ -115,6 +119,7 @@ pub fn parse_subject(subject: &str) -> Option<(Uuid, Uuid, Kind)> {
         "metric" => Kind::Metric,
         "patch" => Kind::Patch,
         "sec" => Kind::Sec,
+        "soft" => Kind::Soft,
         _ => return None,
     };
     if tokens.next().is_some() {
@@ -213,6 +218,8 @@ pub struct Stats {
     pub patch_scans: AtomicU64,
     /// Security reports stored.
     pub security_reports: AtomicU64,
+    /// Program lists stored.
+    pub software_reports: AtomicU64,
     /// Metric rows inserted.
     pub metric_rows: AtomicU64,
     /// Samples dropped (too old, too new, not finite, bad name).
@@ -250,6 +257,7 @@ impl Stats {
             inventory_unchanged = Self::get(&self.inventory_unchanged),
             patch_scans = Self::get(&self.patch_scans),
             security_reports = Self::get(&self.security_reports),
+            software_reports = Self::get(&self.software_reports),
             metric_rows = Self::get(&self.metric_rows),
             samples_dropped = Self::get(&self.samples_dropped),
             bad_subject = Self::get(&self.bad_subject),
@@ -346,6 +354,7 @@ enum Parsed {
     Metric(MetricBatch),
     Patch(Box<PatchScan>),
     Sec(Box<SecurityReport>),
+    Soft(Box<SoftwareReport>),
 }
 
 impl Parsed {
@@ -357,6 +366,7 @@ impl Parsed {
             Self::Metric(m) => Some(m.msg_id),
             Self::Patch(p) => Some(p.msg_id),
             Self::Sec(r) => Some(r.msg_id),
+            Self::Soft(r) => Some(r.msg_id),
         }
     }
 }
@@ -419,6 +429,14 @@ fn decode_item(kind: Kind, payload: &[u8]) -> Option<Parsed> {
                 return None;
             }
             (r.v == SCHEMA_VERSION).then(|| Parsed::Sec(Box::new(r)))
+        }
+        Kind::Soft => {
+            let r: SoftwareReport = decode_payload(payload).ok()?;
+            if !r.is_valid() {
+                tracing::warn!("program list refused");
+                return None;
+            }
+            (r.v == SCHEMA_VERSION).then(|| Parsed::Soft(Box::new(r)))
         }
     }
 }
@@ -719,6 +737,7 @@ impl Processor {
         let mut duplicates = 0u64;
         let mut patch_scans = 0u64;
         let mut security_reports = 0u64;
+        let mut software_reports = 0u64;
         let (mut changed, mut unchanged) = (0u64, 0u64);
         for (it, agent) in valid {
             if let Some(id) = it.parsed.msg_id() {
@@ -794,6 +813,29 @@ impl Processor {
                         security_reports += 1;
                     }
                 }
+                Parsed::Soft(report) => {
+                    let (value, error) = (&report.list.value, &report.list.error);
+                    let list = software::NewList {
+                        programs: value
+                            .as_ref()
+                            .and_then(|l| serde_json::to_value(&l.programs).ok()),
+                        error: error.clone(),
+                        incomplete: value.as_ref().is_some_and(|l| l.incomplete),
+                    };
+                    // As above: a fast clock must not make later reports old.
+                    if let Some(t) = ms_to_time(report.sent_at.min(now_ms))
+                        && software::store(
+                            &mut tx,
+                            agent.client_id,
+                            agent.device_id,
+                            t.into(),
+                            &list,
+                        )
+                        .await?
+                    {
+                        software_reports += 1;
+                    }
+                }
             }
             verdicts.push((it.idx, true));
         }
@@ -808,6 +850,7 @@ impl Processor {
         add(&self.stats.inventory_unchanged, unchanged);
         add(&self.stats.patch_scans, patch_scans);
         add(&self.stats.security_reports, security_reports);
+        add(&self.stats.software_reports, software_reports);
         add(&self.stats.metric_rows, inserted);
         add(&self.stats.samples_dropped, dropped);
         add(&self.stats.duplicates, duplicates);
