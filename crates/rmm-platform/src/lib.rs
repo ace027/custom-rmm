@@ -6,6 +6,9 @@ pub mod fake;
 pub mod indicator;
 mod keystore;
 pub mod manage;
+pub mod process;
+#[cfg(unix)]
+mod process_unix;
 pub mod pty;
 pub mod quarantine;
 pub mod security;
@@ -24,6 +27,8 @@ mod macos;
 mod windows;
 #[cfg(target_os = "windows")]
 mod windows_manage;
+#[cfg(target_os = "windows")]
+mod windows_process;
 #[cfg(target_os = "windows")]
 mod windows_security;
 #[cfg(target_os = "windows")]
