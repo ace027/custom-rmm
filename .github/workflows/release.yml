@@ -39,7 +39,7 @@ jobs:
           docker save "rmm-server:$seq" | gzip >out/images.tar.gz
           git archive --format=tar.gz -o out/bundle.tar.gz HEAD:deploy
           git archive --format=tar.gz -o out/kit.tar.gz HEAD:server-kit
-          cp server-kit/install.sh server-kit/microsoft-setup.py out/
+          cp server-kit/install.sh server-kit/microsoft-setup.py server-kit/azure-setup.sh out/
           cd out
           SEQ=$seq python3 -I - <<'PY'
           import hashlib, json, os

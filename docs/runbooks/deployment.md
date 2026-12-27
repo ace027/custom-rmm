@@ -50,6 +50,21 @@ For an install without anyone present, put the answers in a JSON file and use `s
 
 Set `RMM_WEBAUTHN_AAGUIDS` and put the maker's attestation root in `/etc/msp/rmm/webauthn-root.pem` before technicians register security keys. Until then registration is off.
 
+### On Azure
+
+In [Azure Cloud Shell](https://shell.azure.com) (Bash), as Owner of the subscription:
+
+```sh
+curl -fsSLO https://github.com/ace027/custom-rmm/releases/latest/download/azure-setup.sh
+bash azure-setup.sh create rmm     # and once more with psa
+```
+
+**This costs money every month.** The script shows the server's list price and creates nothing until you type `create`. Then it makes the server and starts the installer on it.
+
+- Nothing can connect to the server except on 80 and 443, or not at all with a tunnel. SSH is open only for your session: `bash azure-setup.sh ssh rmm` opens it for your address and closes it when you leave.
+- Backups are also copied to a storage account. The server can add to it but not delete, and replaced versions are kept for 30 days. Backups there are deleted after 90 days.
+- To remove everything: `az group delete -n msp-rmm`. That deletes the backups too.
+
 ## Cloudflare tunnel
 
 The server connects out to Cloudflare, and Cloudflare passes visitors on through that connection. The setup asks for an API token, makes the tunnel and points your addresses at it. An address that is in use is replaced only after you confirm it.
