@@ -6,6 +6,9 @@
 //! message's UUIDv7, deletes a row only after its ack, backs off 1 s to 30 s on
 //! failure and drains at once when the connection comes back. Ingest dedupes
 //! by `msg_id`, so a re-publish after a lost ack is harmless.
+//!
+//! Security settings go the same way from their own task ([`security_loop`]):
+//! reading them can take a minute, which must not delay a heartbeat.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,6 +18,7 @@ use std::time::Duration;
 use rand::TryRng;
 use rmm_platform::Platform;
 use rmm_platform::collect::{self, InventoryFacts};
+use rmm_proto::security::{KIND_SECURITY, SecurityChecks, SecurityReport};
 use rmm_proto::telemetry::{
     self, Heartbeat, Inventory, KIND_HEARTBEAT, KIND_INVENTORY, KIND_METRIC, MetricBatch,
     SCHEMA_VERSION, Sample, TelemetryError,
@@ -35,6 +39,11 @@ const DEFAULT_METRIC: Duration = Duration::from_secs(60);
 const DEFAULT_INV: Duration = Duration::from_secs(6 * 60 * 60);
 /// How often the inventory is re-checked for changes.
 const INV_CHECK: Duration = Duration::from_secs(5 * 60);
+/// How often the security settings are re-checked for changes.
+const SEC_CHECK: Duration = Duration::from_secs(60 * 60);
+/// Wait before the first security check, so that services which start late
+/// (Windows Security Center) can answer after a boot.
+const SEC_FIRST: Duration = Duration::from_secs(2 * 60);
 /// Smallest accepted interval from the environment.
 const MIN_INTERVAL_S: f64 = 0.01;
 /// Largest accepted interval from the environment (one day).
@@ -159,9 +168,30 @@ impl Intervals {
     pub fn inv_check(&self) -> Duration {
         self.inv.min(INV_CHECK)
     }
+
+    /// Cadence of the security settings: first check, later checks and forced
+    /// re-send, which follows the inventory's.
+    pub fn security(&self) -> SecurityCadence {
+        SecurityCadence {
+            first: self.inv.min(SEC_FIRST),
+            check: self.inv.min(SEC_CHECK),
+            resend: self.inv,
+        }
+    }
 }
 
-/// Telemetry subject for this identity and kind (`hb`, `inv`, `metric`).
+/// When [`security_loop`] checks and sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecurityCadence {
+    /// Wait before the first check.
+    pub first: Duration,
+    /// Period of the change check.
+    pub check: Duration,
+    /// Unchanged settings are sent again after this long.
+    pub resend: Duration,
+}
+
+/// Telemetry subject for this identity and kind (`hb`, `inv`, `metric`, `sec`).
 pub fn subject(identity: &Identity, kind: &str) -> String {
     rmm_proto::subjects::telemetry(
         &identity.client_id.to_string(),
@@ -238,6 +268,62 @@ pub fn build_batch(samples: Vec<(String, f64)>) -> Option<MetricBatch> {
         sent_at: t,
         samples,
     })
+}
+
+/// Read the security settings and send them when they changed, when `resend`
+/// has passed or when `forced` is notified, until `shutdown`. Ends at once on
+/// a platform without settings to read (`collect` returns `None`). `send`
+/// returns whether the report is queued; if not, the next check tries again.
+pub async fn security_loop<C, S, F>(
+    collect: C,
+    send: S,
+    cadence: SecurityCadence,
+    forced: Arc<Notify>,
+    shutdown: CancellationToken,
+) where
+    C: Fn() -> Option<SecurityChecks> + Clone + Send + 'static,
+    S: Fn(SecurityReport) -> F,
+    F: Future<Output = bool>,
+{
+    let mut last: Option<([u8; 32], Instant)> = None;
+    let mut next = Instant::now() + jitter(cadence.first);
+    loop {
+        let now = tokio::select! {
+            () = shutdown.cancelled() => return,
+            () = forced.notified() => true,
+            () = tokio::time::sleep_until(next) => false,
+        };
+        // A thread of its own: the runtime would wait for a blocking task at
+        // shutdown, and a system service that hangs would then hang the agent.
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let read = collect.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(read());
+        });
+        let checks = tokio::select! {
+            () = shutdown.cancelled() => return,
+            checks = rx => checks,
+        };
+        match checks {
+            Ok(None) => return,
+            Ok(Some(checks)) => {
+                let hash = checks.hash();
+                let due =
+                    now || last.is_none_or(|(h, at)| h != hash || at.elapsed() >= cadence.resend);
+                let report = SecurityReport {
+                    v: SCHEMA_VERSION,
+                    msg_id: Uuid::now_v7(),
+                    sent_at: now_ms(),
+                    checks,
+                };
+                if due && send(report).await {
+                    last = Some((hash, Instant::now()));
+                }
+            }
+            Err(_) => tracing::warn!("reading the security settings failed"),
+        }
+        next = Instant::now() + jitter(cadence.check);
+    }
 }
 
 /// Where the drain task publishes queued messages (JetStream in production, a
@@ -453,7 +539,7 @@ impl Publisher {
     }
 }
 
-/// Publish heartbeat, metrics and inventory until `shutdown` is cancelled.
+/// Publish heartbeat, metrics, inventory and security settings until `shutdown` is cancelled.
 /// Metrics and inventory go through `store`'s outbox; `reconnect` must be
 /// notified whenever the NATS connection (re)connects. Publish errors are
 /// logged and never end the loop.
@@ -508,12 +594,40 @@ pub async fn run_telemetry_with_health(
         shutdown.clone(),
         (BACKOFF_MIN, BACKOFF_MAX),
     ));
-    let publisher = Publisher {
+    let publisher = Arc::new(Publisher {
         client,
         store,
         wake,
         dropped_seen: AtomicU64::new(0),
-    };
+    });
+    let sec_now = Arc::new(Notify::new());
+    tokio::spawn({
+        let publisher = Arc::clone(&publisher);
+        let subject = subject(identity, KIND_SECURITY);
+        let send = move |report: SecurityReport| {
+            let (publisher, subject) = (Arc::clone(&publisher), subject.clone());
+            async move {
+                match telemetry::encode(&report) {
+                    Ok(bytes) => {
+                        publisher
+                            .enqueue(subject, PRIORITY_INVENTORY, report.msg_id, bytes)
+                            .await
+                    }
+                    Err(e) => {
+                        tracing::warn!("security settings encode failed: {e}");
+                        false
+                    }
+                }
+            }
+        };
+        security_loop(
+            rmm_platform::security::collect,
+            send,
+            intervals.security(),
+            Arc::clone(&sec_now),
+            shutdown.clone(),
+        )
+    });
     let hb_subject = subject(identity, KIND_HEARTBEAT);
     let inv_subject = subject(identity, KIND_INVENTORY);
     let metric_subject = subject(identity, KIND_METRIC);
@@ -566,6 +680,7 @@ pub async fn run_telemetry_with_health(
                 if trigger.should_collect(now) {
                     deferred = None;
                     trigger.mark_collected(now);
+                    sec_now.notify_one();
                     send_inventory(&platform, &publisher, &inv_subject, &mut last_inv, None).await;
                 } else {
                     // Too soon after a collection: run it once the window ends.
@@ -578,6 +693,7 @@ pub async fn run_telemetry_with_health(
                 if trigger.should_collect(now) {
                     deferred = None;
                     trigger.mark_collected(now);
+                    sec_now.notify_one();
                     send_inventory(&platform, &publisher, &inv_subject, &mut last_inv, None).await;
                 } else {
                     deferred = Some(trigger.next_allowed(now));
@@ -652,6 +768,77 @@ mod tests {
         t.mark_collected(t0);
         assert!(!t.should_collect(t0 + Duration::from_secs(59)));
         assert!(t.should_collect(t0 + Duration::from_secs(60)));
+    }
+
+    fn checks(uac: bool) -> SecurityChecks {
+        SecurityChecks {
+            encryption: Err("x".into()).into(),
+            tpm: Err("x".into()).into(),
+            secure_boot: Err("x".into()).into(),
+            antivirus: Err("x".into()).into(),
+            firewall: Err("x".into()).into(),
+            administrators: Err("x".into()).into(),
+            remote_desktop: Err("x".into()).into(),
+            smb1: Err("x".into()).into(),
+            uac: Ok(uac).into(),
+        }
+    }
+
+    const CADENCE: SecurityCadence = SecurityCadence {
+        first: Duration::from_millis(10),
+        check: Duration::from_millis(10),
+        resend: Duration::from_secs(3600),
+    };
+
+    #[tokio::test]
+    async fn security_settings_are_sent_on_change_and_on_demand() {
+        let uac = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let reads = Arc::new(AtomicU64::new(0));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let forced = Arc::new(Notify::new());
+        let stop = CancellationToken::new();
+        let collect = {
+            let (uac, reads) = (Arc::clone(&uac), Arc::clone(&reads));
+            move || {
+                reads.fetch_add(1, Ordering::SeqCst);
+                Some(checks(uac.load(Ordering::SeqCst)))
+            }
+        };
+        let send = move |r: SecurityReport| {
+            let ok = tx.send(r).is_ok();
+            async move { ok }
+        };
+        let task = tokio::spawn(security_loop(
+            collect,
+            send,
+            CADENCE,
+            Arc::clone(&forced),
+            stop.clone(),
+        ));
+        assert_eq!(rx.recv().await.expect("first").checks, checks(true));
+        while reads.load(Ordering::SeqCst) < 5 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(rx.try_recv().is_err(), "unchanged settings are not sent");
+        forced.notify_one();
+        assert_eq!(rx.recv().await.expect("forced").checks, checks(true));
+        uac.store(false, Ordering::SeqCst);
+        assert_eq!(rx.recv().await.expect("changed").checks, checks(false));
+        stop.cancel();
+        task.await.expect("task");
+    }
+
+    #[tokio::test]
+    async fn a_platform_without_settings_ends_the_loop() {
+        let never = |_| async { panic!("nothing to send") };
+        security_loop(
+            || None,
+            never,
+            CADENCE,
+            Arc::new(Notify::new()),
+            CancellationToken::new(),
+        )
+        .await;
     }
 
     #[test]

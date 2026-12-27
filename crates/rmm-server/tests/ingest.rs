@@ -71,6 +71,10 @@ fn parses_a_valid_subject() {
         parse_subject(&subject(c, a, "patchrun")),
         Some((c, a, Kind::PatchRun))
     );
+    assert_eq!(
+        parse_subject(&subject(c, a, "sec")),
+        Some((c, a, Kind::Sec))
+    );
 }
 
 #[test]
@@ -924,5 +928,53 @@ fn an_installation_report_finishes_the_run_of_its_agent_only() {
         let run = patch_run::list(&mut tx, &f).await.unwrap().remove(0);
         assert_eq!((run.status.as_str(), run.installed), ("succeeded", 1));
         assert_eq!(run.restart.as_deref(), Some("pending"));
+    });
+}
+
+#[test]
+fn a_security_report_is_stored_once_and_a_bad_one_is_refused() {
+    use rmm_proto::security::{Check, SecurityChecks, SecurityReport};
+    let Some(url) = database_url() else { return };
+    fn unread<T>() -> Check<T> {
+        Err("cannot ask".to_owned()).into()
+    }
+    let report = SecurityReport {
+        v: SCHEMA_VERSION,
+        msg_id: Uuid::now_v7(),
+        // A fast clock must not make the next report look old.
+        sent_at: now_ms() + 3_600_000,
+        checks: SecurityChecks {
+            encryption: unread(),
+            tpm: unread(),
+            secure_boot: unread(),
+            antivirus: unread(),
+            firewall: unread(),
+            administrators: unread(),
+            remote_desktop: unread(),
+            smb1: unread(),
+            uac: Ok(true).into(),
+        },
+    };
+    block(async {
+        let s = seed(&url).await;
+        let p = processor(&url).await;
+        let subj = subject(s.client, s.agent, "sec");
+        let bytes = encode(&report).unwrap();
+        assert_eq!(send(&p, &subj, &bytes).await, acked());
+        assert_eq!(send(&p, &subj, &bytes).await, acked());
+        assert_eq!(Stats::get(&p.stats.security_reports), 1);
+        assert_eq!(Stats::get(&p.stats.duplicates), 1);
+
+        let mut bad = report.clone();
+        bad.msg_id = Uuid::now_v7();
+        bad.checks.smb1.error = Some("nul\0".into());
+        assert_eq!(send(&p, &subj, &encode(&bad).unwrap()).await, termed());
+
+        let mut newer = report.clone();
+        newer.msg_id = Uuid::now_v7();
+        newer.sent_at = now_ms();
+        newer.checks.uac = Ok(false).into();
+        assert_eq!(send(&p, &subj, &encode(&newer).unwrap()).await, acked());
+        assert_eq!(Stats::get(&p.stats.security_reports), 2);
     });
 }

@@ -55,7 +55,7 @@ fn os_err(what: &str, e: impl std::fmt::Display) -> PlatformError {
 }
 
 /// Read a REG_SZ value under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion`.
-fn registry_string(name: PCWSTR) -> Option<String> {
+pub(crate) fn registry_string(name: PCWSTR) -> Option<String> {
     let key = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
     let mut bytes: u32 = 0;
     // SAFETY: a null data pointer asks for the required size in `bytes`, which
@@ -98,7 +98,7 @@ fn registry_string(name: PCWSTR) -> Option<String> {
 }
 
 /// Frees a buffer allocated by the CryptoAPI / SDDL conversion on drop.
-struct LocalBuf(*mut c_void);
+pub(crate) struct LocalBuf(pub(crate) *mut c_void);
 
 impl Drop for LocalBuf {
     fn drop(&mut self) {
