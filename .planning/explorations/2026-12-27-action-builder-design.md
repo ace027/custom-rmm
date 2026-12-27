@@ -36,14 +36,15 @@ Remote shells do use browser approval. The difference is reach: a shell grant co
 4. **Sign.** The admin runs `rmm-sign review --request <file> --backend card --out <file>`, reads the action, types `yes`, enters the PIN and touches the key.
 5. **Publish.** The admin uploads the signed file on the same PSA page, through the existing `PUT /api/v1/catalog`. The RMM verifies the signature and marks the matching draft published.
 
-Draft states: `draft` -> `submitted` -> `published`. Withdrawing or rejecting a submitted draft returns it to `draft`, and a rejection carries a reason. Only a `draft` can be edited. Editing a published action creates a new draft; signed definitions never change.
+Draft states: `draft` -> `submitted` -> `published`. Withdrawing or rejecting a submitted draft returns it to `draft`, and a rejection carries a reason. Only a `draft` can be edited. Only one draft per action id can be submitted at a time; a second submit answers 409. This stops two drafts from getting the same version and one being refused only after it was signed. Editing a published action creates a new draft; signed definitions never change.
 
 ## Signing tool
 
 Treat the request file as hostile, because a compromised server could have written it. `rmm-sign review` must:
 
-- **Decode the bytes it will sign** and show those. It never shows a description supplied by the server. It runs the same `validate_definition` as today.
-- **Verify the previous version before diffing.** The file carries the previous signed envelope and the trust manifest. The tool checks both against root keys pinned on the admin's computer, and checks that the action id matches and the version is lower. If anything fails, it shows the full action with a warning instead of a diff. Today's `--prev` only decodes the file, so a forged "previous" version could hide a malicious line from the diff.
+- **Always show the full action**, decoded from the bytes it will sign. It never shows a description supplied by the server. It runs the same `validate_definition` as today.
+- **Add a diff only as an extra**, after the full action, and name the version it compares with. The server picks that version, so even a genuine one could be an older action revoked for a harmful line, which the diff would then show as unchanged or not at all.
+- **Verify the previous version before diffing.** The file carries the previous signed envelope and the trust manifest. The tool checks both against root keys pinned on the admin's computer, and checks that the action id matches and the version is lower. If anything fails, it shows a warning and no diff. Today's `--prev` only decodes the file and never checks its signature.
 - **Remember the highest manifest sequence it has seen**, so a server cannot replay an old manifest in which a revoked key is still valid.
 - **Show scripts as readable text**, with real line breaks and line numbers. Today a script would print as one escaped JSON line. Control characters and Unicode direction overrides are shown as visible escapes.
 - **Always ask.** `review` has no `--yes` option.
@@ -75,7 +76,7 @@ All routes need `RMM.Admin` on a user token, so the PSA app identity cannot call
 
 ## Definition format changes
 
-**Platform.** Add `platforms`, a list of `windows`, `linux` and `macos`. The agent refuses a definition that does not list its own platform. New drafts must set it. If the field is empty it must be **left out of the encoding**: the agent and server re-encode a definition and compare bytes, so writing an empty list would invalidate every definition already signed.
+**Platform.** Add `platforms`, a list of `windows`, `linux` and `macos`. When the field is present, the agent refuses a definition that does not list its own platform. When it is missing, there is no platform check, so every definition signed so far keeps running as it does today. New drafts must set it. An empty list must be **left out of the encoding**: the agent and server re-encode a definition and compare bytes, so writing an empty list would invalidate every definition already signed.
 
 **Scripts.** Add one block, `script.run`, in a new capability group `script`.
 
@@ -126,17 +127,19 @@ Notes for the PSA build:
 
 Each stage is a separate PR or phase and is useful alone.
 
-1. **Drafts and signing:** the migration, the API, `rmm-sign review`, and the duplicate-version check. Works with today's six blocks and needs no agent release. The PSA page can start here.
+1. **Drafts and signing:** the migration, the API, `rmm-sign review`, the duplicate-version check, and the layering check for the server crates. Works with today's six blocks and needs no agent release. The PSA page can start here.
 2. **Platforms:** the new field, and the checks before running. Needs an agent release.
 3. **Scripts:** `script.run`. Needs an agent release, then a root-signed manifest to turn it on.
 4. **Optional signing helper:** a small desktop program, separate from `rmm-sign`, that signs the admin in with Entra, fetches submitted drafts and uploads the result. It removes the file download and upload. The PIN, the touch and the review stay.
 
 ## Acceptance checks
 
-- No server process, image or secret contains a catalog key, and `rmm-server` still does not enable signing code (`rmm-trust` feature `sign`).
+- No server process, image or secret contains a catalog key, and `rmm-server` still does not enable signing code (`rmm-trust` feature `sign`). Stage 1 adds `rmm-db`, `rmm-api` and `rmm-server` to that check in `scripts/check-layering.sh`, which covers only the agent crates today.
 - A draft that was never signed cannot run on any device.
 - A request file changed after submit is shown as changed content by `rmm-sign review`, and its signature does not publish the original draft.
 - A forged "previous" version is refused as a diff base.
-- Every definition signed before the `platforms` change still verifies, byte for byte.
+- With a genuine but revoked previous version that shares a harmful line with the draft, `rmm-sign review` still shows that line in the full action.
+- Submitting a second draft of the same action answers 409.
+- Every definition signed before the `platforms` change still verifies, byte for byte, and still runs on an updated agent.
 - A script whose text comes from a parameter is rejected by the validator on the server, in `rmm-sign` and on the agent.
 - `script.run` is rejected by an agent whose manifest does not list `script`.
