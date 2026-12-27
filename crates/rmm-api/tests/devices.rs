@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::types::Uuid;
+use sqlx::types::chrono::DateTime;
 use tower::ServiceExt;
 
 const AUD: &str = "api://rmm-test";
@@ -507,6 +508,138 @@ async fn auth_is_enforced(pool: PgPool) {
     )
     .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+}
+
+/// Every field of the stored document, so a route that drops one fails.
+fn security_checks() -> rmm_proto::security::SecurityChecks {
+    use rmm_proto::security::*;
+    let product = Product {
+        name: "Windows Defender".into(),
+        enabled: true,
+        up_to_date: Some(true),
+        definitions_age_days: Some(3),
+    };
+    SecurityChecks {
+        encryption: Ok(Encryption {
+            protected: false,
+            state: Some(EncryptionState::Encrypted),
+        })
+        .into(),
+        tpm: Ok(Tpm {
+            present: true,
+            version: Some("2.0".into()),
+        })
+        .into(),
+        secure_boot: Ok(true).into(),
+        antivirus: Ok(Antivirus {
+            source: AntivirusSource::SecurityCenter,
+            products: vec![product.clone()],
+        })
+        .into(),
+        firewall: Ok(Firewall {
+            domain: true,
+            private: true,
+            public: false,
+            other_products: Some(vec![product]),
+        })
+        .into(),
+        administrators: Ok(Administrators {
+            members: vec![Member {
+                sid: "S-1-5-21-1-2-3-500".into(),
+                name: Some("PC\\Administrator".into()),
+                kind: MemberKind::User,
+                disabled: Some(true),
+            }],
+            truncated: true,
+        })
+        .into(),
+        remote_desktop: Ok(RemoteDesktop {
+            enabled: true,
+            nla_required: Some(false),
+        })
+        .into(),
+        smb1: Err("the file server does not say".into()).into(),
+        uac: Ok(false).into(),
+    }
+}
+
+async fn store_security(ctx: &Ctx, client: Uuid, device: Uuid, secs: i64, doc: &Value) -> bool {
+    let mut tx = begin_scoped(&ctx.pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    // The role ingest writes with, so its grants are covered.
+    sqlx::query("set local role rmm_ingest")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let at = DateTime::from_timestamp(1_765_000_000 + secs, 0).unwrap();
+    let stored = rmm_db::security::store(&mut tx, client, device, at, doc)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    stored
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn security_status_lists_windows_devices(pool: PgPool) {
+    let ctx = setup(pool).await;
+    // Everything but one device of A runs Windows.
+    sqlx::query("update tenant.device set os_family = 'windows' where id <> $1")
+        .bind(ctx.dev_a[0])
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let doc = serde_json::to_value(security_checks()).unwrap();
+    let (a, dev) = (ctx.a, ctx.dev_a[1]);
+    assert!(store_security(&ctx, a, dev, 60, &json!({"uac": {"value": true}})).await);
+    assert!(store_security(&ctx, a, dev, 120, &doc).await);
+    assert!(!store_security(&ctx, a, dev, 0, &json!({})).await, "older");
+    assert!(store_security(&ctx, ctx.b, ctx.dev_b[0], 0, &json!({})).await);
+
+    let mut seen = Vec::new();
+    let mut path = "/api/v1/security-status?limit=2".to_owned();
+    loop {
+        let (st, v) = get(&ctx, &path, Some(admin())).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        seen.extend(v["items"].as_array().unwrap().clone());
+        match v["next_cursor"].as_str() {
+            Some(n) => path = format!("/api/v1/security-status?limit=2&cursor={n}"),
+            None => break,
+        }
+    }
+    assert_eq!(seen.len(), 5, "the Linux device is left out");
+    let of = |id: Uuid| {
+        seen.iter()
+            .find(|i| i["device_id"] == id.to_string())
+            .unwrap()
+    };
+    assert_eq!(of(dev)["checks"], doc);
+    assert!(of(dev)["checked_at"].is_string());
+    // Never reported, and reported without a setting: neither reads as "off".
+    let never = of(ctx.dev_a[2]);
+    assert_eq!(
+        (&never["checked_at"], &never["checks"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(of(ctx.dev_b[0])["checks"]["uac"]["value"], Value::Null);
+
+    // A technician sees assigned clients, the integration linked ones.
+    let expect = [(tech(), 2), (app(), 4)];
+    for (auth, count) in expect {
+        let (st, v) = get(&ctx, "/api/v1/security-status", Some(auth)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["items"].as_array().unwrap().len(), count, "{v}");
+    }
+    let one = format!("/api/v1/security-status?client_id={}", ctx.b);
+    let (_, v) = get(&ctx, &one, Some(admin())).await;
+    assert_eq!(v["items"].as_array().unwrap().len(), 2);
+    let (_, v) = get(&ctx, &one, Some(tech())).await;
+    assert_eq!(v["items"], json!([]));
+
+    let (st, _) = get(&ctx, "/api/v1/security-status?limit=0", Some(admin())).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = get(&ctx, "/api/v1/security-status", None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----

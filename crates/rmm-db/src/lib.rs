@@ -14,6 +14,7 @@ pub mod psa;
 pub mod releases;
 pub mod repo;
 pub mod scope;
+pub mod security;
 pub mod shell;
 pub mod telemetry;
 pub mod webhooks;
