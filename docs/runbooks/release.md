@@ -2,6 +2,8 @@
 
 Purpose: publish a new agent build to all endpoints, watch it roll out, and recover from a bad build. Updates are pulled by the agent, verified twice (agent and watchdog) against the compiled-in root keys, installed by the watchdog into the inactive A/B slot and kept only if the new agent reports healthy.
 
+**Use the script:** `scripts\release-guide.cmd` on a Windows PC does everything up to and including "Draft, sign, publish" below, and stops where you are needed. See [sign-one-click-fixes.md](sign-one-click-fixes.md#with-the-script). The steps by hand are for when it cannot be used.
+
 How it works, in short:
 
 1. The agent asks the server for the latest `release` (on connect and every 15 minutes), verifies it with the `release` role, and skips it when the version is not newer than its own, when the watchdog marked the artifact bad, or when a release is already staged.
@@ -31,6 +33,8 @@ Run the commands in PowerShell as administrator. On each VM:
 6. [ ] **Repair:** `msiexec /fa rmm-agent-<v>-x64.msi`. No black window appears, and the device stays online.
 7. [ ] **Nothing moved:** `Get-ChildItem C:\ProgramData -Filter RMM-untrusted-*` finds nothing.
 8. [ ] **Uninstall:** `msiexec /x rmm-agent-<v>-x64.msi`. `C:\ProgramData\RMM` and the service are gone.
+
+The release guide makes a folder that runs all of this by itself (`scripts/installer-check.ps1`). Only the black window in step 6 needs your eyes.
 
 If a step fails, stop and don't publish. Write the result in the table in `msi-validation.md`.
 

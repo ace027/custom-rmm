@@ -185,6 +185,10 @@ enum Cmd {
         /// Unix time to verify at (default: now).
         #[arg(long)]
         now: Option<u64>,
+        /// Accept a manifest, revocation list or technician list that has
+        /// expired: check it as of its last valid moment.
+        #[arg(long)]
+        allow_expired: bool,
         /// Envelope to verify.
         file: PathBuf,
     },
@@ -252,8 +256,16 @@ pub fn run() -> Result<()> {
             root_threshold,
             manifest,
             now,
+            allow_expired,
             file,
-        } => verify(&roots, root_threshold, manifest.as_deref(), now, &file),
+        } => verify(
+            &roots,
+            root_threshold,
+            manifest.as_deref(),
+            now,
+            allow_expired,
+            &file,
+        ),
         Cmd::Inspect { file } => inspect(&file),
     }
 }
@@ -576,11 +588,32 @@ pub(crate) fn now_unix() -> Result<u64> {
         .as_secs())
 }
 
+/// When a manifest, revocation list or technician list expires.
+fn expiry_of(ty: DocType, env: &Envelope) -> Result<Option<u64>> {
+    let payload = &env.payload.0;
+    let expiry = match ty {
+        DocType::Manifest => {
+            decode_doc::<rmm_trust::docs::TrustManifest>(payload).map(|d| d.expires_at)
+        }
+        DocType::Revocations => {
+            decode_doc::<rmm_trust::docs::ArtifactRevocations>(payload).map(|d| d.expires_at)
+        }
+        DocType::Techlist => {
+            decode_doc::<rmm_trust::docs::TechnicianList>(payload).map(|d| d.expires_at)
+        }
+        _ => return Ok(None),
+    };
+    expiry
+        .map(Some)
+        .map_err(|e| anyhow!("verification failed: {e}"))
+}
+
 fn verify(
     roots: &[String],
     threshold: u8,
     manifest: Option<&Path>,
     now: Option<u64>,
+    allow_expired: bool,
     file: &Path,
 ) -> Result<()> {
     let now = match now {
@@ -612,6 +645,15 @@ fn verify(
             .apply_manifest(&mbytes, &clock, &mut seq)
             .map_err(|e| anyhow!("manifest {}: {e}", mpath.display()))?;
     }
+
+    // The manifest above is always checked at the real time.
+    let last_moment = if allow_expired {
+        expiry_of(ty, &env)?.map(|e| e.saturating_sub(1))
+    } else {
+        None
+    };
+    let now = last_moment.map_or(now, |t| t.min(now));
+    let clock = FixedClock(now);
 
     let signers: Vec<KeyId> = match ty {
         DocType::Manifest => {

@@ -5286,6 +5286,77 @@
       }
     },
     "/api/v1/trust/{kind}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The newest stored signed trust artifact, byte for byte as it was uploaded.",
+        "description": "`rmm-sign verify` checks it against the root keys; do not trust it before.",
+        "operationId": "get_trust",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "manifest, revocations or techlist",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed envelope",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown kind, or none is stored yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
       "put": {
         "tags": [
           "admin"

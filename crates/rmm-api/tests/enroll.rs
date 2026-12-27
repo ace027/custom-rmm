@@ -922,6 +922,23 @@ async fn trust_upload_accepts_valid_and_rejects_tampered(pool: PgPool) {
             .get(0);
     assert_eq!(stored, 2);
 
+    // an admin can read the latest one back, byte for byte
+    let get_trust = |kind: &str, auth: String| {
+        Request::get(format!("/api/v1/trust/{kind}"))
+            .header("authorization", auth)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (s, body) = call(&ctx.app, get_trust("manifest", admin())).await;
+    assert_eq!((s, body.as_ref()), (StatusCode::OK, v2.as_slice()));
+    for (kind, auth, want) in [
+        ("manifest", bearer(&[]), StatusCode::FORBIDDEN),
+        ("revocations", admin(), StatusCode::NOT_FOUND),
+        ("release", admin(), StatusCode::NOT_FOUND),
+    ] {
+        assert_eq!(call(&ctx.app, get_trust(kind, auth)).await.0, want);
+    }
+
     // enrollment now carries the latest manifest
     let tok = make_token(&ctx, ctx.client, ctx.site, 1, false).await;
     let resp = enroll_ok(&ctx, &signed_request(&tok, 1, strong_hw("SN-1"), now())).await;
