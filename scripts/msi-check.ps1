@@ -26,6 +26,21 @@ function Get-TokenLeak([string]$Path) {
         ForEach-Object { "  line $($_.LineNumber): " + $_.Line.Replace($TestToken, '<TOKEN>') }
 }
 
+# Which installer action failed, with the token masked, for diagnosis.
+function Get-MsiFailure([string]$Path) {
+    Select-String -LiteralPath $Path -Pattern 'RmmEnroll|Return value 3|returned actual error code' |
+        Select-Object -First 15 |
+        ForEach-Object { "  line $($_.LineNumber): " + $_.Line.Replace($TestToken, '<TOKEN>') }
+}
+
+# State of the stub server job, including the error that ended it, for diagnosis.
+function Get-StubState($Job, [string]$BodyFile) {
+    "  stub job state: $($Job.State); request received: $(Test-Path -LiteralPath $BodyFile)"
+    $child = $Job.ChildJobs[0]
+    if ($child.JobStateInfo.Reason) { "  stub job error: $($child.JobStateInfo.Reason.Message)" }
+    foreach ($e in $child.Error) { "  stub job error: $e" }
+}
+
 $ProgFiles = Join-Path $env:ProgramFiles 'RMM'
 $DataRoot = Join-Path $env:ProgramData 'RMM'
 $Bootstrap = Join-Path $DataRoot 'bootstrap'
@@ -105,43 +120,59 @@ try {
     # installer's own result line for it instead of the agent's error text.
     $ran = Select-String -LiteralPath $log1 -Pattern 'RmmEnrollRun.*(Return value 3|returned actual error code)' -Quiet
     if (-not $ran) {
-        Select-String -LiteralPath $log1 -Pattern 'RmmEnroll|Return value 3' |
-            Select-Object -First 15 | ForEach-Object { "  line $($_.LineNumber): " + $_.Line.Replace($TestToken, '<TOKEN>') } | Write-Host
+        Get-MsiFailure $log1 | Write-Host
     }
     Check 'rollback: the enroll action is what failed' $ran "$log1 shows no failure of RmmEnrollRun"
 
     # 1b. Successful enrollment against a local stub server (loopback http is accepted).
     $port = 18943
     $stubBody = Join-Path $LogDir 'stub-request.json'
-    Remove-Item -LiteralPath $stubBody -Force -ErrorAction SilentlyContinue
-    $stub = Start-Job -ArgumentList $port, $stubBody -ScriptBlock {
-        param($Port, $BodyFile)
+    $stubReady = Join-Path $LogDir 'stub-ready'
+    Remove-Item -LiteralPath $stubBody, $stubReady -Force -ErrorAction SilentlyContinue
+    $stubTimer = [System.Diagnostics.Stopwatch]::StartNew()
+    $stub = Start-Job -ArgumentList $port, $stubBody, $stubReady -ScriptBlock {
+        param($Port, $BodyFile, $ReadyFile)
+        $ErrorActionPreference = 'Stop'
+        # Built before listening, so a slow machine does not delay the reply.
+        $resp = @{
+            agent_id = '00000000-0000-0000-0000-0000000000a1'
+            device_id = '00000000-0000-0000-0000-0000000000d1'
+            client_id = '00000000-0000-0000-0000-0000000000c1'
+            nats_url = 'nats://127.0.0.1:4222'
+            trust = @{ manifest = $null; revocations = $null; techlist = $null }
+            status = 'active'
+        } | ConvertTo-Json -Depth 4
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($resp)
         $l = New-Object System.Net.HttpListener
         $l.Prefixes.Add("http://127.0.0.1:$Port/")
         $l.Start()
         try {
+            [System.IO.File]::WriteAllText($ReadyFile, 'ready')
             $ctx = $l.GetContext()
             $reader = New-Object System.IO.StreamReader($ctx.Request.InputStream)
             [System.IO.File]::WriteAllText($BodyFile, $reader.ReadToEnd())
-            $resp = @{
-                agent_id = '00000000-0000-0000-0000-0000000000a1'
-                device_id = '00000000-0000-0000-0000-0000000000d1'
-                client_id = '00000000-0000-0000-0000-0000000000c1'
-                nats_url = 'nats://127.0.0.1:4222'
-                trust = @{ manifest = $null; revocations = $null; techlist = $null }
-                status = 'active'
-            } | ConvertTo-Json -Depth 4
-            $bytes = [System.Text.Encoding]::UTF8.GetBytes($resp)
             $ctx.Response.ContentType = 'application/json'
             $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
             $ctx.Response.Close()
         } finally { $l.Stop() }
     }
     try {
-        Start-Sleep -Seconds 2
+        # The agent gives up connecting after a few seconds, so do not start the
+        # install until the stub is listening. Starting the job can be slow.
+        while (-not (Test-Path -LiteralPath $stubReady) -and $stub.State -in 'NotStarted', 'Running' -and $stubTimer.Elapsed.TotalSeconds -lt 60) {
+            Start-Sleep -Milliseconds 200
+        }
+        $listening = Test-Path -LiteralPath $stubReady
+        if (-not $listening) { Get-StubState $stub $stubBody | Write-Host }
+        Check 'stub server is listening' $listening "not listening after $([int]$stubTimer.Elapsed.TotalSeconds) s"
+        Write-Host "  stub server ready after $([math]::Round($stubTimer.Elapsed.TotalSeconds, 1)) s"
         $logE = Join-Path $LogDir 'install-enroll.log'
         $code = Invoke-Msi '/i' $logE "SERVER_URL=http://127.0.0.1:$port ENROLL_TOKEN=$TestToken"
         $installed = $true
+        if (-not (Test-MsiOk $code)) {
+            Get-MsiFailure $logE | Write-Host
+            Get-StubState $stub $stubBody | Write-Host
+        }
         Check 'enroll install succeeds' (Test-MsiOk $code) "msiexec exit $code"
         Check 'stub server received the enrollment request' (Test-Path -LiteralPath $stubBody) 'no request reached the stub'
         Check 'stub request carried the token' ((Get-Content -LiteralPath $stubBody -Raw) -match [regex]::Escape($TestToken)) 'token missing from request'
