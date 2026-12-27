@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -175,10 +176,11 @@ impl Patching {
     /// `outbox_wake` is notified after a message is queued.
     pub fn native(
         identity: &Identity,
+        state_dir: &Path,
         store: Arc<Store>,
         outbox_wake: Arc<Notify>,
     ) -> Option<Self> {
-        let sources = sources();
+        let sources = sources(state_dir);
         (!sources.is_empty()).then(|| {
             Self::new(
                 identity,

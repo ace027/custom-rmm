@@ -4,6 +4,7 @@
 //! hour), so run them on a thread of their own.
 
 use std::fmt;
+use std::path::Path;
 use std::time::Duration;
 
 use rmm_proto::patch::{Classification, MAX_TEXT, MissingUpdate, Severity, Source};
@@ -64,14 +65,18 @@ pub trait Restarter: fmt::Debug + Send + Sync {
 }
 
 /// The update sources of this platform; empty where none is supported.
-pub fn sources() -> Vec<Box<dyn UpdateSource>> {
+/// `state_dir` is the agent's own folder, which other users cannot write to.
+pub fn sources(state_dir: &Path) -> Vec<Box<dyn UpdateSource>> {
     #[cfg(target_os = "windows")]
     return vec![
         Box::new(crate::windows_updates::WindowsUpdate),
-        Box::new(crate::winget::Winget),
+        Box::new(crate::winget::Winget::new(state_dir)),
     ];
     #[cfg(not(target_os = "windows"))]
-    Vec::new()
+    {
+        let _ = state_dir;
+        Vec::new()
+    }
 }
 
 /// The restarter of this platform.
@@ -235,7 +240,7 @@ mod tests {
     fn asks_windows_update() {
         // Only the calls are under test: a build machine may be offline or
         // have the service disabled, which must come back as an error text.
-        for s in sources() {
+        for s in sources(&std::env::temp_dir().join("rmm-sources")) {
             assert!(
                 s.install("not-an-id' or IsInstalled=0", &|| false).is_err(),
                 "the key must be checked before it reaches a search"

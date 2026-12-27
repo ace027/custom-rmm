@@ -174,7 +174,7 @@ fn key_dir_sddl() -> Result<Vec<u16>, PlatformError> {
 
 /// Create `dir` (and missing parents) with the protected key-directory DACL on
 /// the leaf. An existing directory is left untouched.
-fn create_protected_dir(dir: &Path) -> Result<(), PlatformError> {
+pub(crate) fn create_protected_dir(dir: &Path) -> Result<(), PlatformError> {
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent).map_err(|e| os_err("create parent dir", e))?;
     }

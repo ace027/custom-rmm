@@ -29,7 +29,9 @@ Microsoft [does not support](https://learn.microsoft.com/windows/package-manager
 
 If the try on a test PC shows that the program is unreliable, the library is the next step.
 
-Apps whose id winget cuts off in its list are left out, and the scan is marked `truncated`.
+winget and the installers it starts run as SYSTEM, so they get a `Path` with only Windows' own folders and a temp folder that only SYSTEM can use, `winget-temp` in the agent's state folder. Leftovers older than a day are removed the next time winget runs.
+
+winget has no other output than a table meant for people. A row the agent cannot read, such as one whose id winget cuts off, is left out, and the scan is marked `truncated`. So is a list that does not end with winget's own count. A table that makes no sense at all counts as a failed scan.
 
 Hidden updates are not listed, and neither are updates that only wait for a restart.
 
