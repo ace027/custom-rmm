@@ -22,7 +22,7 @@ Artifacts: `openapi` (docs/openapi.json) from lint and `rmm-agent-windows-x64` (
 `scripts/check-layering.sh` prints one PASS or FAIL line per rule and exits 1 on any FAIL:
 
 - rmm-db, rmm-api and rmm-server must not depend on rmm-platform or rmm-agent-core.
-- rmm-agent, rmm-agent-core, rmm-watchdog and rmm-session must not enable the `sign` feature of rmm-trust.
+- rmm-agent, rmm-agent-core, rmm-watchdog, rmm-session, rmm-db, rmm-api and rmm-server must not enable the `sign` feature of rmm-trust.
 - rmm-watchdog must not depend on tokio.
 - rmm-proto, rmm-trust and rmm-recipe must not depend on rmm-platform.
 

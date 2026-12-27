@@ -32,7 +32,7 @@ for c in rmm-db rmm-api rmm-server; do
   fi
 done
 
-for c in rmm-agent rmm-agent-core rmm-watchdog rmm-session; do
+for c in rmm-agent rmm-agent-core rmm-watchdog rmm-session rmm-db rmm-api rmm-server; do
   if ! out=$(cargo tree -p "$c" -e features --target all -i rmm-trust 2>&1); then
     if grep -q 'did not match any packages' <<<"$out"; then
       out=""   # crate does not depend on rmm-trust at all

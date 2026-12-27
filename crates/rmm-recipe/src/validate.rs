@@ -99,7 +99,8 @@ pub const BLOCKS: &[BlockSpec] = &[
 /// A service recovery action may move files (quarantine its spool).
 const ALLOWED_EXTRA: &[(&str, &str)] = &[("service", "files.write")];
 
-fn capability_allowed(def_cap: &str, block_cap: &str) -> bool {
+/// Whether a definition of capability `def_cap` may use a block of `block_cap`.
+pub fn capability_allowed(def_cap: &str, block_cap: &str) -> bool {
     def_cap == block_cap
         || ALLOWED_EXTRA
             .iter()

@@ -5,6 +5,7 @@ mod card_backend;
 mod cli;
 mod drafts;
 mod file_backend;
+mod review;
 
 use std::process::ExitCode;
 
