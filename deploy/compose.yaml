@@ -146,7 +146,8 @@ services:
       - ./dev/auth:/run/rmm-auth:ro
       - ./dev/recording.key:/run/rmm-recording.key:ro
       - ./dev/webhook.key:/run/rmm-webhook.key:ro
-      - ./dev/trust:/run/rmm-trust:ro
+      # Only the command key: the other dev keys never enter a container.
+      - ./dev/trust/command.seed:/run/rmm-trust/command.seed:ro
       - ./dev/webauthn:/run/rmm-webauthn:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/rmm-server", "healthcheck", "http://127.0.0.1:8080/healthz"]

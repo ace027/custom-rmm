@@ -343,8 +343,8 @@ is manual: see [docs/runbooks/msi-validation.md](runbooks/msi-validation.md).
 
 `scripts/dev-trust.sh` (run by `dev-up.sh`) uses `rmm-sign` with throwaway keys
 (passphrase `dev-only`) to create `deploy/dev/trust/`: `root.age`,
-`catalog.age`, `command.seed` (the API's online command key, mounted read-only
-at `/run/rmm-trust`), a root-signed `manifest.env` (capability ceiling
+`catalog.age`, `command.seed` (the API's online command key and the only file
+of this folder mounted into a container), a root-signed `manifest.env` (capability ceiling
 `service`, `files.write`), an empty `revocations.env` (45-day expiry) and the
 signed `printing.spooler-restart.env`. It is idempotent; `--force` re-signs.
 `dev-up.sh` writes `RMM_ROOT_PUBKEYS` into `deploy/.env` and uploads the

@@ -33,7 +33,7 @@ Remote shells do use browser approval. The difference is reach: a shell grant co
 1. **Build.** The PSA builds a form from the RMM's block list and saves a draft in the RMM.
 2. **Submit.** The RMM validates the draft, assigns the next version for that action id, encodes the exact bytes to sign, and freezes them.
 3. **Download.** The PSA offers the frozen draft as a request file.
-4. **Sign.** The admin runs `rmm-sign review --request <file> --backend card --out <file>`, reads the action, types `yes`, enters the PIN and touches the key.
+4. **Sign.** The admin runs `rmm-sign review --request <file> --trust <file> --backend card --out <file>`, reads the action, types `yes`, enters the PIN and touches the key.
 5. **Publish.** The admin uploads the signed file on the same PSA page, through the existing `PUT /api/v1/catalog`. The RMM verifies the signature and marks the matching draft published.
 
 Draft states: `draft` -> `submitted` -> `published`. Withdrawing or rejecting a submitted draft returns it to `draft`, and a rejection carries a reason. Only a `draft` can be edited. Only one draft per action id can be submitted at a time; a second submit answers 409. This stops two drafts from getting the same version and one being refused only after it was signed. Editing a published action creates a new draft; signed definitions never change.
@@ -61,7 +61,7 @@ All routes need `RMM.Admin` on a user token, so the PSA app identity cannot call
 | `GET /api/v1/catalog/{content_id}` | Full definition, for viewing, editing and cloning |
 | `GET`, `POST /api/v1/catalog/drafts` | List and create drafts |
 | `GET`, `PUT`, `DELETE /api/v1/catalog/drafts/{id}` | Read, save and delete a draft. `PUT` carries the `revision` last read; a mismatch answers 409. |
-| `POST /api/v1/catalog/drafts/{id}/validate` | Answers 200 with `{ok, errors: [{path, message}]}` |
+| `POST /api/v1/catalog/drafts/{id}/validate` | Answers 200 with `{ok, errors: [{message}]}`; the validator stops at the first problem |
 | `POST .../submit`, `.../withdraw`, `.../reject` | State changes |
 | `GET /api/v1/catalog/drafts/{id}/signing-request` | The request file: payload bytes, previous signed envelope, manifest |
 

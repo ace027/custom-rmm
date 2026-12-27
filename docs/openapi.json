@@ -1205,8 +1205,919 @@
               }
             }
           },
+          "409": {
+            "description": "This id and version is stored with different content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Not catalog-signed, invalid or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/blocks": {
+      "get": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "List the building blocks, capabilities and limits for a builder form.",
+        "operationId": "list_blocks",
+        "responses": {
+          "200": {
+            "description": "Blocks, capabilities and limits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/drafts": {
+      "get": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "List drafts, most recently changed first (at most 500).",
+        "operationId": "list_drafts",
+        "responses": {
+          "200": {
+            "description": "Drafts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DraftItem"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Create an unsigned draft.",
+        "operationId": "create_draft",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Draft created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Draft over 256 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a JSON object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/drafts/{id}": {
+      "get": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Read a draft.",
+        "operationId": "get_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Draft id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Save a draft that is not submitted.",
+        "operationId": "save_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Draft id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Draft saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed since it was read, or no longer editable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Draft over 256 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a JSON object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Delete a draft that is not submitted.",
+        "operationId": "delete_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Draft id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Draft deleted"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Submitted or published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/drafts/{id}/reject": {
+      "post": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Reject a submitted draft with a reason; it becomes editable again.",
+        "operationId": "reject_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Draft id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Editable again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not submitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Reason missing or too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/drafts/{id}/signing-request": {
+      "get": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "The file to sign offline with `rmm-sign review`.",
+        "operationId": "signing_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Draft id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The signing request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not submitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/drafts/{id}/submit": {
+      "post": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Submit a draft: assign the next version and freeze the bytes to sign.",
+        "operationId": "submit_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Draft id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Draft submitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed since it was read, not a draft, or another draft of this action is submitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The draft is not a valid definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/drafts/{id}/validate": {
+      "post": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Check whether a stored draft could be submitted.",
+        "operationId": "validate_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Draft id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Valid or not, with the problem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/drafts/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Take a submitted draft back for editing.",
+        "operationId": "withdraw_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Draft id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Editable again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not submitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/{content_id}": {
+      "get": {
+        "tags": [
+          "drafts"
+        ],
+        "summary": "Read one stored definition with its steps.",
+        "operationId": "get_definition",
+        "parameters": [
+          {
+            "name": "content_id",
+            "in": "path",
+            "description": "Hex content id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a content id",
             "content": {
               "application/json": {
                 "schema": {
@@ -4123,6 +5034,89 @@
           }
         }
       },
+      "BlockArg": {
+        "type": "object",
+        "description": "One argument of a building block.",
+        "required": [
+          "name",
+          "kind",
+          "required"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`string`, `int` or `bool`."
+          },
+          "name": {
+            "type": "string",
+            "description": "Argument name."
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Whether a step must supply it."
+          }
+        }
+      },
+      "BlockItem": {
+        "type": "object",
+        "description": "One building block a step can use.",
+        "required": [
+          "name",
+          "capability",
+          "args",
+          "produces_snapshot"
+        ],
+        "properties": {
+          "args": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockArg"
+            },
+            "description": "Arguments."
+          },
+          "capability": {
+            "type": "string",
+            "description": "Capability group."
+          },
+          "name": {
+            "type": "string",
+            "description": "Block name."
+          },
+          "produces_snapshot": {
+            "type": "boolean",
+            "description": "Whether later steps can use its captured value as a snapshot."
+          }
+        }
+      },
+      "BlockList": {
+        "type": "object",
+        "description": "Everything needed to build a definition form.",
+        "required": [
+          "blocks",
+          "capabilities",
+          "limits"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockItem"
+            },
+            "description": "Available blocks."
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityItem"
+            },
+            "description": "Capabilities a definition can declare."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/CatalogLimits",
+            "description": "Validator limits."
+          }
+        }
+      },
       "BulkRequest": {
         "type": "object",
         "description": "A bulk action to preview.",
@@ -4159,6 +5153,32 @@
               "null"
             ],
             "description": "Restrict to one site of the client."
+          }
+        }
+      },
+      "CapabilityItem": {
+        "type": "object",
+        "description": "A capability a definition can declare.",
+        "required": [
+          "name",
+          "block_capabilities",
+          "enabled"
+        ],
+        "properties": {
+          "block_capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Block capability groups such a definition may use."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the installed trust manifest lets agents run it."
+          },
+          "name": {
+            "type": "string",
+            "description": "Capability group."
           }
         }
       },
@@ -4255,6 +5275,54 @@
           }
         }
       },
+      "CatalogLimits": {
+        "type": "object",
+        "description": "Limits the validator applies.",
+        "required": [
+          "max_steps",
+          "max_retries",
+          "max_timeout_s",
+          "max_params",
+          "default_max_len",
+          "max_string_len"
+        ],
+        "properties": {
+          "default_max_len": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`max_len` of a string parameter that declares none.",
+            "minimum": 0
+          },
+          "max_params": {
+            "type": "integer",
+            "description": "Most declared parameters.",
+            "minimum": 0
+          },
+          "max_retries": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Most retries of one step.",
+            "minimum": 0
+          },
+          "max_steps": {
+            "type": "integer",
+            "description": "Most steps, all stages together.",
+            "minimum": 0
+          },
+          "max_string_len": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Largest `max_len` of a string parameter.",
+            "minimum": 0
+          },
+          "max_timeout_s": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Longest overall timeout in seconds.",
+            "minimum": 0
+          }
+        }
+      },
       "ClientBody": {
         "type": "object",
         "description": "Body of a client upsert.",
@@ -4313,6 +5381,19 @@
             "type": "integer",
             "format": "int64",
             "description": "Version, also the ETag."
+          }
+        }
+      },
+      "CreateDraftRequest": {
+        "type": "object",
+        "description": "Create a draft.",
+        "required": [
+          "definition"
+        ],
+        "properties": {
+          "definition": {
+            "type": "object",
+            "description": "The definition JSON; may be incomplete. `version` is ignored."
           }
         }
       },
@@ -4591,6 +5672,24 @@
           }
         }
       },
+      "DefinitionBody": {
+        "type": "object",
+        "description": "A stored, signed definition with its steps.",
+        "required": [
+          "content_id",
+          "definition"
+        ],
+        "properties": {
+          "content_id": {
+            "type": "string",
+            "description": "Hex SHA-256 of the definition payload."
+          },
+          "definition": {
+            "type": "object",
+            "description": "The definition document."
+          }
+        }
+      },
       "DeviceDetailBody": {
         "allOf": [
           {
@@ -4788,6 +5887,103 @@
               "null"
             ],
             "description": "Cursor of the next page; null on the last page."
+          }
+        }
+      },
+      "DraftBody": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DraftItem",
+            "description": "Metadata."
+          },
+          {
+            "type": "object",
+            "required": [
+              "definition"
+            ],
+            "properties": {
+              "definition": {
+                "type": "object",
+                "description": "The draft JSON."
+              }
+            }
+          }
+        ],
+        "description": "A draft with its content."
+      },
+      "DraftItem": {
+        "type": "object",
+        "description": "A draft as listed.",
+        "required": [
+          "id",
+          "action_id",
+          "title",
+          "state",
+          "revision",
+          "author",
+          "updated_by",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "action_id": {
+            "type": "string",
+            "description": "Action id in the draft (empty until set)."
+          },
+          "author": {
+            "type": "string",
+            "description": "Who created it."
+          },
+          "content_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hex content id of the frozen payload, once submitted."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "Creation time (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Draft id."
+          },
+          "reject_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was last rejected; cleared by the next save or submit."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Incremented by every change."
+          },
+          "state": {
+            "type": "string",
+            "description": "`draft`, `submitted` or `published`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title in the draft (empty until set)."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "Time of the last change (RFC 3339)."
+          },
+          "updated_by": {
+            "type": "string",
+            "description": "Who changed it last."
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Version assigned on submit."
           }
         }
       },
@@ -5425,6 +6621,19 @@
           }
         }
       },
+      "RejectDraftRequest": {
+        "type": "object",
+        "description": "Reject a submitted draft.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why (1..=1000 bytes)."
+          }
+        }
+      },
       "Rollout": {
         "type": "object",
         "description": "Rollout progress of the newest release over active agents.",
@@ -5576,6 +6785,57 @@
           }
         }
       },
+      "SaveDraftRequest": {
+        "type": "object",
+        "description": "Save a draft.",
+        "required": [
+          "definition",
+          "revision"
+        ],
+        "properties": {
+          "definition": {
+            "type": "object",
+            "description": "The definition JSON; may be incomplete. `version` is ignored."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision last read; a different stored one answers 409."
+          }
+        }
+      },
+      "SigningRequest": {
+        "type": "object",
+        "description": "The file `rmm-sign review` reads. Byte fields are lowercase hex.",
+        "required": [
+          "format",
+          "payload"
+        ],
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "Always `rmm.signing-request/1`."
+          },
+          "manifest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The installed trust manifest envelope."
+          },
+          "payload": {
+            "type": "string",
+            "description": "The exact payload to sign."
+          },
+          "previous": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signed envelope of the newest earlier version that still verifies."
+          }
+        }
+      },
       "SiteBody": {
         "type": "object",
         "description": "Body of a site upsert.",
@@ -5639,6 +6899,20 @@
             "type": "integer",
             "format": "int64",
             "description": "Version, also the ETag."
+          }
+        }
+      },
+      "SubmitDraftRequest": {
+        "type": "object",
+        "description": "Submit a draft for signing.",
+        "required": [
+          "revision"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision last read; a different stored one answers 409."
           }
         }
       },
@@ -5805,6 +7079,40 @@
             "format": "int64",
             "description": "Size in bytes.",
             "minimum": 0
+          }
+        }
+      },
+      "ValidationIssue": {
+        "type": "object",
+        "description": "One validation problem.",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Human-readable problem, naming the block and argument where it applies."
+          }
+        }
+      },
+      "ValidationResult": {
+        "type": "object",
+        "description": "Outcome of validating a draft.",
+        "required": [
+          "ok",
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            },
+            "description": "What is wrong. The validator stops at the first problem."
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the draft can be submitted."
           }
         }
       },

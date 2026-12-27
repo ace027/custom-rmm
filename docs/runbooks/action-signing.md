@@ -1,0 +1,54 @@
+# Runbook: write, sign and publish a catalog action
+
+An action is written as an unsigned draft, signed on an admin's own computer with a YubiKey, and uploaded. No server holds the signing key, and a draft cannot run on any device.
+
+You need the `RMM.Admin` role, `rmm-sign` built from a reviewed commit, and a YubiKey certified for the `catalog` role (`yubikey-setup.md`).
+
+## Once per computer: pin the root keys
+
+```sh
+rmm-sign pin --roots <root public_key hex> --root-threshold 1 --out trust.json
+```
+
+Take the root key from the key register, not from the server. `review` checks everything the server sends against this file. It also records the newest trust manifest seen there, so keep the file.
+
+## Write and submit
+
+These are API calls under `/api/v1/catalog`; the PSA page makes them for you.
+
+| Step | Call |
+| --- | --- |
+| See the available blocks and limits | `GET /blocks` |
+| Start from an existing action | `GET /{content_id}` |
+| Create a draft | `POST /drafts` with `{"definition": {...}}` |
+| Save it | `PUT /drafts/{id}` with `{"definition": {...}, "revision": n}` |
+| Check it | `POST /drafts/{id}/validate` |
+| Submit it | `POST /drafts/{id}/submit` with `{"revision": n}` |
+| Download the signing request | `GET /drafts/{id}/signing-request` |
+
+Submitting assigns the next version number and freezes the content. Only one draft per action can be submitted at a time. `withdraw` or `reject` makes a submitted draft editable again.
+
+## Sign
+
+```sh
+rmm-sign review --request request.json --trust trust.json --backend card \
+  --expect-key-id <key_id> --out action.env
+```
+
+Read the **full action** before typing `yes`. The diff below it is only a help, because the server chooses the version it compares with. Text such as `«U+202E»` stands for a character that is not plain ASCII, including invisible ones.
+
+| Message | What to do |
+| --- | --- |
+| `trust manifest not accepted` | The server sent an expired, older or wrongly signed manifest. Find out why before signing. |
+| `no diff, the earlier version in the request was refused` | The earlier version is not genuine. Treat it as a warning about the server. |
+| `would not be accepted for the catalog` | This key is not certified for the `catalog` role. Nothing was written. |
+
+## Publish
+
+Upload `action.env` with `PUT /api/v1/catalog` (on the PSA catalog page: "Signed definition file"). The draft becomes `published`.
+
+A 409 means that version already exists with different content. Withdraw the draft, submit it again and sign the new request.
+
+## Stop a bad action
+
+Deleting is not enough, because the signature stays valid. Publish a signed revocation list that names its content id (`release.md`).

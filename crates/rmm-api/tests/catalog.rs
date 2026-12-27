@@ -1,5 +1,6 @@
 //! Catalog read over HTTP against a database: all three roles see the listing
-//! and nothing signable leaks.
+//! and nothing signable leaks. Drafts are admin-only and publish only through a
+//! catalog-signed upload.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeMap;
@@ -246,6 +247,258 @@ async fn filters_and_rejects(pool: PgPool) {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let (s, _) = get(&app, "/api/v1/catalog", Some(bearer(json!({"roles": []})))).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+}
+
+async fn api(
+    app: &Router,
+    method: &str,
+    path: &str,
+    auth: String,
+    body: Value,
+) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1/catalog{path}"))
+        .header("authorization", auth)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let (s, b) = send(app, req).await;
+    (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
+}
+
+/// An admin call.
+async fn adm(app: &Router, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+    api(app, method, path, admin(), body).await
+}
+
+fn spooler() -> Value {
+    serde_json::from_str(SPOOLER).unwrap()
+}
+
+async fn new_draft(app: &Router, def: Value) -> String {
+    let (s, d) = adm(app, "POST", "/drafts", json!({ "definition": def })).await;
+    assert_eq!(s, StatusCode::CREATED, "{d}");
+    assert_eq!((&d["state"], &d["revision"]), (&json!("draft"), &json!(1)));
+    format!("/drafts/{}", d["id"].as_str().unwrap())
+}
+
+fn unhex(v: &Value) -> Vec<u8> {
+    data_encoding::HEXLOWER
+        .decode(v.as_str().unwrap().as_bytes())
+        .unwrap()
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn draft_to_published(pool: PgPool) {
+    let app = setup(pool.clone()).await;
+    upload_two(&app).await;
+
+    // An unfinished draft can be saved but not submitted.
+    let d = new_draft(&app, json!({"title": "Half done"})).await;
+    let (s, v) = adm(&app, "POST", &format!("{d}/validate"), json!({})).await;
+    assert_eq!((s, &v["ok"]), (StatusCode::OK, &json!(false)));
+    assert!(!v["errors"][0]["message"].as_str().unwrap().is_empty());
+    let submit = format!("{d}/submit");
+    let (s, _) = adm(&app, "POST", &submit, json!({"revision": 1})).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Saving needs the current revision.
+    let save = json!({"definition": spooler(), "revision": 1});
+    let (s, b) = adm(&app, "PUT", &d, save.clone()).await;
+    assert_eq!((s, &b["revision"]), (StatusCode::OK, &json!(2)));
+    assert_eq!(b["action_id"], "printing.spooler-restart");
+    let (s, _) = adm(&app, "PUT", &d, save).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (_, v) = adm(&app, "POST", &format!("{d}/validate"), json!({})).await;
+    assert_eq!(v, json!({"ok": true, "errors": []}));
+
+    // Not signable before submit; stale submit refused.
+    let request = format!("{d}/signing-request");
+    let (s, _) = adm(&app, "GET", &request, json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, _) = adm(&app, "POST", &submit, json!({"revision": 1})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // Submit takes the next version, whatever the draft says.
+    let (s, b) = adm(&app, "POST", &submit, json!({"revision": 2})).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        (&b["state"], &b["version"]),
+        (&json!("submitted"), &json!(3))
+    );
+    let (s, _) = adm(
+        &app,
+        "PUT",
+        &d,
+        json!({"definition": spooler(), "revision": 3}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, _) = adm(&app, "DELETE", &d, json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // A second draft of the same action has to wait.
+    let other = new_draft(&app, spooler()).await;
+    let other_submit = format!("{other}/submit");
+    let (s, _) = adm(&app, "POST", &other_submit, json!({"revision": 1})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // The request holds exactly what rmm-sign reads.
+    let (s, r) = adm(&app, "GET", &request, json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    let keys: Vec<&String> = r.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["format", "manifest", "payload", "previous"]);
+    assert_eq!(r["format"], "rmm.signing-request/1");
+    let payload = unhex(&r["payload"]);
+    let def = Definition::from_envelope_payload(&payload).unwrap();
+    assert_eq!(def.version, 3);
+    let prev = Envelope::from_bytes(&unhex(&r["previous"])).unwrap();
+    let prev = Definition::from_envelope_payload(&prev.payload.0).unwrap();
+    assert_eq!(prev.version, 2);
+    assert!(Envelope::from_bytes(&unhex(&r["manifest"])).is_ok());
+
+    // Only a catalog signature publishes it.
+    let forged = sign_env(TYPE_DEFINITION, payload.clone(), &key(ROOT));
+    assert_eq!(
+        put(&app, "/api/v1/catalog", forged).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let signed = sign_env(TYPE_DEFINITION, payload, &key(CATALOG));
+    assert_eq!(
+        put(&app, "/api/v1/catalog", signed.clone()).await,
+        StatusCode::CREATED
+    );
+    assert_eq!(put(&app, "/api/v1/catalog", signed).await, StatusCode::OK);
+    let (_, b) = adm(&app, "GET", &d, json!({})).await;
+    assert_eq!(b["state"], "published");
+
+    // The full definition is readable, and the waiting draft can go on.
+    let path = format!("/{}", b["content_id"].as_str().unwrap());
+    let (s, b) = adm(&app, "GET", &path, json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(b["definition"]["steps"][0]["block"], "service.stop");
+    let (s, b) = adm(&app, "POST", &other_submit, json!({"revision": 1})).await;
+    assert_eq!((s, &b["version"]), (StatusCode::OK, &json!(4)));
+
+    let audited: Vec<String> =
+        sqlx::query_scalar("select action from msp.audit_event where action like 'catalog.draft%'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    for a in ["create", "save", "submit"] {
+        assert!(audited.contains(&format!("catalog.draft_{a}")), "{a}");
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn withdraw_reject_and_delete(pool: PgPool) {
+    let app = setup(pool).await;
+    let d = new_draft(&app, spooler()).await;
+    let submit = format!("{d}/submit");
+    let withdraw = format!("{d}/withdraw");
+    let reject = format!("{d}/reject");
+    let (s, _) = adm(&app, "POST", &withdraw, json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // No manifest is installed and nothing came before: both are left out.
+    let (_, b) = adm(&app, "POST", &submit, json!({"revision": 1})).await;
+    assert_eq!(b["version"], 1);
+    let (_, r) = adm(&app, "GET", &format!("{d}/signing-request"), json!({})).await;
+    assert_eq!(
+        (&r["previous"], &r["manifest"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let (s, b) = adm(&app, "POST", &withdraw, json!({})).await;
+    assert_eq!((s, &b["state"]), (StatusCode::OK, &json!("draft")));
+    assert_eq!(
+        (&b["version"], &b["content_id"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    let (_, _) = adm(&app, "POST", &submit, json!({"revision": 3})).await;
+    let (s, _) = adm(&app, "POST", &reject, json!({"reason": "  "})).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, b) = adm(&app, "POST", &reject, json!({"reason": "wrong service"})).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(b["reject_reason"], "wrong service");
+    let (_, l) = adm(&app, "GET", "/drafts", json!({})).await;
+    assert_eq!(l[0]["reject_reason"], "wrong service");
+    assert!(l[0].get("definition").is_none());
+
+    let (s, _) = adm(&app, "DELETE", &d, json!({})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = adm(&app, "GET", &d, json!({})).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_version_has_one_content(pool: PgPool) {
+    let app = setup(pool).await;
+    upload_two(&app).await;
+    let changed = definition(|v| v["title"] = json!("Something else"));
+    assert_eq!(
+        put(&app, "/api/v1/catalog", changed).await,
+        StatusCode::CONFLICT
+    );
+    // The identical definition may be sent again.
+    assert_eq!(
+        put(&app, "/api/v1/catalog", definition(|_| {})).await,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn block_list_describes_the_form(pool: PgPool) {
+    let app = setup(pool).await;
+    let (s, b) = adm(&app, "GET", "/blocks", json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(b["blocks"].as_array().unwrap().len(), 6);
+    let caps = |b: &Value| b["capabilities"].clone();
+    assert_eq!(caps(&b)[1]["enabled"], false, "no manifest yet");
+    assert_eq!(
+        put(&app, "/api/v1/trust/manifest", manifest()).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, b) = adm(&app, "GET", "/blocks", json!({})).await;
+    assert_eq!(
+        caps(&b),
+        json!([
+            {"name": "files.write", "block_capabilities": ["files.write"], "enabled": true},
+            {"name": "service", "block_capabilities": ["files.write", "service"], "enabled": true},
+        ])
+    );
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn authoring_is_admin_only(pool: PgPool) {
+    let app = setup(pool).await;
+    let d = new_draft(&app, spooler()).await;
+    let any = "0".repeat(64);
+    let def = json!({"definition": {}, "revision": 1, "reason": "x"});
+    let sub = |s: &str| format!("{d}/{s}");
+    for (m, p) in [
+        ("GET", "/blocks".to_owned()),
+        ("GET", format!("/{any}")),
+        ("GET", "/drafts".to_owned()),
+        ("POST", "/drafts".to_owned()),
+        ("GET", d.clone()),
+        ("PUT", d.clone()),
+        ("DELETE", d.clone()),
+        ("POST", sub("validate")),
+        ("POST", sub("submit")),
+        ("POST", sub("withdraw")),
+        ("POST", sub("reject")),
+        ("GET", sub("signing-request")),
+    ] {
+        for who in [tech(), psa()] {
+            let (s, _) = api(&app, m, &p, who, def.clone()).await;
+            assert_eq!(s, StatusCode::FORBIDDEN, "{m} {p}");
+        }
+    }
+    let (_, b) = adm(&app, "GET", &d, json!({})).await;
+    assert_eq!(b["revision"], 1);
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----

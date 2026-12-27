@@ -957,3 +957,224 @@ fn release_draft_with_bad_hash_is_refused() {
     assert!(!out.status.success());
     assert!(!dir.join("r.env").exists());
 }
+
+fn real_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn hex_file(p: &Path) -> String {
+    std::fs::read(p)
+        .unwrap()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Root, catalog key, signed manifest (current time) and pinned trust file.
+struct Review {
+    dir: PathBuf,
+    root: Key,
+    cat: Key,
+    trust: PathBuf,
+}
+
+impl Review {
+    fn new() -> Self {
+        let dir = tmp();
+        let root = keygen(&dir, "root.age");
+        let cat = keygen(&dir, "cat.age");
+        let trust = dir.join("trust.json");
+        let pk = &root.public_key;
+        ok(&[
+            "pin",
+            "--roots",
+            pk,
+            "--root-threshold",
+            "1",
+            "--out",
+            s(&trust),
+        ]);
+        Self {
+            dir,
+            root,
+            cat,
+            trust,
+        }
+    }
+
+    fn manifest(&self, seq: u64) -> String {
+        let json = catalog_manifest_json(&self.root, &self.cat)
+            .replace(&NOW.to_string(), &(real_now() - 100).to_string())
+            .replace(
+                &(NOW + 100 * DAY).to_string(),
+                &(real_now() + DAY).to_string(),
+            )
+            .replace("\"seq\": 1", &format!("\"seq\": {seq}"));
+        let draft = write(&self.dir, "m.json", &json);
+        let env = self.dir.join(format!("m{seq}.env"));
+        ok(&sign_args(
+            "manifest",
+            s(&draft),
+            &backend(&self.root),
+            s(&env),
+        ));
+        hex_file(&env)
+    }
+
+    /// The signed envelope of the spooler action at `version`, titled `title`.
+    fn signed(&self, version: u32, title: &str, by: &Key) -> String {
+        let json = catalog_definition()
+            .replace("\"version\": 1,", &format!("\"version\": {version},"))
+            .replace("Restart the print spooler and clear its queue", title);
+        let def = write(&self.dir, "d.json", &json);
+        let env = self
+            .dir
+            .join(format!("d-{version}-{}.env", &by.key_id[..8]));
+        let mut args = sign_args("definition", s(&def), &backend(by), s(&env));
+        add(&mut args, &["--force"]);
+        ok(&args);
+        hex_file(&env)
+    }
+
+    /// The payload bytes inside an envelope made by [`Self::signed`].
+    fn payload(&self, version: u32, title: &str) -> String {
+        let env = self.signed(version, title, &self.cat);
+        let raw: Vec<u8> = (0..env.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&env[i..i + 2], 16).unwrap())
+            .collect();
+        let env = rmm_trust::envelope::Envelope::from_bytes(&raw).unwrap();
+        env.payload.0.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn run(&self, request: &str, by: &Key, answer: &str) -> (Output, PathBuf) {
+        use std::io::Write;
+        let req = write(&self.dir, "req.json", request);
+        let out = self.dir.join("signed.env");
+        let _ = std::fs::remove_file(&out);
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rmm-sign"))
+            .args(["review", "--request", s(&req), "--trust", s(&self.trust)])
+            .args(["--backend", &backend(by), "--out", s(&out)])
+            .env("RMM_SIGN_PASSPHRASE", PASS)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The child may exit before reading.
+        let _ = child.stdin.take().unwrap().write_all(answer.as_bytes());
+        (child.wait_with_output().unwrap(), out)
+    }
+}
+
+fn request(payload: &str, previous: Option<&str>, manifest: Option<&str>) -> String {
+    let opt = |v: Option<&str>| v.map_or("null".to_owned(), |v| format!("\"{v}\""));
+    format!(
+        r#"{{"format": "rmm.signing-request/1", "payload": "{payload}", "previous": {}, "manifest": {}}}"#,
+        opt(previous),
+        opt(manifest)
+    )
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+#[test]
+fn review_shows_everything_then_signs() {
+    let r = Review::new();
+    let m = r.manifest(1);
+    let prev = r.signed(1, "Old title", &r.cat);
+    let req = request(&r.payload(2, "New title"), Some(&prev), Some(&m));
+
+    let (o, out) = r.run(&req, &r.cat, "no\n");
+    assert!(!o.status.success());
+    assert!(!out.exists());
+
+    let (o, out) = r.run(&req, &r.cat, "yes\n");
+    let err = stderr(&o);
+    assert!(o.status.success(), "{err}");
+    // The full action comes first, unchanged steps included, then the diff.
+    let (full, diff) = err.split_once("Compared with version 1").unwrap();
+    for want in ["title: \"New title\"", "files.quarantine", "files.restore"] {
+        assert!(full.contains(want), "missing {want} in {full}");
+    }
+    assert!(diff.contains("-title: \"Old title\""), "{diff}");
+    assert!(diff.contains("+title: \"New title\""), "{diff}");
+
+    let menv = r.dir.join("m1.env");
+    let v = ok(&[
+        "verify",
+        "--roots",
+        &r.root.public_key,
+        "--root-threshold",
+        "1",
+        "--manifest",
+        s(&menv),
+        s(&out),
+    ]);
+    assert!(v.contains("New title"));
+}
+
+#[test]
+fn review_refuses_untrusted_previous_versions() {
+    let r = Review::new();
+    let m = r.manifest(1);
+    let payload = r.payload(2, "New title");
+    for (prev, why) in [
+        (r.signed(1, "Forged", &r.root), "certified"),
+        (r.signed(3, "Later", &r.cat), "not an earlier version"),
+        ("zz".to_owned(), "refused"),
+    ] {
+        let (o, _) = r.run(&request(&payload, Some(&prev), Some(&m)), &r.cat, "yes\n");
+        let err = stderr(&o);
+        assert!(o.status.success(), "{err}");
+        assert!(err.contains("WARNING: no diff"), "{why}: {err}");
+        assert!(!err.contains("Forged") && !err.contains("Later"), "{err}");
+        assert!(err.contains("title: \"New title\""));
+    }
+}
+
+#[test]
+fn review_refuses_an_older_manifest() {
+    let r = Review::new();
+    let payload = r.payload(2, "New title");
+    let (old, new) = (r.manifest(1), r.manifest(2));
+    let prev = r.signed(1, "Old title", &r.cat);
+    let ask = |m: &str| {
+        r.run(&request(&payload, Some(&prev), Some(m)), &r.cat, "yes\n")
+            .0
+    };
+    assert!(stderr(&ask(&new)).contains("Compared with version 1"));
+    let err = stderr(&ask(&old));
+    assert!(err.contains("trust manifest not accepted"), "{err}");
+    assert!(!err.contains("Compared with"), "{err}");
+}
+
+#[test]
+fn review_refuses_bad_payloads_and_wrong_keys() {
+    let r = Review::new();
+    let m = r.manifest(1);
+    let good = r.payload(2, "New title");
+    let (o, out) = r.run(&request(&good, None, Some(&m)), &r.root, "yes\n");
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("would not be accepted"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!out.exists());
+    // Trailing bytes and unknown request fields.
+    let (o, out) = r.run(
+        &request(&format!("{good}00"), None, Some(&m)),
+        &r.cat,
+        "yes\n",
+    );
+    assert!(!o.status.success() && !out.exists());
+    let extra = request(&good, None, Some(&m)).replacen('{', "{\"note\": \"ok\", ", 1);
+    let (o, out) = r.run(&extra, &r.cat, "yes\n");
+    assert!(!o.status.success() && !out.exists());
+}

@@ -4,6 +4,7 @@ pub mod actions;
 pub mod audit;
 pub mod delivery;
 pub mod devices;
+pub mod drafts;
 pub mod fleet;
 pub mod history;
 pub mod metrics;
