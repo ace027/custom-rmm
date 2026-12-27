@@ -92,6 +92,7 @@ function Test-RunValue {
 # A throwaway standard user, standing in for anyone who can sign in to the PC.
 $UserName = 'rmmcheck'
 $script:UserCred = $null
+$UserScript = Join-Path $env:PUBLIC 'rmm-check.ps1'
 
 function New-TestUser {
     $plain = 'Aa1!' + [guid]::NewGuid().ToString('N')
@@ -104,10 +105,11 @@ function New-TestUser {
 # Runs a script as the standard user: 0 when it succeeded, 7 when it was refused.
 function Invoke-AsUser([string]$Body) {
     $text = "`$ErrorActionPreference = 'Stop'; try { $Body; exit 0 } catch { exit 7 }"
-    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($text))
+    # From a file: a command line for another user is limited to 1024 characters.
+    [System.IO.File]::WriteAllText($UserScript, $text)
     $p = Start-Process -FilePath 'powershell.exe' -Credential $script:UserCred -PassThru `
         -WorkingDirectory $env:SystemRoot `
-        -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc
+        -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $UserScript
     $null = $p.Handle # keeps the exit code readable after the process ends
     if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'the command run as the standard user hung' }
     return [int]$p.ExitCode
@@ -368,6 +370,6 @@ catch {
 finally {
     if ($script:UserCred) {
         Remove-LocalUser -Name $UserName -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $elsewhere -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $elsewhere, $UserScript -Force -ErrorAction SilentlyContinue
     }
 }
