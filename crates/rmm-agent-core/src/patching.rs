@@ -364,10 +364,10 @@ impl Inner {
         let s = self
             .sources
             .iter()
-            .find(|s| s.source() == source)
+            .find(|s| s.source() == source && s.available())
             .ok_or_else(|| {
                 format!(
-                    "this agent cannot install {} updates",
+                    "this device cannot install {} updates",
                     match source {
                         Source::Windows => "Windows",
                         Source::Winget => "winget",
@@ -512,7 +512,7 @@ impl Inner {
         let mut ok = true;
         let apps = self.trigger.winget.swap(false, Ordering::AcqRel);
         for s in &self.sources {
-            if s.source() == Source::Winget && !apps {
+            if !s.available() || (s.source() == Source::Winget && !apps) {
                 continue;
             }
             let mut scan = PatchScan {

@@ -39,6 +39,11 @@ pub trait UpdateSource: fmt::Debug + Send + Sync {
     /// Which source this is.
     fn source(&self) -> Source;
 
+    /// Whether this device has the source at all.
+    fn available(&self) -> bool {
+        true
+    }
+
     /// List what is missing. The error text is shown to people.
     fn scan(&self) -> Result<Found, String>;
 
@@ -61,7 +66,10 @@ pub trait Restarter: fmt::Debug + Send + Sync {
 /// The update sources of this platform; empty where none is supported.
 pub fn sources() -> Vec<Box<dyn UpdateSource>> {
     #[cfg(target_os = "windows")]
-    return vec![Box::new(crate::windows_updates::WindowsUpdate)];
+    return vec![
+        Box::new(crate::windows_updates::WindowsUpdate),
+        Box::new(crate::winget::Winget),
+    ];
     #[cfg(not(target_os = "windows"))]
     Vec::new()
 }
@@ -228,7 +236,6 @@ mod tests {
         // Only the calls are under test: a build machine may be offline or
         // have the service disabled, which must come back as an error text.
         for s in sources() {
-            assert_eq!(s.source(), Source::Windows);
             assert!(
                 s.install("not-an-id' or IsInstalled=0", &|| false).is_err(),
                 "the key must be checked before it reaches a search"
