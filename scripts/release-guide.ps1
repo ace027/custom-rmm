@@ -460,7 +460,7 @@ function New-FirstManifest {
         }
         Say "  $label YubiKey: $($key.Id)"
     }
-    Say 'The server makes its own command key. Its public key and key id are shown when the server is installed.'
+    Say 'The server makes its own command key. The server installer shows both; so does: sudo mspctl show rmm'
     $public = (Read-Host 'Public key of the command key').Trim()
     $id = (Read-Host 'Key id of the command key').Trim()
     if ($public -notmatch '^[0-9a-f]{64}$') { throw 'A public key has 64 characters, 0-9 and a-f.' }
@@ -570,10 +570,11 @@ function Step-Manifest {
     if ((Get-Canonical (Read-Envelope $signed)) -cne (Get-Canonical $draft)) { throw 'What was signed is not what this computer prepared. It was not published.' }
 
     if ($script:IsNew) {
-        Say 'Put this in the server settings:' 'White'
-        Say "  RMM_ROOT_PUBKEYS=$root"
+        Say 'The server installer asks for the public key of the offline root key. It is:' 'White'
+        Say "  $root"
+        Say "On a server that runs already, set RMM_ROOT_PUBKEYS to it and restart."
         Note "Root public key: $root"
-        do { Wait-Enter "Restart the RMM server with that setting. It has to answer at $($script:Server)/healthz" } until (Test-Url "$($script:Server)/healthz")
+        do { Wait-Enter "Let the installer finish. The RMM server has to answer at $($script:Server)/healthz" } until (Test-Url "$($script:Server)/healthz")
     }
     Publish-Trust 'manifest' $signed
     $script:Manifest = Get-Trust 'manifest'
@@ -840,7 +841,7 @@ function Step-TestPc {
         if ($found.Count -eq 1 -and $found[0].version -match '^\d+\.\d+\.\d+$' -and [version]$found[0].version -ge [version]$FirstVersion) { break }
         if ($found.Count -eq 0) { Say "No active device is called $name." }
         elseif ($found.Count -gt 1) { Say "$($found.Count) devices are called $name." }
-        else { Say "$name still has agent $($found[0].version). It updates within 15 minutes when it is on." }
+        else { Say "$name still has agent $($found[0].version). It updates by itself, or install the new MSI on it now." }
         $again = (Read-Host 'Press Enter to look again, or type another name (stop to skip this)').Trim()
         if ($again -eq 'stop') { Warn 'The fixes were not tried on a test PC yet.'; return }
         if ($again) { $name = $again }
