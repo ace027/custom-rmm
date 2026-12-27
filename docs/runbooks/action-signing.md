@@ -30,6 +30,8 @@ Every new action must set `platforms` (`windows`, `linux`, `macos`) and a `min_a
 
 Fill in `description` too: up to 1,000 bytes of plain text that tells a technician what the action stops, deletes or resets. It is part of what you sign, and `review` warns when it is missing.
 
+An action that runs PowerShell has extra rules: see [action-scripts.md](action-scripts.md).
+
 Submitting assigns the next version number and freezes the content. Only one draft per action can be submitted at a time. `withdraw` or `reject` makes a submitted draft editable again.
 
 ## Sign

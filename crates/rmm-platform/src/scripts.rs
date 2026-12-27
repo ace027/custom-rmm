@@ -188,7 +188,7 @@ mod native {
     }
 
     /// Every variable a script gets besides its parameters. The list is part
-    /// of the documented contract (`docs/runbooks/action-signing.md`).
+    /// of the documented contract (`docs/runbooks/action-scripts.md`).
     pub(super) fn environment(dir: &Path) -> Result<Vec<(OsString, OsString)>, String> {
         // SAFETY: the buffer is writable for its whole length.
         let windows = PathBuf::from(filled("Windows folder", |b| unsafe {
