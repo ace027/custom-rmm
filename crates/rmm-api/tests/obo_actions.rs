@@ -405,6 +405,23 @@ async fn app_reads_run_on_linked_client(pool: PgPool) {
     let (status, tech_body) = get(tech(PSA)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(app_body, tech_body);
+    let app_body: Value = serde_json::from_slice(&app_body).unwrap();
+    // The PSA needs these to open a ticket for the device a failed run targeted.
+    let row = sqlx::query(
+        "select client_id, agent_id, device_id, encode(definition_content_id, 'hex') as def
+         from tenant.action_run where cmd_id = $1",
+    )
+    .bind(in_scope)
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap();
+    for key in ["client_id", "agent_id", "device_id"] {
+        assert_eq!(app_body[key], row.get::<Uuid, _>(key).to_string(), "{key}");
+    }
+    assert_eq!(
+        app_body["definition_content_id"],
+        row.get::<String, _>("def")
+    );
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]

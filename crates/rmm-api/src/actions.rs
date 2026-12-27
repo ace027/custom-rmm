@@ -606,6 +606,17 @@ pub struct ActionRunResponse {
     /// Command id.
     #[schema(value_type = String)]
     pub cmd_id: Uuid,
+    /// Owning client.
+    #[schema(value_type = String)]
+    pub client_id: Uuid,
+    /// Agent the command was sent to.
+    #[schema(value_type = String)]
+    pub agent_id: Uuid,
+    /// Device the run targets.
+    #[schema(value_type = String)]
+    pub device_id: Uuid,
+    /// Hex content id of the definition run.
+    pub definition_content_id: String,
     /// `queued`, `succeeded`, `failed`, `rolled_back`, `rejected` or `expired`.
     pub status: String,
     /// Rejection reason, when rejected.
@@ -643,6 +654,10 @@ pub async fn read_run(
     };
     Ok(ActionRunResponse {
         cmd_id: run.cmd_id,
+        client_id: run.client_id,
+        agent_id: run.agent_id,
+        device_id: run.device_id,
+        definition_content_id: hex(&run.definition_content_id),
         status,
         reason: run.reason,
         stages: run.stages,

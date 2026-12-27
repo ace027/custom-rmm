@@ -3873,11 +3873,23 @@
         "description": "State of an action run.",
         "required": [
           "cmd_id",
+          "client_id",
+          "agent_id",
+          "device_id",
+          "definition_content_id",
           "status",
           "stages",
           "created_at"
         ],
         "properties": {
+          "agent_id": {
+            "type": "string",
+            "description": "Agent the command was sent to."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
           "cmd_id": {
             "type": "string",
             "description": "Command id."
@@ -3885,6 +3897,14 @@
           "created_at": {
             "type": "string",
             "description": "Creation time (RFC 3339)."
+          },
+          "definition_content_id": {
+            "type": "string",
+            "description": "Hex content id of the definition run."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device the run targets."
           },
           "finished_at": {
             "type": [
