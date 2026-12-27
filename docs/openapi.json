@@ -765,7 +765,7 @@
         "tags": [
           "audit"
         ],
-        "summary": "Read the audit log, newest first. Admin sees every event; Technician and\nIntegration callers see only events of their clients. The read is audited.",
+        "summary": "Read the audit log, newest first. Admin sees every event; Technician and\nIntegration callers see only events of their clients, and `\"hidden\": true` in\nplace of the registry data in `tools.` events. The read is audited.",
         "operationId": "list_audit",
         "parameters": [
           {
@@ -2118,6 +2118,308 @@
           },
           "422": {
             "description": "Not a content id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/clients/{client_id}/patch-policies": {
+      "get": {
+        "tags": [
+          "patch_policy"
+        ],
+        "summary": "The maintenance schedules of a client.",
+        "operationId": "list_policies",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "description": "Client id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The schedules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client or outside the caller's clients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "patch_policy"
+        ],
+        "summary": "Create or replace the schedule of a client or of one site.",
+        "operationId": "put_policy",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "description": "Client id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "All schedules of the client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Integration identity or missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid schedule or unknown site",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "patch_policy"
+        ],
+        "summary": "Remove the schedule of a client or of one site. A site without a schedule\nfollows the client's; use a schedule with `enabled` false to exclude it.",
+        "operationId": "delete_policy",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "description": "Client id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "description": "The site's schedule; leave it out for the client's own.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Integration identity or missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client or no such schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/clients/{client_id}/update-decisions": {
+      "put": {
+        "tags": [
+          "patch_policy"
+        ],
+        "summary": "Approve, decline or defer updates at a client, or forget the decision. A\nwinget key names one version, so approving it approves that version only.",
+        "operationId": "put_decisions",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "description": "Client id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Integration identity or missing RMM.Admin/RMM.Technician",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown client or outside the caller's clients",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request, or an update no device of the client is missing",
             "content": {
               "application/json": {
                 "schema": {
@@ -6001,9 +6303,15 @@
           "kb",
           "classification",
           "first_seen_at",
-          "device_count"
+          "device_count",
+          "approved_count"
         ],
         "properties": {
+          "approved_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of them it may be installed on, by decision or by rule."
+          },
           "available_version": {
             "type": [
               "string",
@@ -6014,6 +6322,34 @@
           "classification": {
             "type": "string",
             "description": "Kind of update, as on a device."
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When they did (RFC 3339)."
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who decided."
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a person decided: `approved`, `declined` or `deferred`; null when\nnobody did."
+          },
+          "defer_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End of the deferral (RFC 3339); in the past it no longer counts."
           },
           "device_count": {
             "type": "integer",
@@ -6034,6 +6370,13 @@
           "key": {
             "type": "string",
             "description": "Names the update within its source."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Note left with the decision."
           },
           "released_at": {
             "type": [
@@ -6347,6 +6690,52 @@
           }
         }
       },
+      "DecisionKind": {
+        "type": "string",
+        "description": "What to decide.",
+        "enum": [
+          "approved",
+          "declined",
+          "deferred",
+          "none"
+        ]
+      },
+      "DecisionRequest": {
+        "type": "object",
+        "description": "Decide about updates of a client.",
+        "required": [
+          "updates",
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionKind",
+            "description": "The decision."
+          },
+          "defer_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End of the deferral (RFC 3339, at most a year ahead); required with\n`deferred` and refused otherwise."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Note shown with the decision, at most 500 bytes."
+          },
+          "updates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpdateRef"
+            },
+            "description": "1 to 200 updates; all are decided or none."
+          }
+        },
+        "additionalProperties": false
+      },
       "DefinitionBody": {
         "type": "object",
         "description": "A stored, signed definition with its steps.",
@@ -6574,7 +6963,8 @@
           "title",
           "kb",
           "classification",
-          "first_seen_at"
+          "first_seen_at",
+          "state"
         ],
         "properties": {
           "available_version": {
@@ -6587,6 +6977,27 @@
           "classification": {
             "type": "string",
             "description": "`critical`, `security`, `definition`, `rollup`, `service_pack`,\n`feature`, `upgrade`, `driver`, `tool`, `app` or `other`."
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When they did (RFC 3339)."
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who decided last."
+          },
+          "defer_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End of the last deferral (RFC 3339); in the past it no longer counts."
           },
           "first_seen_at": {
             "type": "string",
@@ -6635,6 +7046,10 @@
           "source": {
             "type": "string",
             "description": "`windows` or `winget`."
+          },
+          "state": {
+            "type": "string",
+            "description": "`pending` (nobody decided), `approved`, `approved_by_rule`, `declined`\nor `deferred`. Only the approved ones are ever installed."
           },
           "title": {
             "type": "string",
@@ -7303,7 +7718,8 @@
           "missing",
           "missing_security",
           "missing_critical",
-          "missing_apps"
+          "missing_apps",
+          "pending"
         ],
         "properties": {
           "client_id": {
@@ -7344,6 +7760,11 @@
               "null"
             ],
             "description": "Release time of the oldest missing `security` or `critical` update."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Missing updates waiting for a decision."
           },
           "restart_required": {
             "type": "boolean",
@@ -7430,6 +7851,186 @@
           "t": {
             "type": "string",
             "description": "Bucket start (RFC 3339)."
+          }
+        }
+      },
+      "PolicyBody": {
+        "type": "object",
+        "description": "A maintenance schedule to store.",
+        "required": [
+          "days",
+          "start_time",
+          "duration_minutes",
+          "timezone"
+        ],
+        "properties": {
+          "auto_after_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days after its release before the rule approves an update, 0 to 90\n(default 7)."
+          },
+          "auto_apps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Winget package ids whose new versions are all approved by rule, at once."
+          },
+          "auto_classifications": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Windows updates of these classifications are approved by rule."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Weekdays a window starts on, 1 (Monday) to 7 (Sunday)."
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Length of a window, 30 to 720 minutes."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Install approved updates in the windows (default false)."
+          },
+          "restart": {
+            "$ref": "#/components/schemas/RestartMode",
+            "description": "`never` (default) or `if_needed`."
+          },
+          "site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Site it is for. A site's schedule replaces the client's for its\ndevices; leave it out for the client's own schedule."
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Local start time, `HH:MM`."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone, e.g. `America/New_York`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PolicyItem": {
+        "type": "object",
+        "description": "A maintenance schedule.",
+        "required": [
+          "enabled",
+          "days",
+          "start_time",
+          "duration_minutes",
+          "timezone",
+          "restart",
+          "auto_classifications",
+          "auto_after_days",
+          "auto_apps",
+          "updated_by",
+          "updated_at"
+        ],
+        "properties": {
+          "auto_after_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days after its release before the rule approves an update."
+          },
+          "auto_apps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Winget package ids approved by rule."
+          },
+          "auto_classifications": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Windows classifications approved by rule."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Weekdays a window starts on, 1 (Monday) to 7 (Sunday)."
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Length of a window in minutes."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether approved updates are installed in the windows."
+          },
+          "restart": {
+            "type": "string",
+            "description": "`never` or `if_needed`."
+          },
+          "site_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Site it is for; null for the client's own schedule."
+          },
+          "start_time": {
+            "type": "string",
+            "description": "Local start time, `HH:MM`."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone."
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "When they did (RFC 3339)."
+          },
+          "updated_by": {
+            "type": "string",
+            "description": "Who changed it last."
+          },
+          "window_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End of that window (RFC 3339)."
+          },
+          "window_starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Start of the open window, or of the next one (RFC 3339), even when the\nschedule is not enabled."
+          }
+        }
+      },
+      "PolicyList": {
+        "type": "object",
+        "description": "The schedules of a client.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PolicyItem"
+            },
+            "description": "The client's own schedule first, then those of its sites. Empty means\nnothing is ever installed."
           }
         }
       },
@@ -7708,6 +8309,14 @@
             "default": null
           }
         }
+      },
+      "RestartMode": {
+        "type": "string",
+        "description": "What to do when an update needs a restart.",
+        "enum": [
+          "never",
+          "if_needed"
+        ]
       },
       "Rollout": {
         "type": "object",
@@ -8410,6 +9019,25 @@
             "default": null
           }
         }
+      },
+      "UpdateRef": {
+        "type": "object",
+        "description": "One update.",
+        "required": [
+          "source",
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Key within the source."
+          },
+          "source": {
+            "type": "string",
+            "description": "`windows` or `winget`."
+          }
+        },
+        "additionalProperties": false
       },
       "UpdateScanItem": {
         "type": "object",
