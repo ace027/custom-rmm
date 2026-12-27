@@ -346,7 +346,7 @@ is manual: see [docs/runbooks/msi-validation.md](runbooks/msi-validation.md).
 `catalog.age`, `command.seed` (the API's online command key and the only file
 of this folder mounted into a container), a root-signed `manifest.env` (capability ceiling
 `service`, `files.write`), an empty `revocations.env` (45-day expiry) and the
-signed `printing.spooler-restart.env`. It is idempotent; `--force` re-signs.
+signed definitions from `catalog/`. It is idempotent; `--force` re-signs.
 `dev-up.sh` writes `RMM_ROOT_PUBKEYS` into `deploy/.env` and uploads the
 documents through the API. Agents for the e2e scripts are built with that
 `RMM_ROOT_PUBKEYS`. `scripts/e2e-actions.sh` proves success, rollback,

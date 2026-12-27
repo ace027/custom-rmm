@@ -65,6 +65,25 @@ fn spooler_draft_validates_and_round_trips() {
     );
 }
 
+/// Every definition in `catalog/` can be signed as it is.
+#[test]
+fn the_whole_catalog_validates() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../catalog");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(dir).expect("catalog") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("read");
+        let d: Definition = serde_json::from_str(&text).expect("parses");
+        validate_definition(&d, BLOCKS).unwrap_or_else(|e| panic!("{}: {e}", d.id));
+        assert_eq!(path.file_stem().and_then(|s| s.to_str()), Some(&*d.id));
+        seen += 1;
+    }
+    assert!(seen >= 3, "only {seen} definitions found");
+}
+
 /// Definitions signed before `platforms` existed must keep their bytes.
 #[test]
 fn absent_platforms_stay_out_of_the_encoding() {

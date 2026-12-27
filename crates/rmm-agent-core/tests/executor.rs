@@ -327,3 +327,48 @@ fn signed_result_verifies_with_agent_key() {
     .expect("key");
     assert!(back.verify_sig(&back.sigs[0], &other).is_err());
 }
+
+/// `catalog/service.restart.json`, run for `service`.
+fn restart(service: &str) -> Verified {
+    let mut v = spooler();
+    v.definition =
+        serde_json::from_str(include_str!("../../../catalog/service.restart.json")).expect("json");
+    let CommandBody::Invoke { params, .. } = &mut v.command.body else {
+        panic!("an invoke command");
+    };
+    params.insert("service".into(), ciborium::Value::Text(service.into()));
+    v
+}
+
+#[test]
+fn service_restart_stops_and_starts_only_the_chosen_service() {
+    for (before, name) in [
+        (ServiceState::Running, "W32Time"),
+        (ServiceState::Stopped, "WSearch"),
+    ] {
+        let rig = Rig::new(FakeServices::with_services(&[(name, before)]));
+        let r = run(&restart(name), &rig.blocks);
+        assert_eq!(r.outcome, Outcome::Succeeded, "{r:#?}");
+        let name = name.to_lowercase();
+        assert_eq!(
+            rig.fake.calls(),
+            [format!("stop {name}"), format!("start {name}")]
+        );
+        assert_eq!(rig.spool_files(), SPOOL, "no file touched");
+    }
+}
+
+#[test]
+fn service_restart_tries_again_and_never_creates_a_service() {
+    let rig = Rig::new(
+        FakeServices::with_services(&[("BITS", ServiceState::Running)]).fail_start("BITS"),
+    );
+    let r = run(&restart("BITS"), &rig.blocks);
+    assert_ne!(r.outcome, Outcome::Succeeded, "{r:#?}");
+    assert_eq!(rig.fake.calls(), ["stop bits", "start bits", "start bits"]);
+
+    let rig = Rig::new(FakeServices::new());
+    let r = run(&restart("BITS"), &rig.blocks);
+    assert_eq!(stages(&r), [(Stage::Precheck, false)]);
+    assert!(rig.fake.calls().is_empty(), "nothing touched");
+}

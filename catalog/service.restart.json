@@ -1,0 +1,32 @@
+{
+  "id": "service.restart",
+  "version": 1,
+  "title": "Restart a stuck Windows service",
+  "capability": "service",
+  "reversible": true,
+  "max_autonomy": 1,
+  "min_agent_version": "0.2.0",
+  "timeout_s": 300,
+  "platforms": ["windows"],
+  "params": [
+    {
+      "name": "service",
+      "kind": "enum",
+      "required": true,
+      "enum_values": ["Audiosrv", "BITS", "FontCache", "IntuneManagementExtension", "Spooler", "stisvc", "W32Time", "WSearch"]
+    }
+  ],
+  "precheck": [
+    { "block": "service.query", "args": { "name": { "param": "service" } } }
+  ],
+  "steps": [
+    { "block": "service.stop", "args": { "name": { "param": "service" }, "timeout_s": { "lit": 60 } } },
+    { "block": "service.start", "args": { "name": { "param": "service" }, "timeout_s": { "lit": 60 } } }
+  ],
+  "verify": [
+    { "block": "service.wait", "args": { "name": { "param": "service" }, "state": { "lit": "running" }, "timeout_s": { "lit": 10 } }, "retries": 2 }
+  ],
+  "rollback": [
+    { "block": "service.start", "args": { "name": { "param": "service" }, "timeout_s": { "lit": 60 } } }
+  ]
+}
