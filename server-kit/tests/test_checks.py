@@ -11,6 +11,7 @@ import re
 import tarfile
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -18,6 +19,10 @@ KIT = Path(__file__).resolve().parents[1]
 loader = importlib.machinery.SourceFileLoader("mspctl", str(KIT / "mspctl"))
 mspctl = importlib.util.module_from_spec(importlib.util.spec_from_loader("mspctl", loader))
 loader.exec_module(mspctl)
+
+mloader = importlib.machinery.SourceFileLoader("microsoft_setup", str(KIT / "microsoft-setup.py"))
+microsoft = importlib.util.module_from_spec(importlib.util.spec_from_loader("microsoft_setup", mloader))
+mloader.exec_module(microsoft)
 
 GOOD = {
     "app": "rmm",
@@ -196,6 +201,89 @@ class Checks(unittest.TestCase):
         with mock.patch.object(mspctl, "run") as run:
             kit.edge()
         run.assert_not_called()
+
+    def microsoft_setup(self, apps, new_secrets=False):
+        """Runs the script against a pretend Microsoft Graph that keeps its apps in `apps`."""
+        principals, roles = {}, []
+
+        def graph(method, path, body=None):
+            kind, _, rest = path[1:].partition("/")
+            if path == "/me":
+                return {"id": "me", "userPrincipalName": "admin@example.com"}
+            if path.startswith("/applications?"):
+                return {"value": [a for a in apps.values() if f"'{a['displayName']}'" in path]}
+            if path.startswith("/servicePrincipals?"):
+                return {"value": [p for p in principals.values() if f"'{p['appId']}'" in path]}
+            if path.endswith("addPassword"):
+                apps[rest.split("/")[0]]["passwordCredentials"] = [1]
+                return {"secretText": f"secret-{len(roles)}"}
+            if "appRoleAssignedTo" in path:
+                if method == "POST":
+                    roles.append((body["principalId"], body["appRoleId"]))
+                return {"value": []}
+            store = apps if kind == "applications" else principals
+            if method == "PATCH":
+                store[rest].update(body)
+                return {}
+            new = {"id": f"{kind}-{len(store)}", **body}
+            new.setdefault("appId", str(uuid.UUID(int=len(store) + 1)))
+            store[new["id"]] = new
+            return new
+
+        account = mock.Mock(stdout=json.dumps({"tenantId": str(uuid.UUID(int=99))}))
+        with mock.patch.object(microsoft, "graph", graph), mock.patch.object(microsoft.subprocess, "run") as run:
+            run.return_value = account
+            return *microsoft.setup("psa.example.com", "rmm.example.com", new_secrets), roles
+
+    def test_old_microsoft_secrets(self):
+        secrets = [{"keyId": str(year), "startDateTime": f"{year}-01-01T00:00:00Z"} for year in (2027, 2025, 2026)]
+        removed = []
+
+        def graph(method, path, body=None):
+            if method == "POST":
+                removed.append((path, body["keyId"]))
+            return {"value": [{"id": "x", "tags": tags, "passwordCredentials": secrets}]}
+
+        with mock.patch.object(microsoft, "graph", graph):
+            tags = [microsoft.TAG]
+            microsoft.remove_old_secrets()
+            self.assertEqual(removed, [("/applications/x/removePassword", year) for year in ("2025", "2026")] * 2)
+            tags = []  # an app made by hand
+            with self.assertRaises(microsoft.Problem):
+                microsoft.remove_old_secrets()
+        self.assertEqual(len(removed), 4)
+
+    def test_microsoft_apps(self):
+        apps = {}
+        rmm, psa, connection, roles = self.microsoft_setup(apps)
+        self.assertEqual(len(apps), 3)
+        self.assertTrue(psa["ENTRA_CLIENT_SECRET"].startswith("secret"))
+        ids = {microsoft.ID["RMM.Admin"], microsoft.ID["RMM.Integration"]}
+        self.assertEqual({role for _, role in roles}, ids)
+        self.assertIn(psa["ENTRA_CLIENT_ID"], rmm["RMM_INTEGRATION_APP_IDS"])
+        self.assertEqual(connection["App ID URI"], f"api://{rmm['RMM_ENTRA_AUDIENCE']}")
+
+        # The server accepts the line, and only its own.
+        kit = mspctl.Kit(self.dir, mock.Mock())
+        kit.spec = lambda app, seq: json.loads((KIT.parent / "deploy/app.json").read_text())
+        kit.paste("rmm", 1, microsoft.line(rmm))
+        self.assertEqual(kit.read_env("rmm"), rmm)
+        for bad in (microsoft.line(psa), "nonsense", microsoft.line({"RMM_ENTRA_AUDIENCE": "x"})):
+            with self.assertRaises(mspctl.Problem):
+                kit.paste("rmm", 1, bad)
+
+        # Again: the same apps, and the secrets in use stay unless new ones are asked for.
+        again, psa, _, _ = self.microsoft_setup(apps)
+        self.assertEqual((again, len(apps)), (rmm, 3))
+        self.assertNotIn("ENTRA_CLIENT_SECRET", psa)
+        self.assertIn("ENTRA_CLIENT_SECRET", self.microsoft_setup(apps, new_secrets=True)[1])
+
+    def test_microsoft_apps_made_by_hand_are_left_alone(self):
+        by_hand = {"x": {"id": "x", "appId": "x", "displayName": "RMM API (production)"}}
+        before = json.dumps(by_hand)
+        with self.assertRaises(microsoft.Problem):
+            self.microsoft_setup(by_hand)
+        self.assertEqual(json.dumps(by_hand), before)
 
     def test_the_installer_checks_the_same_way(self):
         text = (KIT / "install.sh").read_text()

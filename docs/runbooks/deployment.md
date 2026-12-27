@@ -21,7 +21,14 @@ Use one server for each app, so that a break-in on one does not open the other.
 - One of these ways in, which the setup asks about. You can switch later with `sudo mspctl tunnel on` or `off`.
   - **Cloudflare tunnel:** your domain is managed at Cloudflare (the free plan is enough). No port has to be open, on your own hardware or in Azure.
   - **Ports:** a DNS name that points at the server, and ports 80 and 443 reachable from the internet. The certificate needs both, and client PCs connect to 443.
-- The Entra apps ([entra-setup.md](entra-setup.md)).
+- The Microsoft sign-in apps. As an Entra administrator, open [Azure Cloud Shell](https://shell.azure.com) (Bash) and run:
+
+  ```sh
+  curl -fsSLO https://github.com/ace027/custom-rmm/releases/latest/download/microsoft-setup.py
+  python3 microsoft-setup.py
+  ```
+
+  It creates three apps for production, gives you the RMM's admin role, and prints one line for each server to paste during the setup. The servers never get your administrator rights. [entra-setup.md](entra-setup.md) says what the apps are, and how to make them by hand.
 
 ## Install
 
@@ -43,6 +50,24 @@ For an install without anyone present, put the answers in a JSON file and use `s
 
 Set `RMM_WEBAUTHN_AAGUIDS` and put the maker's attestation root in `/etc/msp/rmm/webauthn-root.pem` before technicians register security keys. Until then registration is off.
 
+### On Azure
+
+In [Azure Cloud Shell](https://shell.azure.com) (Bash), as Owner of the subscription:
+
+```sh
+curl -fsSLO https://github.com/ace027/custom-rmm/releases/latest/download/azure-setup.sh
+bash azure-setup.sh create rmm     # and once more with psa
+```
+
+**This costs money every month.** The script shows the server's list price and creates nothing until you type `create`. Then it makes the server and starts the installer on it.
+
+- Nothing can connect to the server except on 80 and 443, or not at all with a tunnel. SSH is open only for your session: `bash azure-setup.sh ssh rmm` opens it for your address and closes it when you leave.
+- Backups are also copied to a storage account. The server can add to it but not delete, and replaced versions are kept for 30 days. Backups there are deleted after 90 days.
+- **If it stops halfway,** the server may exist already and cost money. The script says so. Run the same `create` line again to carry on, or remove everything.
+- Cloud Shell forgets its files when it has no storage. Then download the script again with the first line above; `ssh` gives the server a new key.
+- If the window is cut off while SSH is open, run `bash azure-setup.sh close rmm`. The script says "SSH is closed" only after checking.
+- To remove everything: `az group delete -n msp-rmm`. That deletes the backups too.
+
 ## Cloudflare tunnel
 
 The server connects out to Cloudflare, and Cloudflare passes visitors on through that connection. The setup asks for an API token, makes the tunnel and points your addresses at it. An address that is in use is replaced only after you confirm it.
@@ -58,6 +83,13 @@ The server connects out to Cloudflare, and Cloudflare passes visitors on through
 Actions > **Release server** > Run workflow. It builds the image, tests an install, an update, a broken update and a restore with it, signs it and publishes it. Servers install it the next night. `sudo mspctl update` installs it at once.
 
 To ask for a second look before publishing, add yourself as a required reviewer under Settings > Environments > production.
+
+### The agent
+
+1. Once: put the public key of the offline root key in the repository variable `RMM_ROOT_PUBKEYS` (Settings > Secrets and variables > Actions > Variables).
+2. Actions > **Build agent** > Run workflow, with the new version.
+3. Download the `agent` file from the finished run and check where it came from: `gh attestation verify rmm-agent.exe --repo ace027/custom-rmm`, and the same for the MSI.
+4. Sign and publish it with the release YubiKey (`release.md`). Nothing reaches a PC before that.
 
 ## What an update does
 
