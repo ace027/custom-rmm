@@ -214,9 +214,13 @@ jobs:
           wix extension add --global WixToolset.Util.wixext/5.0.2
       - name: Build MSI
         run: cargo run --locked -p xtask -- msi --out dist
-      - name: Check install rollback, install, repair and uninstall
+      - name: Build the same MSI with a higher version (upgrade check)
+        run: >-
+          wix build installer/wix/Package.wxs -arch x64 -ext WixToolset.Util.wixext
+          -d Version=99.0.0 -d BinDir=dist/staging -o dist-upgrade/rmm-agent-upgrade-x64.msi
+      - name: Check install rollback, install, repair, upgrade, uninstall and folder access
         shell: powershell
-        run: powershell -ExecutionPolicy Bypass -File scripts/msi-check.ps1 -Msi (Get-ChildItem dist/*.msi).FullName -LogDir msi-logs
+        run: powershell -ExecutionPolicy Bypass -File scripts/msi-check.ps1 -Msi (Get-ChildItem dist/*.msi).FullName -UpgradeMsi dist-upgrade/rmm-agent-upgrade-x64.msi -LogDir msi-logs
       - name: Upload MSI
         if: always()
         uses: actions/upload-artifact@v4
