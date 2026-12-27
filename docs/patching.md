@@ -20,7 +20,20 @@ The reads accept Admin, Technician and Integration tokens, within their client s
 
 Scans need an agent that supports them. Older agents never send one and refuse the scan command.
 
-The agent scans three minutes after it starts, then once a day, on request and after every installation. It asks the update service Windows itself is set to use: Windows Update, Microsoft Update or a WSUS server. A failed scan is repeated after two hours. Hidden updates are not listed, and neither are updates that only wait for a restart.
+The agent scans three minutes after it starts, then once a day, on request and after every installation. It asks the update service Windows itself is set to use: Windows Update, Microsoft Update or a WSUS server. A failed scan is repeated after two hours. App updates come from winget, and only when the server asks for them (`winget_enabled`). They need a device that has winget, and only apps installed for all users count.
+
+Microsoft [does not support](https://learn.microsoft.com/windows/package-manager/winget/troubleshooting#system-context) the winget program under the SYSTEM account the agent uses. It generally works when started from its own folder, which is what the agent does. If it needs the Visual C++ runtime and that is missing, the scan says so. Two routes come closer to being supported, and neither fits yet:
+
+- Microsoft says its PowerShell module `Microsoft.WinGet.Client` can be used in the system context for apps installed for all users. Every PC would need the module, installed from the PowerShell Gallery. A Microsoft maintainer [said in 2023](https://github.com/microsoft/winget-cli/issues/3049) that this needs PowerShell 7.
+- The module is built on winget's in-process COM library, which Microsoft publishes as [Microsoft.WindowsPackageManager.InProcCom](https://www.nuget.org/packages/Microsoft.WindowsPackageManager.InProcCom) under the MIT licence. The agent could ship it: a package of about 99 MB to keep up to date. In the same thread the maintainer called direct use "not an officially supported workaround", but expected no breaking change soon. It would also replace reading winget's table.
+
+If the try on a test PC shows that the program is unreliable, the library is the next step.
+
+winget and the installers it starts run as SYSTEM, so they get a `Path` with only Windows' own folders and a temp folder that only SYSTEM can use, `winget-temp` in the agent's state folder. Leftovers older than a day are removed the next time winget runs.
+
+winget has no other output than a table meant for people. A row the agent cannot read, such as one whose id winget cuts off, is left out, and the scan is marked `truncated`. So is a list that does not end with winget's own count. A table that makes no sense at all counts as a failed scan.
+
+Hidden updates are not listed, and neither are updates that only wait for a restart.
 
 ## Approvals and schedules
 
@@ -59,6 +72,7 @@ The action only starts the installation. The agent reports the outcome of each u
 - It accepts the licence of an approved update, and refuses updates that ask questions while they install.
 - It restarts only if the schedule allows it and a five-minute warning still fits in the window. Programs that are open then are closed. Otherwise the restart stays pending.
 - If the agent stops half way, it reports what was done at the next start and does not carry on. The rest is planned again for the next window.
+- It updates apps with winget one approved version at a time, silently, and gives an installer two hours.
 - It does not change Windows' own update settings. Windows may still install updates by itself, depending on how it is set up.
 
 Without a report six hours after the window, the run counts as failed. Removing an approval or a schedule does not stop a run that has started.
@@ -98,6 +112,7 @@ No automated test installs a real update on a real PC. Do this once on a Windows
 4. Confirm the schedule. Within a few minutes a run should start, end as `succeeded`, and the update should appear in **Update history** on the PC.
 5. A device installs once per window, so move the start time of the schedule to a few minutes ago; that makes a new window. Approve an update that needs a restart, such as the monthly cumulative update. It should install and leave the PC waiting for a restart, not restart it.
 6. Move the start time again and set restarts to `if_needed`. The PC should show a five-minute warning, restart once, and report no pending restart afterwards.
-7. Disable the schedule, move its start time and approve another update. Check that nothing installs. Enable it again and check that it asks for a new confirmation.
+7. For winget, set `winget_enabled` on the schedule. Install an older version of a common app for all users, for example `winget install 7zip.7zip --version 23.01 --scope machine`. Request a scan, approve the new version, move the start time and check that the app is updated.
+8. Disable the schedule, move its start time and approve another update. Check that nothing installs. Enable it again and check that it asks for a new confirmation.
 
 If a step goes wrong, disable the schedule and keep the run's error text and the agent's log.

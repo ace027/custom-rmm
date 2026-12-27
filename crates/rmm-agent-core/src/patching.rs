@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -175,10 +176,11 @@ impl Patching {
     /// `outbox_wake` is notified after a message is queued.
     pub fn native(
         identity: &Identity,
+        state_dir: &Path,
         store: Arc<Store>,
         outbox_wake: Arc<Notify>,
     ) -> Option<Self> {
-        let sources = sources();
+        let sources = sources(state_dir);
         (!sources.is_empty()).then(|| {
             Self::new(
                 identity,
@@ -364,10 +366,10 @@ impl Inner {
         let s = self
             .sources
             .iter()
-            .find(|s| s.source() == source)
+            .find(|s| s.source() == source && s.available())
             .ok_or_else(|| {
                 format!(
-                    "this agent cannot install {} updates",
+                    "this device cannot install {} updates",
                     match source {
                         Source::Windows => "Windows",
                         Source::Winget => "winget",
@@ -512,7 +514,7 @@ impl Inner {
         let mut ok = true;
         let apps = self.trigger.winget.swap(false, Ordering::AcqRel);
         for s in &self.sources {
-            if s.source() == Source::Winget && !apps {
+            if !s.available() || (s.source() == Source::Winget && !apps) {
                 continue;
             }
             let mut scan = PatchScan {
