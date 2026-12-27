@@ -160,7 +160,7 @@ impl State {
         }
         let version = bootstrap_version(root);
         if main.is_none() && bak.is_none() {
-            // shortcut: both files absent is a fresh install (floors 0), per 10-CONTEXT.md.
+            // shortcut: both files absent is a fresh install (floors 0), by design.
             // Residual risk: someone with write access to the root who deletes both files
             // resets the floors. Upgrade: treat Fresh as Corrupt when slots/ holds a binary.
             log(
