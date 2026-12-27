@@ -96,7 +96,10 @@ fn manifest() -> Vec<u8> {
 }
 
 fn definition() -> (Vec<u8>, String) {
-    let def: Definition = serde_json::from_str(SPOOLER).unwrap();
+    signed(serde_json::from_str(SPOOLER).unwrap())
+}
+
+fn signed(def: Definition) -> (Vec<u8>, String) {
     let env = sign_env(TYPE_DEFINITION, def.to_canonical().unwrap(), &key(CATALOG));
     let cid = Envelope::from_bytes(&env).unwrap().content_id();
     (env, data_encoding::HEXLOWER.encode(&cid))
@@ -379,6 +382,68 @@ async fn execute_needs_a_valid_current_token(pool: PgPool) {
         count(&ctx.pool, "select count(*) from tenant.action_run").await,
         0
     );
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn devices_that_cannot_run_it_are_skipped(pool: PgPool) {
+    // The cap counts only devices the action runs on.
+    let ctx = setup(pool, Some(1)).await;
+    let mut def: Value = serde_json::from_str(SPOOLER).unwrap();
+    def["version"] = json!(2);
+    def["platforms"] = json!(["windows"]);
+    def["min_agent_version"] = json!("0.2.0");
+    let (env, cid) = signed(serde_json::from_value(def).unwrap());
+    assert_eq!(
+        put(&ctx.app, "/api/v1/catalog", env).await,
+        StatusCode::CREATED
+    );
+    let mut req = request(&ctx);
+    req["definition_content_id"] = json!(cid);
+
+    // Every agent is still 0.1.0.
+    let (s, v) = preview(&ctx, req.clone()).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(v.to_string().contains("needs agent 0.2.0"), "{v}");
+
+    for sql in [
+        "update tenant.agent set version = '0.2.0' where nkey in ('nkey-1', 'nkey-2')",
+        "update tenant.device set os_family = 'linux' where hostname = 'pc-2'",
+    ] {
+        sqlx::query(sql).execute(&ctx.pool).await.unwrap();
+    }
+    let (s, v) = preview(&ctx, req.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (&v["count"], &v["devices"][0]["hostname"]),
+        (&json!(1), &json!("pc-1"))
+    );
+    let mut skipped: Vec<(&str, &str)> = v["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["hostname"].as_str().unwrap(),
+                d["reason"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    skipped.sort();
+    assert_eq!(skipped.len(), 2);
+    assert!(
+        skipped[0].0 == "pc-2" && skipped[0].1.contains("linux"),
+        "{v}"
+    );
+    assert!(
+        skipped[1].0 == "pc-3" && skipped[1].1.contains("0.2.0"),
+        "{v}"
+    );
+
+    // Execute runs on the previewed device only.
+    let token = v["confirmation_token"].as_str().unwrap();
+    let (s, r) = execute(&ctx, req, token).await;
+    assert_eq!((s, &r["count"]), (StatusCode::ACCEPTED, &json!(1)), "{r}");
+    assert_eq!(r["agent_ids"][0], v["devices"][0]["agent_id"]);
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]

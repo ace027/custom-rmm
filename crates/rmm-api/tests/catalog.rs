@@ -272,8 +272,12 @@ async fn adm(app: &Router, method: &str, path: &str, body: Value) -> (StatusCode
     api(app, method, path, admin(), body).await
 }
 
+/// The spooler action as a new draft: it says where it runs.
 fn spooler() -> Value {
-    serde_json::from_str(SPOOLER).unwrap()
+    let mut v: Value = serde_json::from_str(SPOOLER).unwrap();
+    v["platforms"] = json!(["windows"]);
+    v["min_agent_version"] = json!("0.2.0");
+    v
 }
 
 async fn new_draft(app: &Router, def: Value) -> String {
@@ -312,6 +316,32 @@ async fn draft_to_published(pool: PgPool) {
     assert_eq!(s, StatusCode::CONFLICT);
     let (_, v) = adm(&app, "POST", &format!("{d}/validate"), json!({})).await;
     assert_eq!(v, json!({"ok": true, "errors": []}));
+
+    // A new draft must say where it runs, and need an agent that checks it.
+    for (field, value) in [
+        ("platforms", json!([])),
+        ("platforms", json!(["beos"])),
+        ("min_agent_version", json!("0.1.0")),
+    ] {
+        let mut def = spooler();
+        def[field] = value;
+        let bad = new_draft(&app, def).await;
+        let (_, v) = adm(&app, "POST", &format!("{bad}/validate"), json!({})).await;
+        assert_eq!(v["ok"], false, "{field}");
+        let message = v["errors"][0]["message"].as_str().unwrap();
+        assert!(
+            message.contains("platform") || message.contains("beos"),
+            "{message}"
+        );
+        let (s, _) = adm(
+            &app,
+            "POST",
+            &format!("{bad}/submit"),
+            json!({"revision": 1}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{field}");
+    }
 
     // Not signable before submit; stale submit refused.
     let request = format!("{d}/signing-request");
@@ -372,6 +402,11 @@ async fn draft_to_published(pool: PgPool) {
     assert_eq!(put(&app, "/api/v1/catalog", signed).await, StatusCode::OK);
     let (_, b) = adm(&app, "GET", &d, json!({})).await;
     assert_eq!(b["state"], "published");
+
+    // The listing says where it runs; earlier versions carry no list.
+    let (_, l) = adm(&app, "GET", "", json!({})).await;
+    assert_eq!(l[0]["platforms"], json!(["windows"]));
+    assert_eq!(l[1]["platforms"], json!([]));
 
     // The full definition is readable, and the waiting draft can go on.
     let path = format!("/{}", b["content_id"].as_str().unwrap());
@@ -455,6 +490,8 @@ async fn block_list_describes_the_form(pool: PgPool) {
     let (s, b) = adm(&app, "GET", "/blocks", json!({})).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(b["blocks"].as_array().unwrap().len(), 6);
+    assert_eq!(b["platforms"], json!(["windows", "linux", "macos"]));
+    assert_eq!(b["limits"]["lowest_min_agent_version"], "0.2.0");
     let caps = |b: &Value| b["capabilities"].clone();
     assert_eq!(caps(&b)[1]["enabled"], false, "no manifest yet");
     assert_eq!(

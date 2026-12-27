@@ -108,6 +108,33 @@ pub enum Stage {
     Rollback,
 }
 
+/// An operating system an action can run on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Platform {
+    /// Windows.
+    Windows,
+    /// Linux.
+    Linux,
+    /// macOS.
+    Macos,
+}
+
+impl Platform {
+    /// Every platform.
+    pub const ALL: [Self; 3] = [Self::Windows, Self::Linux, Self::Macos];
+
+    /// The name used in definitions, in `std::env::consts::OS` and as a
+    /// device's `os_family`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Windows => "windows",
+            Self::Linux => "linux",
+            Self::Macos => "macos",
+        }
+    }
+}
+
 /// A catalog action definition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -128,6 +155,11 @@ pub struct Definition {
     pub min_agent_version: String,
     /// Overall time budget in seconds (at most 900).
     pub timeout_s: u32,
+    /// Platforms it may run on; empty means no platform check. Left out of the
+    /// encoding when empty, so definitions signed before this field existed
+    /// keep their exact bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub platforms: Vec<Platform>,
     /// Declared parameters.
     #[serde(default)]
     pub params: Vec<ParamSpec>,
@@ -162,6 +194,11 @@ impl Definition {
     /// Canonical CBOR encoding (the envelope payload).
     pub fn to_canonical(&self) -> Result<Vec<u8>, RecipeError> {
         to_canonical_vec(self).map_err(|e| RecipeError::Decode(e.to_string()))
+    }
+
+    /// Whether it may run on `os` (an [`std::env::consts::OS`] name).
+    pub fn runs_on(&self, os: &str) -> bool {
+        self.platforms.is_empty() || self.platforms.iter().any(|p| p.as_str() == os)
     }
 
     /// All steps with their stage in execution order.

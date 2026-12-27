@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use ciborium::Value;
 use rmm_proto::canonical::to_canonical_vec;
-use rmm_recipe::definition::{Arg, Definition, ParamKind, ParamSpec, Step};
+use rmm_recipe::definition::{Arg, Definition, ParamKind, ParamSpec, Platform, Step};
 use rmm_trust::docs::{
     ArtifactRevocations, COSE_EDDSA, Cert, Command, CommandBody, Credential, ReleaseArtifact,
     ReleaseManifest, Role, ShellGrant, Technician, TechnicianList, TrustManifest,
@@ -223,7 +223,10 @@ Key seeds: root 0x11, catalog 0x22, command 0x33, rogue 0x44 (repeated 32 times)
 - `cmd-wrong-agent.env`: addressed to `{OTHER_AGENT_ID}`.\n\
 - `cmd-unknown-block.env`: invokes `definition-unknown-block.env` (fails static validation).\n\
 - `cmd-bad-param.env`: invokes `definition-param.env` with `wait_s = 9999` (fails param validation).\n\
-- `cmd-good-param.env`: invokes `definition-param.env` with `wait_s = 30` (passes).\n\n\
+- `cmd-good-param.env`: invokes `definition-param.env` with `wait_s = 30` (passes).\n\
+- `cmd-only-linux.env`, `cmd-not-linux.env`: invoke a catalog-signed spooler variant (id\n\
+  printing.spooler-platforms, min_agent_version 0.2.0) whose platforms are [linux] and\n\
+  [windows, macos]; an agent runs exactly one of them.\n\n\
 ## Shell (technician list signed by the catalog key, which holds the techlist role)\n\n\
 Manifest console RP id `{RP_ID}`, origin `{ORIGIN}`. Credentials are software Ed25519\n\
 (COSE alg -8, crv 6) with AAGUID 0xAA x16; the tests sign assertions with these seeds.\n\n\
@@ -373,6 +376,18 @@ pub fn run(out: &Path) -> Res<()> {
     let bad_param = ctx.command(8, AGENT_ID, ok_from, ok_to, &param_def, wait(9999))?;
     let good_param = ctx.command(9, AGENT_ID, ok_from, ok_to, &param_def, wait(30))?;
 
+    let on = |platforms: Vec<Platform>| -> Res<Envelope> {
+        let mut d = spooler.clone();
+        d.id = "printing.spooler-platforms".into();
+        d.min_agent_version = "0.2.0".into();
+        d.platforms = platforms;
+        def_env(&d, &catalog)
+    };
+    let linux_def = on(vec![Platform::Linux])?;
+    let other_def = on(vec![Platform::Windows, Platform::Macos])?;
+    let only_linux = ctx.command(10, AGENT_ID, ok_from, ok_to, &linux_def, none())?;
+    let not_linux = ctx.command(11, AGENT_ID, ok_from, ok_to, &other_def, none())?;
+
     // Shell: technician lists and a ShellOpen the command key alone can make.
     let techs = vec![
         tech(ALICE, &[CLIENT_ID], 0xA1, &ALICE_CRED_SEED)?,
@@ -461,6 +476,8 @@ pub fn run(out: &Path) -> Res<()> {
         ("cmd-unknown-block.env", env_bytes(&unknown_cmd)?),
         ("cmd-bad-param.env", env_bytes(&bad_param)?),
         ("cmd-good-param.env", env_bytes(&good_param)?),
+        ("cmd-only-linux.env", env_bytes(&only_linux)?),
+        ("cmd-not-linux.env", env_bytes(&not_linux)?),
         ("techlist.env", env_bytes(&techlist)?),
         ("techlist-removed.env", env_bytes(&techlist_removed)?),
         ("cmd-shell-server-only.env", env_bytes(&shell_server_only)?),

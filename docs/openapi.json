@@ -566,7 +566,7 @@
             }
           },
           "422": {
-            "description": "Unknown definition or invalid parameters",
+            "description": "Unknown definition, invalid parameters, or the device's platform or agent version cannot run it",
             "content": {
               "application/json": {
                 "schema": {
@@ -1044,7 +1044,7 @@
             }
           },
           "422": {
-            "description": "Invalid request, no devices or over the cap",
+            "description": "Invalid request, no device that can run it, or over the cap",
             "content": {
               "application/json": {
                 "schema": {
@@ -5094,6 +5094,7 @@
         "required": [
           "blocks",
           "capabilities",
+          "platforms",
           "limits"
         ],
         "properties": {
@@ -5114,6 +5115,13 @@
           "limits": {
             "$ref": "#/components/schemas/CatalogLimits",
             "description": "Validator limits."
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Platforms a definition can list; it must list at least one."
           }
         }
       },
@@ -5228,6 +5236,7 @@
           "capability",
           "reversible",
           "min_agent_version",
+          "platforms",
           "params",
           "uploaded_at"
         ],
@@ -5254,6 +5263,13 @@
               "type": "object"
             },
             "description": "Declared parameters."
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Platforms it runs on (`windows`, `linux`, `macos`), compared with a\ndevice's `os_family`. Empty means it was signed without a platform list\nand is not limited."
           },
           "reversible": {
             "type": "boolean",
@@ -5284,7 +5300,8 @@
           "max_timeout_s",
           "max_params",
           "default_max_len",
-          "max_string_len"
+          "max_string_len",
+          "lowest_min_agent_version"
         ],
         "properties": {
           "default_max_len": {
@@ -5292,6 +5309,10 @@
             "format": "int32",
             "description": "`max_len` of a string parameter that declares none.",
             "minimum": 0
+          },
+          "lowest_min_agent_version": {
+            "type": "string",
+            "description": "Oldest `min_agent_version` a new definition may set."
           },
           "max_params": {
             "type": "integer",
@@ -6474,6 +6495,7 @@
         "description": "The dry run result.",
         "required": [
           "devices",
+          "skipped",
           "count",
           "cap",
           "confirmation_token",
@@ -6499,11 +6521,18 @@
             "items": {
               "$ref": "#/components/schemas/PreviewDevice"
             },
-            "description": "Matching devices, ordered by device id."
+            "description": "Devices the action would run on, ordered by device id."
           },
           "expires_at": {
             "type": "string",
             "description": "Token expiry (RFC 3339)."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedDevice"
+            },
+            "description": "Matching devices left out, ordered by device id."
           }
         }
       },
@@ -6899,6 +6928,29 @@
             "type": "integer",
             "format": "int64",
             "description": "Version, also the ETag."
+          }
+        }
+      },
+      "SkippedDevice": {
+        "type": "object",
+        "description": "A matching device left out because it cannot run the action.",
+        "required": [
+          "device_id",
+          "hostname",
+          "reason"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Device hostname."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it cannot run the action (platform or agent version)."
           }
         }
       },

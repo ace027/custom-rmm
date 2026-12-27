@@ -5,7 +5,7 @@
 use axum::Json;
 use axum::extract::{Query, State};
 use rmm_db::scope::begin_scoped;
-use rmm_recipe::definition::{Definition, ParamSpec};
+use rmm_recipe::definition::{Definition, ParamSpec, Platform};
 use rmm_trust::envelope::Envelope;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -43,6 +43,11 @@ pub struct CatalogItem {
     pub reversible: bool,
     /// Oldest agent version able to run it.
     pub min_agent_version: String,
+    /// Platforms it runs on (`windows`, `linux`, `macos`), compared with a
+    /// device's `os_family`. Empty means it was signed without a platform list
+    /// and is not limited.
+    #[schema(value_type = Vec<String>)]
+    pub platforms: Vec<Platform>,
     /// Declared parameters.
     #[schema(value_type = Vec<Object>)]
     pub params: Vec<ParamSpec>,
@@ -109,6 +114,7 @@ pub async fn list_catalog(
                 capability: d.capability,
                 reversible: d.reversible,
                 min_agent_version: d.min_agent_version,
+                platforms: d.platforms,
                 params: d.params,
                 uploaded_at: uploaded_at.to_rfc3339(),
             }),

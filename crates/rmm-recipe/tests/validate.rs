@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use ciborium::Value;
+use rmm_proto::canonical::{from_canonical_slice, to_canonical_vec};
 use rmm_recipe::RecipeError;
-use rmm_recipe::definition::{Arg, Definition, OnFail, ParamKind, ParamSpec, Step};
+use rmm_recipe::definition::{Arg, Definition, OnFail, ParamKind, ParamSpec, Platform, Step};
 use rmm_recipe::result::{ActionResult, Outcome, RejectReason, StageOutcome};
 use rmm_recipe::validate::{BLOCKS, validate_definition, validate_params};
 
@@ -62,6 +63,45 @@ fn spooler_draft_validates_and_round_trips() {
         Definition::from_envelope_payload(&bytes).expect("decode"),
         d
     );
+}
+
+/// Definitions signed before `platforms` existed must keep their bytes.
+#[test]
+fn absent_platforms_stay_out_of_the_encoding() {
+    let d = spooler();
+    let bytes = d.to_canonical().expect("encode");
+    let mut doc: Value = from_canonical_slice(&bytes).expect("map");
+    let fields = doc.as_map_mut().expect("map");
+    let key = Value::Text("platforms".into());
+    assert!(fields.iter().all(|(k, _)| *k != key));
+    assert!(["windows", "linux", "macos"].iter().all(|os| d.runs_on(os)));
+
+    // An explicit empty list is a second encoding of the same thing: refused.
+    fields.push((key, Value::Array(vec![])));
+    let explicit = to_canonical_vec(&doc).expect("encode");
+    assert!(Definition::from_envelope_payload(&explicit).is_err());
+}
+
+#[test]
+fn platforms_need_a_new_enough_agent() {
+    let mut d = simple();
+    d.platforms = vec![Platform::Windows, Platform::Linux];
+    assert!(validate_definition(&d, BLOCKS).is_err(), "0.1.0 is too old");
+    for (v, ok) in [("0.2.0-rc.1", false), ("0.2.0", true), ("1.4.0", true)] {
+        d.min_agent_version = v.into();
+        assert_eq!(validate_definition(&d, BLOCKS).is_ok(), ok, "{v}");
+    }
+    assert!(d.runs_on("windows") && d.runs_on("linux") && !d.runs_on("macos"));
+    let bytes = d.to_canonical().expect("encode");
+    assert_eq!(
+        Definition::from_envelope_payload(&bytes).expect("decode"),
+        d
+    );
+    for p in Platform::ALL {
+        assert_eq!(serde_json::to_value(p).expect("json"), p.as_str());
+    }
+    d.platforms.push(Platform::Linux);
+    assert!(validate_definition(&d, BLOCKS).is_err(), "duplicate");
 }
 
 #[test]
