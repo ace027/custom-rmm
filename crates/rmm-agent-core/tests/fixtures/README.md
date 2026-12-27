@@ -35,6 +35,9 @@ techlist; command key holds command. Thresholds 1. capability_ceiling [service, 
 - `cmd-unknown-block.env`: invokes `definition-unknown-block.env` (fails static validation).
 - `cmd-bad-param.env`: invokes `definition-param.env` with `wait_s = 9999` (fails param validation).
 - `cmd-good-param.env`: invokes `definition-param.env` with `wait_s = 30` (passes).
+- `cmd-only-linux.env`, `cmd-not-linux.env`: invoke a catalog-signed spooler variant (id
+printing.spooler-platforms, min_agent_version 0.2.0) whose platforms are [linux] and
+[windows, macos]; an agent runs exactly one of them.
 
 ## Shell (technician list signed by the catalog key, which holds the techlist role)
 

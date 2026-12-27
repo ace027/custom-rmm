@@ -348,7 +348,7 @@ async fn run_enrollment(
         hostname: platform
             .hostname()
             .map_err(|e| EnrollError::Local(e.to_string()))?,
-        agent_version: env!("CARGO_PKG_VERSION").to_owned(),
+        agent_version: crate::update::AGENT_VERSION.to_owned(),
         ts: now_secs(),
         proof: Vec::new(),
     };

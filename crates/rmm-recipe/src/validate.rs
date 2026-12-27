@@ -17,6 +17,9 @@ pub const MAX_PARAMS: usize = 16;
 pub const DEFAULT_MAX_LEN: u32 = 256;
 /// Hard ceiling for a declared string `max_len`.
 pub const MAX_STRING_LEN: u32 = 4096;
+/// First agent release that understands `platforms`. A definition that uses
+/// the field must require at least this version.
+pub const PLATFORMS_SINCE: semver::Version = semver::Version::new(0, 2, 0);
 
 /// Value type of a block argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -243,8 +246,19 @@ pub fn validate_definition(def: &Definition, registry: &[BlockSpec]) -> Result<(
     if def.capability.is_empty() || def.capability.len() > 64 {
         return invalid_def("capability must be 1..=64 bytes");
     }
-    if semver::Version::parse(&def.min_agent_version).is_err() {
+    let Ok(min_agent) = semver::Version::parse(&def.min_agent_version) else {
         return invalid_def("min_agent_version is not a semantic version");
+    };
+    if !def.platforms.is_empty() {
+        let uniq: BTreeSet<_> = def.platforms.iter().collect();
+        if uniq.len() != def.platforms.len() {
+            return invalid_def("duplicate platform");
+        }
+        if min_agent < PLATFORMS_SINCE {
+            return Err(RecipeError::InvalidDefinition(format!(
+                "platforms needs min_agent_version {PLATFORMS_SINCE} or later"
+            )));
+        }
     }
     if def.timeout_s == 0 || def.timeout_s > MAX_TIMEOUT_S {
         return invalid_def("timeout_s must be 1..=900");

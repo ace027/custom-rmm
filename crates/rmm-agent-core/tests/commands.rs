@@ -265,6 +265,23 @@ fn old_agent_is_rejected() {
 }
 
 #[test]
+fn only_listed_platforms_run() {
+    let tmp = TempDir::new();
+    let store = enrolled_store(tmp.path());
+    let trust = trust(&store);
+    let (mine, other) = if cfg!(target_os = "linux") {
+        ("cmd-only-linux.env", "cmd-not-linux.env")
+    } else {
+        ("cmd-not-linux.env", "cmd-only-linux.env")
+    };
+    assert!(verify_with(&store, &trust, &fixture(mine), "0.2.0").is_ok());
+    assert_eq!(
+        verify_with(&store, &trust, &fixture(other), "0.2.0").err(),
+        Some(RejectReason::Platform)
+    );
+}
+
+#[test]
 fn missing_trust_is_stale() {
     let tmp = TempDir::new();
     let store = open(tmp.path());

@@ -26,6 +26,8 @@ These are API calls under `/api/v1/catalog`; the PSA page makes them for you.
 | Submit it | `POST /drafts/{id}/submit` with `{"revision": n}` |
 | Download the signing request | `GET /drafts/{id}/signing-request` |
 
+Every new action must set `platforms` (`windows`, `linux`, `macos`) and a `min_agent_version` of at least `0.2.0`, the first agent release that checks platforms. Actions signed before this have no list and keep running everywhere they ran before; `review` warns when the list is missing.
+
 Submitting assigns the next version number and freezes the content. Only one draft per action can be submitted at a time. `withdraw` or `reject` makes a submitted draft editable again.
 
 ## Sign

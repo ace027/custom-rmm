@@ -204,6 +204,22 @@ pub struct BulkTarget {
     pub agent_id: Uuid,
     /// Device hostname.
     pub hostname: String,
+    /// Device operating system family.
+    pub os_family: String,
+    /// Agent version last reported.
+    pub version: String,
+}
+
+/// Operating system family and last reported agent version behind an agent.
+pub async fn agent_runtime(tx: &mut Tx<'_>, agent_id: Uuid) -> Result<Option<(String, String)>> {
+    let row = sqlx::query_as::<_, (String, String)>(
+        "select d.os_family, a.version from tenant.agent a
+         join tenant.device d on d.id = a.device_id where a.id = $1",
+    )
+    .bind(agent_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row)
 }
 
 /// Bulk action targets of a client, ordered by device id: devices (optionally
@@ -216,9 +232,9 @@ pub async fn bulk_targets(
     device_ids: Option<&[Uuid]>,
 ) -> Result<Vec<BulkTarget>> {
     let rows = sqlx::query_as::<_, BulkTarget>(
-        r#"select device_id, agent_id, hostname from (
+        r#"select device_id, agent_id, hostname, os_family, version from (
              select distinct on (d.id) d.id as device_id, a.id as agent_id,
-                    d.hostname, a.status
+                    d.hostname, d.os_family, a.version, a.status
              from tenant.device d join tenant.agent a on a.device_id = d.id
              where d.client_id = $1
                and ($2::uuid is null or d.site_id = $2)

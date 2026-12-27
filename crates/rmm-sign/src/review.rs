@@ -174,6 +174,9 @@ pub fn review(a: &ReviewArgs) -> Result<()> {
 
     let full = render(&def)?;
     eprintln!("Full action to be signed:\n\n{full}");
+    if def.platforms.is_empty() {
+        eprintln!("WARNING: no platforms are listed, so any device may run this action.");
+    }
     match (&store, &req.previous) {
         (Err(e), _) => eprintln!(
             "WARNING: trust manifest not accepted: {}",
@@ -252,6 +255,7 @@ const FIELDS: &[&str] = &[
     "reversible",
     "max_autonomy",
     "min_agent_version",
+    "platforms",
     "timeout_s",
     "params",
     "precheck",

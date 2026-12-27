@@ -1102,6 +1102,7 @@ fn review_shows_everything_then_signs() {
     for want in ["title: \"New title\"", "files.quarantine", "files.restore"] {
         assert!(full.contains(want), "missing {want} in {full}");
     }
+    assert!(full.contains("WARNING: no platforms are listed"), "{full}");
     assert!(diff.contains("-title: \"Old title\""), "{diff}");
     assert!(diff.contains("+title: \"New title\""), "{diff}");
 

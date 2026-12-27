@@ -52,6 +52,8 @@ pub enum RejectReason {
     StaleTrust,
     /// Agent older than the definition requires.
     AgentVersion,
+    /// Definition does not list the agent's platform.
+    Platform,
 }
 
 /// Result of one stage.

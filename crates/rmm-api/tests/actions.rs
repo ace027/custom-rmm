@@ -603,6 +603,51 @@ async fn issue_validates_params_and_definition(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn device_must_be_able_to_run_it(pool: PgPool) {
+    let ctx = setup(pool, true).await;
+    install_trust(&ctx, &[]).await;
+    let (env, cid) = definition(CATALOG, |v| {
+        v["platforms"] = json!(["windows"]);
+        v["min_agent_version"] = json!("0.2.0");
+    });
+    assert_eq!(upload(&ctx, env).await, StatusCode::CREATED);
+    let body = json!({"definition_content_id": hex(&cid), "params": {}});
+    for (os, version, want) in [
+        ("windows", "0.1.0", Some("needs agent 0.2.0")),
+        ("windows", "0.2.0-rc.1", Some("needs agent 0.2.0")),
+        ("linux", "0.2.0", Some("does not run on linux")),
+        ("windows", "0.2.0", None),
+        ("windows", "0.2.0+build.5", None),
+        // Not a version: the agent decides.
+        ("windows", "dev", None),
+    ] {
+        sqlx::query("update tenant.device set os_family = $1")
+            .bind(os)
+            .execute(&ctx.pool)
+            .await
+            .unwrap();
+        sqlx::query("update tenant.agent set version = $1")
+            .bind(version)
+            .execute(&ctx.pool)
+            .await
+            .unwrap();
+        let (s, b) = post_action(&ctx, ctx.agent, body.clone()).await;
+        match want {
+            None => assert_eq!(s, StatusCode::ACCEPTED, "{os} {version}: {b}"),
+            Some(why) => {
+                assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{os} {version}");
+                assert!(b.to_string().contains(why), "{b}");
+            }
+        }
+    }
+    let runs: i64 = sqlx::query_scalar("select count(*) from tenant.action_run")
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(runs, 3, "refused actions leave no run");
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
 async fn inactive_agent_conflicts_and_missing_key_is_503(pool: PgPool) {
     let ctx = setup(pool, true).await;
     install_trust(&ctx, &[]).await;

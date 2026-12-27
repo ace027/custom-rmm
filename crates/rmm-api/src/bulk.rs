@@ -96,11 +96,25 @@ pub struct PreviewDevice {
     pub hostname: String,
 }
 
+/// A matching device left out because it cannot run the action.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SkippedDevice {
+    /// Device id.
+    #[schema(value_type = String)]
+    pub device_id: Uuid,
+    /// Device hostname.
+    pub hostname: String,
+    /// Why it cannot run the action (platform or agent version).
+    pub reason: String,
+}
+
 /// The dry run result.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PreviewResponse {
-    /// Matching devices, ordered by device id.
+    /// Devices the action would run on, ordered by device id.
     pub devices: Vec<PreviewDevice>,
+    /// Matching devices left out, ordered by device id.
+    pub skipped: Vec<SkippedDevice>,
     /// Number of devices.
     pub count: usize,
     /// Device cap in force.
@@ -204,12 +218,16 @@ fn require_user(caller: &Caller) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Validate the request inside `tx` and return the content id and targets.
-async fn resolve(
-    state: &AppState,
-    tx: &mut Tx<'_>,
-    f: &Fields<'_>,
-) -> Result<(Vec<u8>, Vec<BulkTarget>), ApiError> {
+/// A validated bulk request.
+struct Resolved {
+    content_id: Vec<u8>,
+    targets: Vec<BulkTarget>,
+    skipped: Vec<SkippedDevice>,
+}
+
+/// Validate the request inside `tx` and split the matching devices into those
+/// that can run the action and those that cannot.
+async fn resolve(state: &AppState, tx: &mut Tx<'_>, f: &Fields<'_>) -> Result<Resolved, ApiError> {
     let status: Option<String> =
         sqlx::query_scalar("select status from tenant.client where id = $1")
             .bind(f.client_id)
@@ -236,10 +254,28 @@ async fn resolve(
         }
     }
     let content_id = decode_content_id(f.definition_content_id)?;
-    check_invocation(state, tx, &content_id, f.params).await?;
-    let targets = db_actions::bulk_targets(tx, f.client_id, f.site_id, f.device_ids).await?;
-    if targets.is_empty() {
+    let invocation = check_invocation(state, tx, &content_id, f.params).await?;
+    let matching = db_actions::bulk_targets(tx, f.client_id, f.site_id, f.device_ids).await?;
+    if matching.is_empty() {
         return Err(ApiError::Unprocessable("no active devices match".into()));
+    }
+    let (mut targets, mut skipped) = (Vec::new(), Vec::new());
+    for t in matching {
+        match invocation.unsupported(&t.os_family, &t.version) {
+            None => targets.push(t),
+            Some(reason) => skipped.push(SkippedDevice {
+                device_id: t.device_id,
+                hostname: t.hostname,
+                reason,
+            }),
+        }
+    }
+    if targets.is_empty() {
+        let why = skipped.first().map_or("", |s| s.reason.as_str());
+        return Err(ApiError::Unprocessable(format!(
+            "none of the {} matching devices can run this action: {why}",
+            skipped.len()
+        )));
     }
     if targets.len() > state.bulk_cap {
         return Err(ApiError::Unprocessable(format!(
@@ -248,7 +284,11 @@ async fn resolve(
             state.bulk_cap
         )));
     }
-    Ok((content_id, targets))
+    Ok(Resolved {
+        content_id,
+        targets,
+        skipped,
+    })
 }
 
 /// Dry run of a bulk action.
@@ -263,7 +303,7 @@ async fn resolve(
         (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
         (status = 404, description = "Unknown client or outside the caller's client scope", body = ErrorBody),
         (status = 409, description = "Client is disabled", body = ErrorBody),
-        (status = 422, description = "Invalid request, no devices or over the cap", body = ErrorBody),
+        (status = 422, description = "Invalid request, no device that can run it, or over the cap", body = ErrorBody),
         (status = 503, description = "Service unavailable", body = ErrorBody)
     )
 )]
@@ -275,7 +315,11 @@ pub async fn preview(
     require_user(&caller)?;
     let actor = caller.claims.actor();
     let mut tx = begin_scoped(&state.pool, &caller.scope, &actor).await?;
-    let (content_id, targets) = resolve(
+    let Resolved {
+        content_id,
+        targets,
+        skipped,
+    } = resolve(
         &state,
         &mut tx,
         &Fields {
@@ -300,6 +344,7 @@ pub async fn preview(
     Ok(Json(PreviewResponse {
         count: targets.len(),
         cap: state.bulk_cap,
+        skipped,
         devices: targets
             .into_iter()
             .map(|t| PreviewDevice {
@@ -340,7 +385,11 @@ pub async fn execute(
     let claims = &caller.claims;
     let actor = claims.actor();
     let mut tx = begin_scoped(&state.pool, &caller.scope, &actor).await?;
-    let (content_id, targets) = resolve(
+    let Resolved {
+        content_id,
+        targets,
+        ..
+    } = resolve(
         &state,
         &mut tx,
         &Fields {

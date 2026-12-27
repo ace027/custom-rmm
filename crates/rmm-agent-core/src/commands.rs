@@ -11,8 +11,9 @@
 //! Verification order: [`TrustStore::verify_command`] (command role,
 //! agent/client binding, time window, revocation, persisted replay cache,
 //! trust freshness) -> inline definition signed by the catalog role and not
-//! revoked -> `min_agent_version` -> static recipe validation -> parameter
-//! validation -> capability within the manifest's `capability_ceiling`.
+//! revoked -> `min_agent_version` -> static recipe validation -> `platforms`
+//! -> parameter validation -> capability within the manifest's
+//! `capability_ceiling`.
 //! Until the signed policy engine exists, that root-signed ceiling is the
 //! capability allow-list; it is applied to the definition's capability and
 //! to the capability group of every block it uses.
@@ -24,6 +25,7 @@
 //! (role, threshold, time, non-decreasing sequence) and closes the shells of
 //! technicians the new list no longer contains.
 
+use std::env::consts::OS;
 use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -50,6 +52,7 @@ use crate::shell::ShellManager;
 use crate::shell_verify::{self, ShellReject};
 use crate::store::{Store, StoreError};
 use crate::telemetry::InventoryTrigger;
+use crate::update::AGENT_VERSION;
 
 /// JetStream stream carrying commands.
 pub const CMD_STREAM: &str = "CMD";
@@ -300,6 +303,9 @@ fn verify_invoke(command: Command, ctx: &VerifyCtx<'_>) -> Result<Verified, Reje
     if let Err(e) = validate_definition(&def, BLOCKS) {
         return reject(RejectReason::Validation, e);
     }
+    if !def.runs_on(OS) {
+        return reject(RejectReason::Platform, format!("does not run on {OS}"));
+    }
     if let Err(e) = validate_params(&def, params) {
         return reject(RejectReason::Validation, e);
     }
@@ -389,7 +395,7 @@ impl Agent {
         Self {
             agent_id: agent_id.into(),
             client_id: client_id.into(),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: AGENT_VERSION.to_owned(),
             inventory: InventoryTrigger::default(),
             seed: Zeroizing::new(seed),
             roots,

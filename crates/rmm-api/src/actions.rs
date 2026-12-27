@@ -31,6 +31,7 @@ use rmm_trust::envelope::{
 };
 use rmm_trust::keys::{Bytes as KeyBytes, PublicKey, Sig64};
 use rmm_trust::store::{Clock, DocKind, SeqStore, TrustStore};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::types::chrono::{DateTime, Utc};
@@ -408,6 +409,21 @@ pub(crate) struct Invocation {
     params_json: JsonValue,
 }
 
+impl Invocation {
+    /// Why a device with this `os_family` and agent version cannot run it.
+    /// The agent checks both again; a version that does not parse is left to it.
+    pub(crate) fn unsupported(&self, os_family: &str, agent_version: &str) -> Option<String> {
+        if !self.def.runs_on(os_family) {
+            return Some(format!("the action does not run on {os_family}"));
+        }
+        let need = Version::parse(&self.def.min_agent_version).ok()?;
+        let have = Version::parse(agent_version).ok()?;
+        have.cmp_precedence(&need).is_lt().then(|| {
+            format!("the action needs agent {need} or later, the device has {agent_version}")
+        })
+    }
+}
+
 /// Decode a hex definition content id.
 pub(crate) fn decode_content_id(s: &str) -> Result<Vec<u8>, ApiError> {
     data_encoding::HEXLOWER_PERMISSIVE
@@ -507,13 +523,20 @@ pub async fn issue_command_as(
     if agent.status != "active" {
         return Err(ApiError::Conflict("agent is not active".into()));
     }
+    let invocation = check_invocation(state, &mut tx, &content_id, &req.params).await?;
+    let (os_family, agent_version) = actions::agent_runtime(&mut tx, agent_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("unknown agent".into()))?;
+    if let Some(why) = invocation.unsupported(&os_family, &agent_version) {
+        return Err(unprocessable(why));
+    }
     let Invocation {
         envelope,
         def,
         policy_hash,
         params,
         params_json,
-    } = check_invocation(state, &mut tx, &content_id, &req.params).await?;
+    } = invocation;
     let (cmd_id, cmd) = new_command(
         agent_id,
         agent.client_id,
@@ -590,7 +613,7 @@ pub async fn issue_command_as(
         (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
         (status = 404, description = "Unknown agent or outside the caller's client scope", body = ErrorBody),
         (status = 409, description = "Agent is not active", body = ErrorBody),
-        (status = 422, description = "Unknown definition or invalid parameters", body = ErrorBody),
+        (status = 422, description = "Unknown definition, invalid parameters, or the device's platform or agent version cannot run it", body = ErrorBody),
         (status = 503, description = "Command key missing or command not published", body = ErrorBody)
     )
 )]

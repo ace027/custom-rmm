@@ -13,10 +13,10 @@ use axum::http::StatusCode;
 use rmm_db::drafts::{self, DraftRow};
 use rmm_db::repo::{self, Tx};
 use rmm_db::scope::{Scope, begin_scoped};
-use rmm_recipe::definition::Definition;
+use rmm_recipe::definition::{Definition, Platform};
 use rmm_recipe::validate::{
     ArgKind, BLOCKS, DEFAULT_MAX_LEN, MAX_PARAMS, MAX_RETRIES, MAX_STEPS, MAX_STRING_LEN,
-    MAX_TIMEOUT_S, capability_allowed, validate_definition,
+    MAX_TIMEOUT_S, PLATFORMS_SINCE, capability_allowed, validate_definition,
 };
 use rmm_trust::envelope::Envelope;
 use serde::{Deserialize, Serialize};
@@ -96,6 +96,8 @@ pub struct CatalogLimits {
     pub default_max_len: u32,
     /// Largest `max_len` of a string parameter.
     pub max_string_len: u32,
+    /// Oldest `min_agent_version` a new definition may set.
+    pub lowest_min_agent_version: String,
 }
 
 /// Everything needed to build a definition form.
@@ -105,6 +107,8 @@ pub struct BlockList {
     pub blocks: Vec<BlockItem>,
     /// Capabilities a definition can declare.
     pub capabilities: Vec<CapabilityItem>,
+    /// Platforms a definition can list; it must list at least one.
+    pub platforms: Vec<String>,
     /// Validator limits.
     pub limits: CatalogLimits,
 }
@@ -280,13 +284,17 @@ fn check_storable(def: &JsonValue) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Turn draft JSON into a validated definition with the given version.
+/// Turn draft JSON into a validated definition with the given version. Unlike
+/// definitions signed earlier, a new one must say where it runs.
 fn build(def: &JsonValue, version: i32) -> Result<Definition, String> {
     let mut def = def.clone();
     if let Some(o) = def.as_object_mut() {
         o.insert("version".into(), version.into());
     }
     let def: Definition = serde_json::from_value(def).map_err(|e| e.to_string())?;
+    if def.platforms.is_empty() {
+        return Err("platforms must list at least one platform".into());
+    }
     validate_definition(&def, BLOCKS).map_err(|e| e.to_string())?;
     Ok(def)
 }
@@ -395,6 +403,7 @@ pub async fn list_blocks(
                 enabled: ceiling.iter().any(|c| c == cap),
             })
             .collect(),
+        platforms: Platform::ALL.map(|p| p.as_str().to_owned()).to_vec(),
         limits: CatalogLimits {
             max_steps: MAX_STEPS,
             max_retries: MAX_RETRIES,
@@ -402,6 +411,7 @@ pub async fn list_blocks(
             max_params: MAX_PARAMS,
             default_max_len: DEFAULT_MAX_LEN,
             max_string_len: MAX_STRING_LEN,
+            lowest_min_agent_version: PLATFORMS_SINCE.to_string(),
         },
     }))
 }
