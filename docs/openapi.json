@@ -6308,12 +6308,17 @@
         "required": [
           "name",
           "kind",
-          "required"
+          "required",
+          "literal_only"
         ],
         "properties": {
           "kind": {
             "type": "string",
             "description": "`string`, `int` or `bool`."
+          },
+          "literal_only": {
+            "type": "boolean",
+            "description": "Whether it must be written in the definition, not taken from a\nparameter or snapshot (script text)."
           },
           "name": {
             "type": "string",
@@ -6577,7 +6582,10 @@
           "max_params",
           "default_max_len",
           "max_string_len",
-          "lowest_min_agent_version"
+          "lowest_min_agent_version",
+          "script_min_agent_version",
+          "max_script_bytes",
+          "script_first_line"
         ],
         "properties": {
           "default_max_len": {
@@ -6606,6 +6614,11 @@
             "description": "Most retries of one step.",
             "minimum": 0
           },
+          "max_script_bytes": {
+            "type": "integer",
+            "description": "Most script text a definition may contain, in bytes.",
+            "minimum": 0
+          },
           "max_steps": {
             "type": "integer",
             "description": "Most steps, all stages together.",
@@ -6622,6 +6635,14 @@
             "format": "int32",
             "description": "Longest overall timeout in seconds.",
             "minimum": 0
+          },
+          "script_first_line": {
+            "type": "string",
+            "description": "The line every script must start with."
+          },
+          "script_min_agent_version": {
+            "type": "string",
+            "description": "Oldest `min_agent_version` of a definition that uses `script.run`."
           }
         }
       },

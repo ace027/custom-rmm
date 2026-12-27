@@ -498,7 +498,14 @@ async fn block_list_describes_the_form(pool: PgPool) {
     let app = setup(pool).await;
     let (s, b) = adm(&app, "GET", "/blocks", json!({})).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(b["blocks"].as_array().unwrap().len(), 6);
+    let blocks = b["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 7);
+    let args = &blocks.iter().find(|b| b["name"] == "script.run").unwrap()["args"];
+    assert_eq!(
+        args[0],
+        json!({"name": "script", "kind": "string", "required": true, "literal_only": true})
+    );
+    assert_eq!(args[1]["literal_only"], false);
     assert_eq!(b["platforms"], json!(["windows", "linux", "macos"]));
     assert_eq!(b["limits"]["max_description"], 1000);
     assert_eq!(b["limits"]["lowest_min_agent_version"], "0.2.0");
@@ -513,6 +520,7 @@ async fn block_list_describes_the_form(pool: PgPool) {
         caps(&b),
         json!([
             {"name": "files.write", "block_capabilities": ["files.write"], "enabled": true},
+            {"name": "script", "block_capabilities": ["files.write", "script", "service"], "enabled": false},
             {"name": "service", "block_capabilities": ["files.write", "service"], "enabled": true},
         ])
     );

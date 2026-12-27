@@ -186,6 +186,113 @@ fn platforms_need_a_new_enough_agent() {
     assert!(validate_definition(&d, BLOCKS).is_err(), "duplicate");
 }
 
+fn script(text: &str) -> Step {
+    step(
+        "script.run",
+        &[
+            ("script", lit(text)),
+            ("timeout_s", Arg::Lit(Value::Integer(60.into()))),
+        ],
+    )
+}
+
+const STOP: &str = "$ErrorActionPreference = 'Stop'";
+
+fn scripted() -> Definition {
+    let mut d = simple();
+    d.capability = "script".into();
+    d.platforms = vec![Platform::Windows];
+    d.min_agent_version = "0.3.0".into();
+    d.max_autonomy = 1;
+    d.steps = vec![script(&format!("{STOP}\r\nGet-Date"))];
+    d
+}
+
+#[test]
+fn scripts_validate_and_may_use_other_blocks() {
+    let mut d = scripted();
+    d.precheck = vec![query("Spooler")];
+    d.rollback = vec![step("files.restore", &[]), script(STOP)];
+    validate_definition(&d, BLOCKS).expect("valid");
+}
+
+#[test]
+fn script_text_is_only_ever_a_literal() {
+    let mut d = scripted();
+    d.precheck = vec![query("Spooler")];
+    d.params = vec![param("code", ParamKind::String)];
+    for arg in [
+        Arg::Param("code".into()),
+        Arg::Snapshot("service.query".into()),
+        Arg::Lit(Value::Bool(true)),
+    ] {
+        d.steps[0].args.insert("script".into(), arg);
+        assert!(matches!(
+            validate_definition(&d, BLOCKS),
+            Err(RecipeError::InvalidArg(_))
+        ));
+    }
+}
+
+#[test]
+fn script_text_rules() {
+    for bad in [
+        "",
+        "Get-Date",
+        "\n$ErrorActionPreference = 'Stop'",
+        "$ErrorActionPreference = 'Stop'; Get-Date",
+        "$ErrorActionPreference = 'Stop'\rGet-Date",
+        "$ErrorActionPreference = 'Stop'\n\0",
+    ] {
+        let mut d = scripted();
+        d.steps = vec![script(bad)];
+        assert!(validate_definition(&d, BLOCKS).is_err(), "{bad:?}");
+    }
+    // The size limit covers all scripts together.
+    let half = format!("{STOP}\n{}", "x".repeat(32 * 1024 - STOP.len() - 1));
+    let mut d = scripted();
+    d.steps = vec![script(&half), script(&half)];
+    validate_definition(&d, BLOCKS).expect("exactly 64 KiB");
+    d.rollback = vec![script(STOP)];
+    assert!(validate_definition(&d, BLOCKS).is_err());
+}
+
+#[test]
+fn scripts_need_their_capability_platform_autonomy_and_agent() {
+    let edits: [fn(&mut Definition); 6] = [
+        |d| d.capability = "service".into(),
+        |d| d.capability = "files.write".into(),
+        |d| d.platforms.push(Platform::Linux),
+        |d| d.platforms.clear(),
+        |d| d.max_autonomy = 2,
+        |d| d.min_agent_version = "0.2.0".into(),
+    ];
+    for (i, edit) in edits.into_iter().enumerate() {
+        let mut d = scripted();
+        edit(&mut d);
+        assert!(validate_definition(&d, BLOCKS).is_err(), "edit {i}");
+    }
+}
+
+#[test]
+fn text_parameters_may_not_contain_a_nul() {
+    let mut e = param("mode", ParamKind::Enum);
+    e.enum_values = vec!["a\0b".into()];
+    let d = with_params(vec![param("s", ParamKind::String), e]);
+    let values = |s: &str, mode: &str| {
+        BTreeMap::from([
+            ("s".to_owned(), Value::Text(s.into())),
+            ("mode".to_owned(), Value::Text(mode.into())),
+        ])
+    };
+    for v in [values("x\0Path=C:\\evil", "a"), values("x", "a\0b")] {
+        assert!(matches!(
+            validate_params(&d, &v),
+            Err(RecipeError::InvalidParam(m)) if m.contains("NUL")
+        ));
+    }
+}
+
 #[test]
 fn unknown_block() {
     let mut d = simple();

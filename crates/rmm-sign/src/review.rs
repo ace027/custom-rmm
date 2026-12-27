@@ -9,8 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use rmm_recipe::definition::{Definition, TYPE_DEFINITION};
-use rmm_recipe::validate::{BLOCKS, validate_definition};
+use rmm_recipe::definition::{Arg, Definition, TYPE_DEFINITION};
+use rmm_recipe::validate::{BLOCKS, SCRIPT_BLOCK, validate_definition};
 use rmm_trust::docs::Role;
 use rmm_trust::envelope::Envelope;
 use rmm_trust::keys::PublicKey;
@@ -180,6 +180,9 @@ pub fn review(a: &ReviewArgs) -> Result<()> {
     if def.description.is_empty() {
         eprintln!("WARNING: no description, so technicians will not see what this action does.");
     }
+    for note in script_notes(&def) {
+        eprintln!("{note}");
+    }
     match (&store, &req.previous) {
         (Err(e), _) => eprintln!(
             "WARNING: trust manifest not accepted: {}",
@@ -222,6 +225,68 @@ pub fn review(a: &ReviewArgs) -> Result<()> {
     println!("content_id: {id}");
     println!("signer: {}", hex::encode(signer.key_id().0));
     Ok(())
+}
+
+/// Ways to run text as code. Matched without regard to case; it cannot catch
+/// every spelling, so a clean result proves nothing.
+const EXECUTES_TEXT: &[&str] = &[
+    "invoke-expression",
+    "iex",
+    "-command",
+    "-encodedcommand",
+    "[scriptblock]::create",
+    "add-type",
+];
+
+/// Whether `word` occurs in `text` and is not part of a longer word.
+fn has_word(text: &str, word: &str) -> bool {
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    text.match_indices(word).any(|(i, _)| {
+        !part(text[..i].chars().next_back()) && !part(text[i + word.len()..].chars().next())
+    })
+}
+
+/// What the signer should look for in the scripts of `def`: the parameters
+/// they read, which whoever runs the action controls, and code that may
+/// execute text.
+fn script_notes(def: &Definition) -> Vec<String> {
+    let scripts: Vec<String> = def
+        .all_steps()
+        .filter(|(_, s)| s.block == SCRIPT_BLOCK)
+        .filter_map(|(_, s)| match s.args.get("script") {
+            Some(Arg::Lit(v)) => v.as_text().map(str::to_ascii_lowercase),
+            _ => None,
+        })
+        .collect();
+    if scripts.is_empty() {
+        return vec![];
+    }
+    let mut out = vec!["WARNING: this action runs scripts as SYSTEM.".to_owned()];
+    let used: Vec<String> = def
+        .params
+        .iter()
+        .map(|p| format!("RMM_PARAM_{}", p.name.to_ascii_uppercase()))
+        .filter(|v| scripts.iter().any(|s| has_word(s, &v.to_ascii_lowercase())))
+        .collect();
+    if !used.is_empty() {
+        out.push(format!(
+            "The scripts read values chosen by whoever runs the action: {}. \
+             Do not sign if a script executes one of them.",
+            used.join(", ")
+        ));
+    }
+    let risky: Vec<&str> = EXECUTES_TEXT
+        .iter()
+        .copied()
+        .filter(|w| scripts.iter().any(|s| has_word(s, w)))
+        .collect();
+    if !risky.is_empty() {
+        out.push(format!(
+            "WARNING: the scripts may execute text as code: {}. Check where that text comes from.",
+            risky.join(", ")
+        ));
+    }
+    out
 }
 
 /// The id the server and agents use for this payload.
@@ -337,6 +402,32 @@ mod tests {
         assert_eq!(
             out,
             "script: text, 2 lines\n     1 | one«U+000D»\n     2 | steps: \"x\"«U+2028»y\n"
+        );
+    }
+
+    #[test]
+    fn script_notes_name_parameters_and_risky_calls() {
+        let mut def: Definition = serde_json::from_str(SPOOLER).unwrap();
+        assert!(script_notes(&def).is_empty());
+        let mut with = |script: &str| {
+            def.params = serde_json::from_value(serde_json::json!([
+                {"name": "path", "kind": "string", "required": true},
+                {"name": "path_b", "kind": "string", "required": true},
+            ]))
+            .unwrap();
+            def.steps = serde_json::from_value(serde_json::json!([
+                {"block": "script.run", "args": {"script": {"lit": script}}}
+            ]))
+            .unwrap();
+            script_notes(&def).join("\n")
+        };
+        let plain = with("Get-Item $env:rmm_param_PATH_B; Complex-Thing");
+        assert!(plain.contains("RMM_PARAM_PATH_B.") && !plain.contains("RMM_PARAM_PATH,"));
+        assert!(!plain.contains("execute text"), "{plain}");
+        let risky = with("IEX $env:RMM_PARAM_PATH");
+        assert!(
+            risky.contains("RMM_PARAM_PATH.") && risky.contains("as code: iex"),
+            "{risky}"
         );
     }
 

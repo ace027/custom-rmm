@@ -201,6 +201,21 @@ pub struct GrantResponse {
     pub open_by: u64,
 }
 
+/// The registered hardware keys of `tech`, who must be assigned to `client_id`.
+/// 403 without a key or the client. Every way to act as SYSTEM on a device
+/// starts here: remote shells and script actions.
+pub(crate) async fn shell_credentials(
+    tx: &mut Tx<'_>,
+    tech: &str,
+    client_id: Uuid,
+) -> Result<Vec<shell::CredentialRow>, ApiError> {
+    let creds = shell::list_credentials(tx, tech).await?;
+    if creds.is_empty() || !technician_clients(tx, tech).await?.contains(&client_id) {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(creds)
+}
+
 /// Build and store a grant for `agent_id` on behalf of the calling technician.
 pub async fn issue_grant(
     state: &AppState,
@@ -235,14 +250,10 @@ pub async fn issue_grant(
 
     let mut tx = begin_scoped(&state.pool, &Scope::Service("shell-grant"), &actor).await?;
     let agent = agent_for_telemetry(&mut tx, agent_id).await?;
-    let clients = technician_clients(&mut tx, tech).await?;
-    let creds = shell::list_credentials(&mut tx, tech).await?;
-    drop(tx);
     // An unknown agent answers like an out-of-scope one: no existence oracle.
     let agent = agent.ok_or(ApiError::Forbidden)?;
-    if creds.is_empty() || !clients.contains(&agent.client_id) {
-        return Err(ApiError::Forbidden);
-    }
+    let creds = shell_credentials(&mut tx, tech, agent.client_id).await?;
+    drop(tx);
     if agent.status != "active" {
         return Err(ApiError::Conflict("agent is not active".into()));
     }
