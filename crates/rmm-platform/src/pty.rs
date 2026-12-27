@@ -33,6 +33,8 @@ pub enum ShellKind {
     PowerShell,
     /// `/bin/sh` (unix).
     Sh,
+    /// The live management tools: no terminal, see `rmm_agent_core::tools`.
+    Tools,
 }
 
 /// The account a shell runs as.
@@ -51,6 +53,7 @@ impl ShellKind {
             "cmd" if cfg!(windows) => Some(Self::Cmd),
             "powershell" if cfg!(windows) => Some(Self::PowerShell),
             "sh" if cfg!(unix) => Some(Self::Sh),
+            rmm_proto::tools::SHELL_NAME if crate::manage::available() => Some(Self::Tools),
             _ => None,
         }
     }
