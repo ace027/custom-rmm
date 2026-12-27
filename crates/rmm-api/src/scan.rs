@@ -1,5 +1,5 @@
-//! On-demand inventory scan: a signed `Collect{inventory}` command published
-//! to the device's active agent. No definition is involved, so no action run
+//! On-demand scans: a signed `Collect` command (inventory, or missing updates)
+//! published to the device's active agent. No definition is involved, so no action run
 //! is recorded; the audit row carries the command id.
 
 use std::collections::HashMap;
@@ -31,32 +31,59 @@ const SCAN_INTERVAL: Duration = Duration::from_secs(60);
 
 // shortcut: per-process limiter, so N replicas allow N times the rate; move to
 // a shared store if the API is ever scaled out behind a balancer.
-static LAST_SCAN: OnceLock<Mutex<HashMap<Uuid, Instant>>> = OnceLock::new();
+static LAST_SCAN: OnceLock<Mutex<HashMap<Slot, Instant>>> = OnceLock::new();
 
-/// Claim the device's scan slot, or return the seconds until it frees up.
-fn claim_slot(device_id: Uuid, now: Instant) -> Result<(), u64> {
+type Slot = (Uuid, Scan);
+
+/// What a device is asked to collect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scan {
+    /// Hardware and OS inventory.
+    Inventory,
+    /// Missing updates.
+    Updates,
+}
+
+impl Scan {
+    /// The `Collect` kind agents know it by.
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Inventory => "inventory",
+            Self::Updates => rmm_proto::patch::COLLECT_UPDATES,
+        }
+    }
+
+    /// The audit action.
+    fn action(self) -> &'static str {
+        match self {
+            Self::Inventory => "inventory.scan",
+            Self::Updates => "updates.scan",
+        }
+    }
+}
+
+/// Claim the device's slot for a scan, or return the seconds until it frees up.
+fn claim_slot(slot: Slot, now: Instant) -> Result<(), u64> {
     let mut map = LAST_SCAN
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     map.retain(|_, t| now.saturating_duration_since(*t) < SCAN_INTERVAL);
-    if let Some(t) = map.get(&device_id) {
+    if let Some(t) = map.get(&slot) {
         let wait = SCAN_INTERVAL.saturating_sub(now.saturating_duration_since(*t));
         return Err(wait.as_secs_f64().ceil() as u64);
     }
-    map.insert(device_id, now);
+    map.insert(slot, now);
     Ok(())
 }
 
-fn release_slot(device_id: Uuid) {
+fn release_slot(slot: Slot) {
     if let Some(m) = LAST_SCAN.get() {
-        m.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&device_id);
+        m.lock().unwrap_or_else(|e| e.into_inner()).remove(&slot);
     }
 }
 
-/// Sign and publish `Collect{inventory}` for the device's active agent and
+/// Sign and publish the `Collect` command of `scan` for the device's active agent and
 /// audit it. `Ok(Err(secs))` means the device was scanned less than a minute
 /// ago. Without a NATS client the publish step is skipped.
 pub async fn issue_scan(
@@ -65,6 +92,7 @@ pub async fn issue_scan(
     actor: &str,
     info: ActorInfo<'_>,
     device_id: Uuid,
+    scan: Scan,
 ) -> Result<Result<Issued, u64>, ApiError> {
     command_key(state)?;
     let mut tx = begin_scoped(&state.pool, scope, actor).await?;
@@ -84,7 +112,7 @@ pub async fn issue_scan(
         Some(a) if a.status == "active" => a.id,
         _ => return Err(ApiError::Conflict("device has no active agent".into())),
     };
-    if let Err(retry) = claim_slot(device_id, Instant::now()) {
+    if let Err(retry) = claim_slot((device_id, scan), Instant::now()) {
         return Ok(Err(retry));
     }
     let result = publish_scan(
@@ -95,23 +123,25 @@ pub async fn issue_scan(
         agent_id,
         info,
         device_id,
+        scan,
     )
     .await;
     match result {
         Ok(issued) => {
             if let Err(e) = tx.commit().await {
-                release_slot(device_id);
+                release_slot((device_id, scan));
                 return Err(e.into());
             }
             Ok(Ok(issued))
         }
         Err(e) => {
-            release_slot(device_id);
+            release_slot((device_id, scan));
             Err(e)
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn publish_scan(
     state: &AppState,
     tx: &mut repo::Tx<'_>,
@@ -120,6 +150,7 @@ async fn publish_scan(
     agent_id: Uuid,
     info: ActorInfo<'_>,
     device_id: Uuid,
+    scan: Scan,
 ) -> Result<Issued, ApiError> {
     let key = command_key(state)?;
     let (cmd_id, cmd) = new_command(
@@ -127,14 +158,14 @@ async fn publish_scan(
         client_id,
         [0; 32],
         CommandBody::Collect {
-            kind: "inventory".into(),
+            kind: scan.kind().into(),
         },
     )?;
     let command = sign_command(key, &cmd)?;
     repo::insert_audit(
         tx,
         actor,
-        "inventory.scan",
+        scan.action(),
         Some(client_id),
         &format!("device:{device_id}"),
         &serde_json::json!({
@@ -181,6 +212,39 @@ pub async fn inventory_scan(
     caller: Caller,
     Path(device_id): Path<Uuid>,
 ) -> Result<Response, ApiError> {
+    scan_response(&state, &caller, device_id, Scan::Inventory).await
+}
+
+/// Ask the device's agent for a fresh scan for missing updates.
+#[utoipa::path(
+    post,
+    path = "/api/v1/devices/{device_id}/update-scan",
+    params(("device_id" = String, Path, description = "Device id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 202, description = "Scan command signed and published; at most one per device per 60 s. The result arrives minutes later", body = IssueResponse),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 403, description = "Integration identity or missing RMM.Admin/RMM.Technician", body = ErrorBody),
+        (status = 404, description = "Unknown device or outside the caller's client scope", body = ErrorBody),
+        (status = 409, description = "No active agent, or the client is disabled", body = ErrorBody),
+        (status = 429, description = "Device scanned less than 60 s ago; see Retry-After", body = ErrorBody),
+        (status = 503, description = "Command key missing or command not published", body = ErrorBody)
+    )
+)]
+pub async fn update_scan(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(device_id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    scan_response(&state, &caller, device_id, Scan::Updates).await
+}
+
+async fn scan_response(
+    state: &AppState,
+    caller: &Caller,
+    device_id: Uuid,
+    scan: Scan,
+) -> Result<Response, ApiError> {
     let claims = &caller.claims;
     if caller.kind != CallerKind::User
         || !(claims.has_role(ROLE_ADMIN) || claims.has_role(ROLE_TECHNICIAN))
@@ -193,7 +257,7 @@ pub async fn inventory_scan(
         via: caller.via.as_deref(),
         bulk_id: None,
     };
-    match issue_scan(&state, &caller.scope, &claims.actor(), info, device_id).await? {
+    match issue_scan(state, &caller.scope, &claims.actor(), info, device_id, scan).await? {
         Ok(issued) => Ok((
             StatusCode::ACCEPTED,
             Json(IssueResponse {

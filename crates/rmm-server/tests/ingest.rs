@@ -63,6 +63,10 @@ fn parses_a_valid_subject() {
         parse_subject(&subject(c, a, "metric")),
         Some((c, a, Kind::Metric))
     );
+    assert_eq!(
+        parse_subject(&subject(c, a, "patch")),
+        Some((c, a, Kind::Patch))
+    );
 }
 
 #[test]
@@ -774,5 +778,67 @@ fn a_mixed_batch_gets_one_verdict_per_message() {
         );
         assert_eq!(Stats::get(&p.stats.metric_rows), 1);
         assert_eq!(events(&url, s.device).await.len(), 1);
+    });
+}
+
+#[test]
+fn an_update_scan_is_stored_once_and_a_bad_one_is_refused() {
+    use rmm_proto::patch::{Classification, MissingUpdate, PatchScan, Severity, Source};
+    let Some(url) = database_url() else { return };
+    let key = "12345678-1234-1234-1234-1234567890ab";
+    let scan = PatchScan {
+        v: SCHEMA_VERSION,
+        msg_id: Uuid::now_v7(),
+        // A fast clock must not make the next scan look old.
+        sent_at: now_ms() + 3_600_000,
+        source: Source::Windows,
+        error: None,
+        restart_required: true,
+        truncated: false,
+        updates: vec![MissingUpdate {
+            key: key.into(),
+            title: "Cumulative Update".into(),
+            kb: vec!["KB5052105".into()],
+            classification: Classification::ServicePack,
+            severity: Some(Severity::Important),
+            installed_version: None,
+            available_version: None,
+            size_bytes: Some(7),
+            released_at: Some(1_700_000_000),
+        }],
+    };
+    block(async {
+        let s = seed(&url).await;
+        let p = processor(&url).await;
+        let subj = subject(s.client, s.agent, "patch");
+        let bytes = encode(&scan).unwrap();
+        assert_eq!(send(&p, &subj, &bytes).await, acked());
+        assert_eq!(send(&p, &subj, &bytes).await, acked());
+        assert_eq!(Stats::get(&p.stats.patch_scans), 1);
+        assert_eq!(Stats::get(&p.stats.duplicates), 1);
+
+        let mut bad = scan.clone();
+        bad.msg_id = Uuid::now_v7();
+        bad.updates[0].size_bytes = Some(u64::MAX);
+        assert_eq!(send(&p, &subj, &encode(&bad).unwrap()).await, termed());
+
+        let mut tx = admin_tx(&url).await;
+        let rows = rmm_db::patch::device_updates(&mut tx, s.device)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].update_key, key);
+        assert_eq!(rows[0].classification, "service_pack");
+        assert_eq!(rows[0].severity.as_deref(), Some("important"));
+        assert_eq!(rows[0].size_bytes, Some(7));
+        drop(tx);
+
+        // The device is up to date a moment later.
+        let mut clean = scan.clone();
+        clean.msg_id = Uuid::now_v7();
+        clean.sent_at = now_ms();
+        clean.updates.clear();
+        assert_eq!(send(&p, &subj, &encode(&clean).unwrap()).await, acked());
+        assert_eq!(Stats::get(&p.stats.patch_scans), 2);
     });
 }

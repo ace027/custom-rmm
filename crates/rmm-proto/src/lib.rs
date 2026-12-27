@@ -2,6 +2,7 @@
 
 pub mod canonical;
 pub mod enroll;
+pub mod patch;
 pub mod shell;
 pub mod subjects;
 pub mod telemetry;
