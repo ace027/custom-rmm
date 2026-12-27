@@ -12,6 +12,7 @@
 #   revocations.env         catalog-signed, empty, 45-day expiry
 #   printing.spooler-restart.env   catalog-signed spooler definition
 #   patching.install.env    catalog-signed definition of update installations
+#   service.restart.env     catalog-signed definition of a service restart
 # and, next to it, for the dev co-signed shell:
 #   deploy/dev/webauthn     dev FIDO attestation root + AAGUID of the fake
 #                           authenticator (cargo run -p xtask -- fake-authn ca);
@@ -134,8 +135,12 @@ if [[ -z $force ]] && ! grep -qxF "$ceiling_line" "$dir/manifest.json" 2>/dev/nu
   force=1
 fi
 
-if [[ -z $force && -f $dir/manifest.env && -f $dir/revocations.env && -f $dir/printing.spooler-restart.env \
-  && -f $dir/patching.install.env ]]; then
+defs=(printing.spooler-restart patching.install service.restart)
+for def in "${defs[@]}"; do
+  [[ -f $dir/$def.env ]] || force=1
+done
+
+if [[ -z $force && -f $dir/manifest.env && -f $dir/revocations.env ]]; then
   log "trust documents already signed (use --force to re-sign)"
   echo "ROOT_PUBKEYS=$root_pub"
   exit 0
@@ -201,7 +206,7 @@ sign sign --type manifest --in "$dir/manifest.json" --backend "file:$dir/root.ag
   --out "$dir/manifest.env" --yes --force >/dev/null 2>&1
 sign sign --type revocations --in "$dir/revocations.json" --backend "file:$dir/catalog.age" \
   --out "$dir/revocations.env" --yes --force >/dev/null 2>&1
-for def in printing.spooler-restart patching.install; do
+for def in "${defs[@]}"; do
   sign sign --type definition --in "catalog/$def.json" --backend "file:$dir/catalog.age" \
     --out "$dir/$def.env" --yes --force >/dev/null 2>&1
 done
