@@ -35,6 +35,8 @@ Items for a future milestone. Planning reads this when a new milestone is define
 
 ## FR-3: Live Windows management tools
 
+**Done:** 2026-12-27, RMM side (PR #25, then the server side). See `docs/live-tools.md`. The pages are the PSA's FR-4.
+
 **Requested:** 2026-12-20 by the owner. PSA side: FR-4 in the PSA backlog (the pages).
 
 These are interactive, technician-gated sessions, like the shell: a hardware-key grant, the techlist scope check, audited, and recorded where it makes sense.
@@ -42,7 +44,7 @@ These are interactive, technician-gated sessions, like the shell: a hardware-key
 - **Process manager:** list processes with CPU, memory, user and path, refreshed live. End a process or process tree.
 - **Registry editor:** browse hives and keys. Create, edit and delete values and keys. Every write is audited with its before and after values.
 
-**Open question:** should these be new agent session types over the shell relay, or signed one-shot actions? Live views favour a session.
+**Decided:** a session over the shell relay (shell `tools`), without a recording; every change is in the audit log instead.
 
 ## FR-4: Author signed actions from the PSA
 
