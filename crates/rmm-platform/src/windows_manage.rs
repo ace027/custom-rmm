@@ -164,6 +164,34 @@ fn description(h: &ScHandle) -> Option<String> {
     unsafe { string((*buf.as_ptr().cast::<SERVICE_DESCRIPTIONW>()).lpDescription) }
 }
 
+/// Change the start type of an open service, except for the delay.
+fn change_start(h: &ScHandle, name: &str, start: StartType) -> Result<()> {
+    let kind = match start {
+        StartType::Automatic | StartType::AutomaticDelayed => SERVICE_AUTO_START,
+        StartType::Manual => SERVICE_DEMAND_START,
+        StartType::Disabled => SERVICE_DISABLED,
+    };
+    let same = PCWSTR::null();
+    // SAFETY: the handle allows configuration changes; null strings and
+    // SERVICE_NO_CHANGE keep everything but the start type.
+    unsafe {
+        ChangeServiceConfigW(
+            h.0,
+            ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
+            kind,
+            SERVICE_ERROR(SERVICE_NO_CHANGE),
+            same,
+            same,
+            None,
+            same,
+            same,
+            same,
+            same,
+        )
+    }
+    .map_err(|e| failed(&format!("change service {name}"), &e))
+}
+
 fn services(only: Option<&str>) -> Result<Vec<ServiceInfo>> {
     let access = SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE;
     // SAFETY: null names select the local active database; `ScHandle` closes.
@@ -518,47 +546,42 @@ impl Manager for WindowsManager {
     }
 
     fn set_start_type(&self, name: &str, start: StartType) -> Result<()> {
-        let h = open_service(name, SERVICE_CHANGE_CONFIG)?
+        let h = open_service(name, SERVICE_CHANGE_CONFIG | SERVICE_QUERY_CONFIG)?
             .ok_or_else(|| ToolError::new("not_found", format!("service {name} does not exist")))?;
-        let kind = match start {
-            StartType::Automatic | StartType::AutomaticDelayed => SERVICE_AUTO_START,
-            StartType::Manual => SERVICE_DEMAND_START,
-            StartType::Disabled => SERVICE_DISABLED,
+        let was_delayed = delayed(&h);
+        let before = service_config(&h).map(|(s, _)| s);
+        change_start(&h, name, start)?;
+        let want = start == StartType::AutomaticDelayed;
+        if !matches!(start, StartType::Automatic | StartType::AutomaticDelayed)
+            || want == was_delayed
+        {
+            return Ok(());
+        }
+        let info = SERVICE_DELAYED_AUTO_START_INFO {
+            fDelayedAutostart: want.into(),
         };
-        let same = PCWSTR::null();
-        // SAFETY: the handle allows configuration changes; null strings and
-        // SERVICE_NO_CHANGE keep everything but the start type.
-        unsafe {
-            ChangeServiceConfigW(
+        // SAFETY: `info` is the struct this level takes.
+        let r = unsafe {
+            ChangeServiceConfig2W(
                 h.0,
-                ENUM_SERVICE_TYPE(SERVICE_NO_CHANGE),
-                kind,
-                SERVICE_ERROR(SERVICE_NO_CHANGE),
-                same,
-                same,
-                None,
-                same,
-                same,
-                same,
-                same,
+                SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
+                Some((&raw const info).cast::<c_void>()),
             )
-        }
-        .map_err(|e| failed(&format!("change service {name}"), &e))?;
-        if kind == SERVICE_AUTO_START {
-            let info = SERVICE_DELAYED_AUTO_START_INFO {
-                fDelayedAutostart: (start == StartType::AutomaticDelayed).into(),
-            };
-            // SAFETY: `info` is the struct this level takes.
-            unsafe {
-                ChangeServiceConfig2W(
-                    h.0,
-                    SERVICE_CONFIG_DELAYED_AUTO_START_INFO,
-                    Some((&raw const info).cast::<c_void>()),
-                )
+        };
+        r.map_err(|e| {
+            // Do not leave half of the change behind.
+            if let Some(b) = before
+                && let Err(e) = change_start(&h, name, b)
+            {
+                return e;
             }
-            .map_err(|e| failed(&format!("change delayed start of {name}"), &e))?;
-        }
-        Ok(())
+            if is_win32(&e, ERROR_INVALID_PARAMETER) {
+                // Services in a load order group start in that order.
+                ToolError::refused(format!("Windows does not allow a delayed start for {name}"))
+            } else {
+                failed(&format!("change delayed start of {name}"), &e)
+            }
+        })
     }
 
     fn processes(&self) -> Result<Vec<ProcessInfo>> {

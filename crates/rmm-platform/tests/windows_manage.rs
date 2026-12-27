@@ -45,7 +45,7 @@ fn start_type_changes_and_comes_back() {
         println!("skipping: not elevated");
         return;
     }
-    let get = || m().service("Spooler").expect("Spooler").start_type;
+    let get = || m().service("W32Time").expect("W32Time").start_type;
     let was = get().expect("start type");
     for t in [
         StartType::Manual,
@@ -54,9 +54,19 @@ fn start_type_changes_and_comes_back() {
         StartType::Disabled,
         was,
     ] {
-        m().set_start_type("Spooler", t).expect("change");
+        m().set_start_type("W32Time", t).expect("change");
         assert_eq!(get(), Some(t));
     }
+    // Spooler is in a load order group, where Windows allows no delay. The
+    // refused change leaves nothing behind.
+    let spooler = || m().service("Spooler").expect("Spooler").start_type;
+    let was = spooler().expect("start type");
+    m().set_start_type("Spooler", StartType::Manual)
+        .expect("change");
+    let e = m().set_start_type("Spooler", StartType::AutomaticDelayed);
+    assert_eq!(e.expect_err("no delay").code, "refused");
+    assert_eq!(spooler(), Some(StartType::Manual));
+    m().set_start_type("Spooler", was).expect("restore");
 }
 
 #[test]
