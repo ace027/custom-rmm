@@ -1103,6 +1103,7 @@ fn review_shows_everything_then_signs() {
         assert!(full.contains(want), "missing {want} in {full}");
     }
     assert!(full.contains("WARNING: no platforms are listed"), "{full}");
+    assert!(full.contains("WARNING: no description"), "{full}");
     assert!(diff.contains("-title: \"Old title\""), "{diff}");
     assert!(diff.contains("+title: \"New title\""), "{diff}");
 

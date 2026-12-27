@@ -5,7 +5,7 @@ use rmm_proto::canonical::{from_canonical_slice, to_canonical_vec};
 use rmm_recipe::RecipeError;
 use rmm_recipe::definition::{Arg, Definition, OnFail, ParamKind, ParamSpec, Platform, Step};
 use rmm_recipe::result::{ActionResult, Outcome, RejectReason, StageOutcome};
-use rmm_recipe::validate::{BLOCKS, validate_definition, validate_params};
+use rmm_recipe::validate::{BLOCKS, MAX_DESCRIPTION, validate_definition, validate_params};
 
 const SPOOLER: &str = include_str!("../../../catalog/printing.spooler-restart.json");
 
@@ -82,6 +82,69 @@ fn the_whole_catalog_validates() {
         seen += 1;
     }
     assert!(seen >= 3, "only {seen} definitions found");
+}
+
+/// Definitions signed before a field existed must keep their bytes.
+#[test]
+fn an_absent_description_stays_out_of_the_encoding() {
+    let bytes = spooler().to_canonical().expect("encode");
+    let mut doc: Value = from_canonical_slice(&bytes).expect("map");
+    let fields = doc.as_map_mut().expect("map");
+    let key = Value::Text("description".into());
+    assert!(fields.iter().all(|(k, _)| *k != key));
+
+    // An explicit empty text is a second encoding of the same thing: refused.
+    fields.push((key, Value::Text(String::new())));
+    let explicit = to_canonical_vec(&doc).expect("encode");
+    assert!(Definition::from_envelope_payload(&explicit).is_err());
+}
+
+#[test]
+fn descriptions_are_short_plain_text() {
+    let mut d = simple();
+    d.description = "Stops the spooler.\nWaiting jobs are lost.".into();
+    assert!(validate_definition(&d, BLOCKS).is_err(), "0.1.0 is too old");
+    d.min_agent_version = "0.2.0".into();
+    validate_definition(&d, BLOCKS).expect("valid");
+    let bytes = d.to_canonical().expect("encode");
+    assert_eq!(
+        Definition::from_envelope_payload(&bytes).expect("decode"),
+        d
+    );
+    for (text, ok) in [
+        ("é".repeat(MAX_DESCRIPTION / 2), true),
+        ("x".repeat(MAX_DESCRIPTION + 1), false),
+        (" \n".into(), false),
+        ("a\tb".into(), false),
+        ("a\0b".into(), false),
+        ("a\u{1b}[2Jb".into(), false),
+    ] {
+        d.description = text;
+        assert_eq!(
+            validate_definition(&d, BLOCKS).is_ok(),
+            ok,
+            "{:?}",
+            d.description
+        );
+    }
+}
+
+#[test]
+fn text_direction_cannot_be_changed() {
+    for c in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
+        let mut d = simple();
+        d.title = format!("Keeps {c}files");
+        validate_definition(&d, BLOCKS).expect("an action signed before the rule");
+        d.min_agent_version = "0.2.0".into();
+        assert!(validate_definition(&d, BLOCKS).is_err(), "title {c:?}");
+        d.title = "Keeps files".into();
+        validate_definition(&d, BLOCKS).expect("valid");
+        d.description = format!("Keeps {c}files");
+        assert!(
+            validate_definition(&d, BLOCKS).is_err(),
+            "description {c:?}"
+        );
+    }
 }
 
 /// Definitions signed before `platforms` existed must keep their bytes.
