@@ -497,6 +497,19 @@ async fn decisions_win_over_rules_and_nothing_is_approved_by_default(pool: PgPoo
     );
     assert_eq!(states(&app, d).await[0].1, "approved_by_rule");
 
+    // Rules of a schedule that is off approve nothing.
+    let rules = json!({"auto_classifications": ["security"], "auto_after_days": 0,
+        "auto_apps": ["google.chrome"]});
+    for (enabled, want) in [(false, "pending"), (true, "approved_by_rule")] {
+        let p = with(with(schedule(), rules.clone()), json!({"enabled": enabled}));
+        assert_eq!(
+            send(&app, "PUT", &policies, &admin(), p).await,
+            StatusCode::OK
+        );
+        let now = states(&app, d).await;
+        assert_eq!([now[0].1.as_str(), now[3].1.as_str()], [want; 2]);
+    }
+
     // A schedule of the device's site replaces the client's, rules included.
     let site = with(schedule(), json!({"site_id": c.1, "enabled": false}));
     assert_eq!(
@@ -512,7 +525,7 @@ async fn decisions_win_over_rules_and_nothing_is_approved_by_default(pool: PgPoo
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(audited, 2 + 5, "two schedules, five decisions");
+    assert_eq!(audited, 4 + 5, "four schedules, five decisions");
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
@@ -554,6 +567,7 @@ async fn schedules_are_checked_listed_and_removed(pool: PgPool) {
         json!({"start_time": "9:00"}),
         json!({"duration_minutes": 10}),
         json!({"timezone": "Mars/Base"}),
+        json!({"timezone": "localtime"}),
         json!({"timezone": "a\u{0}"}),
         json!({"auto_after_days": -1}),
         json!({"auto_classifications": ["app"]}),
@@ -652,6 +666,36 @@ async fn windows_follow_the_local_clock(pool: PgPool) {
             "2026-12-02T11:30:00Z",
             "2026-12-02T11:15:00Z",
             "2026-12-02T12:15:00Z",
+        ),
+        // Clocks go forward: over at 07:00 local time as usual, not at 08:00.
+        (
+            "{6}",
+            "23:00",
+            480,
+            "America/New_York",
+            "2027-03-14T05:00:00Z",
+            "2027-03-14T04:00:00Z",
+            "2027-03-14T11:00:00Z",
+        ),
+        // Clocks go back: over after eight hours, at 06:00 local time.
+        (
+            "{6}",
+            "23:00",
+            480,
+            "America/New_York",
+            "2027-11-07T05:00:00Z",
+            "2027-11-07T03:00:00Z",
+            "2027-11-07T11:00:00Z",
+        ),
+        // 02:30 to 03:30 does not exist on that day; the next one does.
+        (
+            "{7}",
+            "02:30",
+            60,
+            "America/New_York",
+            "2027-03-08T12:00:00Z",
+            "2027-03-21T06:30:00Z",
+            "2027-03-21T07:30:00Z",
         ),
     ];
     for (days, start, mins, zone, at, from, to) in cases {

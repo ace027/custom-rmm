@@ -34,8 +34,9 @@ An update may be installed on a device only when it is approved **and** the clie
 Each missing update of a device has a `state`: `pending`, `approved`, `approved_by_rule`, `declined` or `deferred`.
 
 - A person's decision wins over a rule. A deferral that has run out no longer counts.
-- Rules are part of a schedule and are empty by default. `auto_classifications` approves Windows updates `auto_after_days` after their release. `auto_apps` approves every new version of a winget package at once.
+- Rules are part of a schedule, are empty by default and approve nothing while the schedule is off. `auto_classifications` approves Windows updates `auto_after_days` after their release. `auto_apps` approves every new version of a winget package at once.
 - Approving a winget update approves that version only.
 - A site can have its own schedule. It replaces the client's schedule and rules for that site; a site schedule with `enabled` false excludes the site. Decisions always cover the whole client.
+- When the clocks change during a window, it ends after its full length or at its usual local time, whichever comes first.
 - Restarts are off (`restart: never`) unless the schedule says `if_needed`.
 - Changes are audited as `patch.decision`, `patch.policy` and `patch.policy_remove`.

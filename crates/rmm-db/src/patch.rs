@@ -409,12 +409,13 @@ pub struct NewPolicy<'a> {
 
 /// Whether Postgres knows the IANA time zone `name`.
 pub async fn timezone_exists(tx: &mut Tx<'_>, name: &str) -> Result<bool> {
-    Ok(
-        sqlx::query_scalar("select exists(select 1 from pg_timezone_names where name = $1)")
-            .bind(name)
-            .fetch_one(&mut **tx)
-            .await?,
+    Ok(sqlx::query_scalar(
+        "select exists(select 1 from pg_timezone_names where name = $1
+                 and name not in ('localtime', 'posixrules', 'Factory'))",
     )
+    .bind(name)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// The schedules of a client: its own first, then those of its sites.
