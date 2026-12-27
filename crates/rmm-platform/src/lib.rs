@@ -6,12 +6,16 @@ pub mod fake;
 pub mod indicator;
 mod keystore;
 pub mod manage;
+pub mod process;
+#[cfg(unix)]
+mod process_unix;
 pub mod pty;
 pub mod quarantine;
 pub mod security;
 pub mod services;
 pub mod smbios;
 pub mod software;
+pub mod updates;
 
 pub use keystore::{KeyStore, default_state_dir, keystore, keystore_named};
 pub use rmm_proto::enroll::HwFacts;
@@ -25,9 +29,13 @@ mod windows;
 #[cfg(target_os = "windows")]
 mod windows_manage;
 #[cfg(target_os = "windows")]
+mod windows_process;
+#[cfg(target_os = "windows")]
 mod windows_security;
 #[cfg(target_os = "windows")]
 mod windows_software;
+#[cfg(target_os = "windows")]
+mod windows_updates;
 
 #[cfg(target_os = "linux")]
 use linux::Current;

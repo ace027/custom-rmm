@@ -30,6 +30,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rmm_proto::patch::{COLLECT_UPDATES, COLLECT_UPDATES_WINGET};
 use rmm_recipe::definition::{Definition, Stage, TYPE_DEFINITION};
 use rmm_recipe::result::{ActionResult, Outcome, RejectReason, StageOutcome};
 use rmm_recipe::validate::{BLOCKS, validate_definition, validate_params};
@@ -48,6 +49,7 @@ use zeroize::Zeroizing;
 use crate::blocks::BlockRunner;
 use crate::executor;
 use crate::identity::Identity;
+use crate::patching::ScanTrigger;
 use crate::shell::ShellManager;
 use crate::shell_verify::{self, ShellReject};
 use crate::store::{Store, StoreError};
@@ -368,6 +370,9 @@ pub struct Agent {
     pub version: String,
     /// Wakes the telemetry task for an on-demand inventory (`Collect`).
     pub inventory: InventoryTrigger,
+    /// Wakes the update scanner for an on-demand scan; `None` where updates
+    /// are not supported.
+    pub updates: Option<ScanTrigger>,
     seed: Zeroizing<[u8; 32]>,
     pub(crate) roots: Vec<PublicKey>,
     pub(crate) threshold: u8,
@@ -397,6 +402,7 @@ impl Agent {
             client_id: client_id.into(),
             version: AGENT_VERSION.to_owned(),
             inventory: InventoryTrigger::default(),
+            updates: None,
             seed: Zeroizing::new(seed),
             roots,
             threshold,
@@ -508,18 +514,22 @@ pub fn handle_with(
             }
             Err(reason) => rejected(reason),
         },
-        CommandBody::Collect { kind } if kind == "inventory" => {
+        CommandBody::Collect { kind } => {
+            match (kind.as_str(), &agent.updates) {
+                ("inventory", _) => agent.inventory.request(),
+                (COLLECT_UPDATES, Some(t)) => t.request(false),
+                (COLLECT_UPDATES_WINGET, Some(t)) => t.request(true),
+                _ => {
+                    tracing::warn!(%kind, "command rejected: unsupported collect kind");
+                    return rejected(RejectReason::Validation);
+                }
+            }
             tracing::info!(
                 cmd_id = %crate::blocks::hex(&command.cmd_id.0),
                 %kind,
                 "collect command accepted"
             );
-            agent.inventory.request();
             finished(&command, agent, Vec::new())
-        }
-        CommandBody::Collect { kind } => {
-            tracing::warn!(%kind, "command rejected: unsupported collect kind");
-            rejected(RejectReason::Validation)
         }
     }
 }

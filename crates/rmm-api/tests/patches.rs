@@ -577,7 +577,9 @@ async fn schedules_are_checked_listed_and_removed(pool: PgPool) {
         let st = send(&app, "PUT", &path, &admin(), with(schedule(), bad.clone())).await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
     }
-    assert_eq!(get(&app, &path, &admin()).await.1, json!({"items": []}));
+    let (_, v) = get(&app, &path, &admin()).await;
+    assert_eq!(v["items"], json!([]));
+    assert_eq!(v["install_ready"], false);
 
     let mut off = schedule();
     off.as_object_mut().unwrap().remove("enabled");

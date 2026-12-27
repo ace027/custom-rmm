@@ -14,6 +14,7 @@ pub const EVENT_TYPES: &[&str] = &[
     "device.offline",
     "device.online",
     "device.updates_changed",
+    "patch_run.finished",
     "action_run.queued",
     "action_run.updated",
     "action_run.finished",
@@ -199,6 +200,7 @@ pub fn resource_url(resource_type: &str, resource_id: &str) -> String {
     let base = match resource_type {
         "device" => "/api/v1/devices",
         "action_run" => "/api/v1/action-runs",
+        "patch_run" => "/api/v1/patch-runs",
         "enrollment_token" => "/api/v1/enrollment-tokens",
         _ => "/api/v1/integration/clients",
     };
@@ -253,6 +255,7 @@ mod tests {
     fn urls() {
         assert_eq!(resource_url("device", "d"), "/api/v1/devices/d");
         assert_eq!(resource_url("action_run", "a"), "/api/v1/action-runs/a");
+        assert_eq!(resource_url("patch_run", "p"), "/api/v1/patch-runs/p");
         assert_eq!(
             resource_url("enrollment_token", "t"),
             "/api/v1/enrollment-tokens/t"

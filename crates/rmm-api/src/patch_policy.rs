@@ -11,7 +11,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use rmm_db::patch::{self, NewDecision, NewPolicy, PolicyRow};
-use rmm_db::repo;
+use rmm_db::repo::{self, Tx};
 use rmm_db::scope::begin_scoped;
 use rmm_proto::patch::{Classification, Source, valid_key};
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ use crate::auth::{CallerKind, ROLE_ADMIN, ROLE_TECHNICIAN};
 use crate::caller::Caller;
 use crate::patches::{require_client, rfc};
 use crate::state::AppState;
-use crate::{ApiError, ErrorBody};
+use crate::{ApiError, ErrorBody, patch_scheduler};
 
 /// Most updates one request decides about.
 const MAX_DECISIONS: usize = 200;
@@ -68,6 +68,12 @@ pub struct PolicyBody {
     /// Install approved updates in the windows (default false).
     #[serde(default)]
     pub enabled: bool,
+    /// Confirm that the schedule may install (default false). An enabled
+    /// schedule installs nothing until then. Refused while `install_ready` is
+    /// false and for a schedule that is not enabled. Later changes keep the
+    /// confirmation; switching the schedule off or removing it ends it.
+    #[serde(default)]
+    pub confirm_install: bool,
     /// Weekdays a window starts on, 1 (Monday) to 7 (Sunday).
     pub days: Vec<i16>,
     /// Local start time, `HH:MM`.
@@ -79,6 +85,12 @@ pub struct PolicyBody {
     /// `never` (default) or `if_needed`.
     #[serde(default)]
     pub restart: RestartMode,
+    /// Look for app updates with winget and install the approved ones
+    /// (default false). Unproven: Microsoft does not support winget under the
+    /// SYSTEM account the agent runs as. Without it, approved app updates are
+    /// not installed.
+    #[serde(default)]
+    pub winget_enabled: bool,
     /// Windows updates of these classifications are approved by rule.
     #[serde(default)]
     pub auto_classifications: Vec<String>,
@@ -101,8 +113,15 @@ pub struct PolicyItem {
     /// Site it is for; null for the client's own schedule.
     #[schema(value_type = Option<String>)]
     pub site_id: Option<Uuid>,
-    /// Whether approved updates are installed in the windows.
+    /// Whether approved updates are installed in the windows, once confirmed.
     pub enabled: bool,
+    /// The schedule is enabled but installs nothing until an admin saves it
+    /// with `confirm_install`.
+    pub needs_confirmation: bool,
+    /// When an admin confirmed it (RFC 3339).
+    pub install_confirmed_at: Option<String>,
+    /// Who confirmed it.
+    pub install_confirmed_by: Option<String>,
     /// Weekdays a window starts on, 1 (Monday) to 7 (Sunday).
     pub days: Vec<i16>,
     /// Local start time, `HH:MM`.
@@ -113,6 +132,10 @@ pub struct PolicyItem {
     pub timezone: String,
     /// `never` or `if_needed`.
     pub restart: String,
+    /// Whether app updates are looked for and installed with winget. Unproven:
+    /// Microsoft does not support winget under the SYSTEM account the agent
+    /// runs as.
+    pub winget_enabled: bool,
     /// Windows classifications approved by rule.
     pub auto_classifications: Vec<String>,
     /// Days after its release before the rule approves an update.
@@ -136,25 +159,39 @@ pub struct PolicyList {
     /// The client's own schedule first, then those of its sites. Empty means
     /// nothing is ever installed.
     pub items: Vec<PolicyItem>,
+    /// Whether this server can install updates at all.
+    pub install_ready: bool,
+    /// Why it cannot, e.g. the signed install action is missing.
+    pub install_blocked: Option<String>,
 }
 
-impl From<Vec<PolicyRow>> for PolicyList {
-    fn from(rows: Vec<PolicyRow>) -> Self {
-        Self {
-            items: rows.into_iter().map(policy_item).collect(),
-        }
-    }
+async fn policy_list(
+    state: &AppState,
+    tx: &mut Tx<'_>,
+    client_id: Uuid,
+) -> Result<PolicyList, ApiError> {
+    let rows = patch::policies(tx, client_id).await?;
+    let install_blocked = patch_scheduler::blocked(state, tx).await?;
+    Ok(PolicyList {
+        items: rows.into_iter().map(policy_item).collect(),
+        install_ready: install_blocked.is_none(),
+        install_blocked,
+    })
 }
 
 fn policy_item(r: PolicyRow) -> PolicyItem {
     PolicyItem {
         site_id: r.site_id,
         enabled: r.enabled,
+        needs_confirmation: r.enabled && r.install_confirmed_at.is_none(),
+        install_confirmed_at: r.install_confirmed_at.map(rfc),
+        install_confirmed_by: r.install_confirmed_by,
         days: r.days,
         start_time: r.start_time,
         duration_minutes: r.duration_minutes,
         timezone: r.timezone,
         restart: r.restart,
+        winget_enabled: r.winget_enabled,
         auto_classifications: r.auto_classifications,
         auto_after_days: r.auto_after_days,
         auto_apps: r.auto_apps,
@@ -229,6 +266,9 @@ fn require_user(caller: &Caller, roles: &[&str]) -> Result<(), ApiError> {
 
 /// Check and normalize a schedule; the time zone is checked by the database.
 fn check_policy(b: &mut PolicyBody) -> Result<(), ApiError> {
+    if b.confirm_install && !b.enabled {
+        return invalid("confirm_install goes only with enabled");
+    }
     b.days.sort_unstable();
     b.days.dedup();
     if b.days.is_empty() || b.days.iter().any(|d| !(1..=7).contains(d)) {
@@ -284,8 +324,7 @@ pub async fn list_policies(
 ) -> Result<Json<PolicyList>, ApiError> {
     let mut tx = begin_scoped(&state.pool, &caller.scope, &caller.claims.actor()).await?;
     require_client(&mut tx, client_id).await?;
-    let rows = patch::policies(&mut tx, client_id).await?;
-    Ok(Json(rows.into()))
+    policy_list(&state, &mut tx, client_id).await.map(Json)
 }
 
 /// Create or replace the schedule of a client or of one site.
@@ -300,7 +339,7 @@ pub async fn list_policies(
         (status = 401, description = "Not authenticated", body = ErrorBody),
         (status = 403, description = "Integration identity or missing RMM.Admin", body = ErrorBody),
         (status = 404, description = "Unknown client", body = ErrorBody),
-        (status = 422, description = "Invalid schedule or unknown site", body = ErrorBody)
+        (status = 422, description = "Invalid schedule, unknown site, or confirmed while nothing can be installed", body = ErrorBody)
     )
 )]
 pub async fn put_policy(
@@ -330,14 +369,21 @@ pub async fn put_policy(
     if !plain || !patch::timezone_exists(&mut tx, &body.timezone).await? {
         return invalid("timezone must be an IANA time zone name");
     }
+    if body.confirm_install
+        && let Some(why) = patch_scheduler::blocked(&state, &mut tx).await?
+    {
+        return invalid(format!("nothing can be installed yet: {why}"));
+    }
     let new = NewPolicy {
         site_id: body.site_id,
         enabled: body.enabled,
+        confirm_install: body.confirm_install,
         days: &body.days,
         start_time: &body.start_time,
         duration_minutes: body.duration_minutes,
         timezone: &body.timezone,
         restart: body.restart.as_str(),
+        winget_enabled: body.winget_enabled,
         auto_classifications: &body.auto_classifications,
         auto_after_days: body.auto_after_days,
         auto_apps: &body.auto_apps,
@@ -351,11 +397,13 @@ pub async fn put_policy(
         &target(client_id, body.site_id),
         &serde_json::json!({
             "enabled": body.enabled,
+            "confirm_install": body.confirm_install,
             "days": body.days,
             "start_time": body.start_time,
             "duration_minutes": body.duration_minutes,
             "timezone": body.timezone,
             "restart": body.restart,
+            "winget_enabled": body.winget_enabled,
             "auto_classifications": body.auto_classifications,
             "auto_after_days": body.auto_after_days,
             "auto_apps": body.auto_apps,
@@ -363,9 +411,9 @@ pub async fn put_policy(
         }),
     )
     .await?;
-    let rows = patch::policies(&mut tx, client_id).await?;
+    let list = policy_list(&state, &mut tx, client_id).await?;
     tx.commit().await?;
-    Ok(Json(rows.into()))
+    Ok(Json(list))
 }
 
 fn target(client_id: Uuid, site_id: Option<Uuid>) -> String {

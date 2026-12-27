@@ -32,7 +32,7 @@ const RUN_STATUSES: [&str; 6] = [
     "expired",
 ];
 
-fn check_limit(limit: Option<i64>) -> Result<i64, ApiError> {
+pub(crate) fn check_limit(limit: Option<i64>) -> Result<i64, ApiError> {
     let limit = limit.unwrap_or(DEFAULT_LIMIT);
     if !(1..=MAX_LIMIT).contains(&limit) {
         return Err(ApiError::BadRequest("limit must be 1..200".into()));
@@ -41,7 +41,7 @@ fn check_limit(limit: Option<i64>) -> Result<i64, ApiError> {
 }
 
 /// Digest of the canonical filter values a cursor is bound to.
-fn filter_tag(parts: &[Option<String>]) -> [u8; 32] {
+pub(crate) fn filter_tag(parts: &[Option<String>]) -> [u8; 32] {
     let mut h = Sha256::new();
     for part in parts {
         match part {

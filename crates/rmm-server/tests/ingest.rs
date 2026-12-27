@@ -68,6 +68,10 @@ fn parses_a_valid_subject() {
         Some((c, a, Kind::Patch))
     );
     assert_eq!(
+        parse_subject(&subject(c, a, "patchrun")),
+        Some((c, a, Kind::PatchRun))
+    );
+    assert_eq!(
         parse_subject(&subject(c, a, "sec")),
         Some((c, a, Kind::Sec))
     );
@@ -844,6 +848,86 @@ fn an_update_scan_is_stored_once_and_a_bad_one_is_refused() {
         clean.updates.clear();
         assert_eq!(send(&p, &subj, &encode(&clean).unwrap()).await, acked());
         assert_eq!(Stats::get(&p.stats.patch_scans), 2);
+    });
+}
+
+#[test]
+fn an_installation_report_finishes_the_run_of_its_agent_only() {
+    use rmm_db::patch_run::{self, ApprovedUpdate, DueDevice, RunFilter};
+    use rmm_proto::patch::{InstallOutcome, InstallResult, PatchRunReport, RestartState, Source};
+    let Some(url) = database_url() else { return };
+    let key = "12345678-1234-1234-1234-1234567890ab";
+    block(async {
+        let (s, other) = (seed(&url).await, seed(&url).await);
+        let run_id = Uuid::now_v7();
+        let at = |secs: u64| {
+            std::time::SystemTime::now()
+                .checked_add(std::time::Duration::from_secs(secs))
+                .unwrap()
+                .into()
+        };
+        let due = DueDevice {
+            device_id: s.device,
+            agent_id: s.agent,
+            client_id: s.client,
+            os_family: "windows".into(),
+            agent_version: "0.2.0".into(),
+            window_starts_at: at(0),
+            window_ends_at: at(3600),
+            restart_allowed: false,
+        };
+        let updates = [ApprovedUpdate {
+            source: "windows".into(),
+            update_key: key.into(),
+            title: "Cumulative Update".into(),
+        }];
+        let mut tx = admin_tx(&url).await;
+        assert!(
+            patch_run::insert(&mut tx, run_id, &due, &updates)
+                .await
+                .unwrap()
+        );
+        tx.commit().await.unwrap();
+
+        let report = |error: Option<String>| PatchRunReport {
+            v: SCHEMA_VERSION,
+            msg_id: Uuid::now_v7(),
+            sent_at: now_ms(),
+            run_id,
+            error,
+            restart: RestartState::Pending,
+            results: vec![InstallResult {
+                source: Source::Windows,
+                key: key.into(),
+                outcome: InstallOutcome::Installed,
+                error: None,
+            }],
+        };
+        let p = processor(&url).await;
+        let theirs = subject(other.client, other.agent, "patchrun");
+        let ours = subject(s.client, s.agent, "patchrun");
+        assert_eq!(
+            send(&p, &theirs, &encode(&report(None)).unwrap()).await,
+            acked()
+        );
+        assert_eq!(Stats::get(&p.stats.patch_runs), 0);
+        let bad = report(Some("a\0b".into()));
+        assert_eq!(send(&p, &ours, &encode(&bad).unwrap()).await, termed());
+        assert_eq!(
+            send(&p, &ours, &encode(&report(None)).unwrap()).await,
+            acked()
+        );
+        assert_eq!(Stats::get(&p.stats.patch_runs), 1);
+
+        let mut tx = admin_tx(&url).await;
+        let f = RunFilter {
+            run_id: Some(run_id),
+            limit: 1,
+            ..Default::default()
+        };
+        let run = patch_run::list(&mut tx, &f).await.unwrap().remove(0);
+        assert_eq!((run.status.as_str(), run.installed), ("succeeded", 1));
+        assert_eq!(run.restart.as_deref(), Some("pending"));
     });
 }
 

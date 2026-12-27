@@ -24,19 +24,22 @@ windows = { workspace = true, features = [
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Environment",
+    "Win32_System_JobObjects",
     "Win32_System_Ole",
     "Win32_System_ProcessStatus",
     "Win32_System_RemoteDesktop",
     "Win32_System_Rpc",
     "Win32_System_SecurityCenter",
+    "Win32_System_Shutdown",
     "Win32_System_TpmBaseServices",
+    "Win32_System_UpdateAgent",
     "Win32_System_Variant",
     "Win32_System_Wmi",
     "Win32_UI_Shell",
 ] }
 
 [target.'cfg(unix)'.dependencies]
-rustix.workspace = true
+rustix = { workspace = true, features = ["process"] }
 
 # Keep in sync with [workspace.lints] in the root Cargo.toml (this crate cannot
 # inherit them because it relaxes unsafe_code). Differences are intentional:

@@ -10,6 +10,7 @@ pub mod history;
 pub mod metrics;
 pub mod offline;
 pub mod patch;
+pub mod patch_run;
 pub mod psa;
 pub mod releases;
 pub mod repo;

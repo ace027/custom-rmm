@@ -9,6 +9,7 @@ use rmm_agent_core::blocks::PlatformBlocks;
 use rmm_agent_core::commands::{self, Agent, IntakeOptions};
 use rmm_agent_core::enroll::{self, EnrollError, EnrollOptions};
 use rmm_agent_core::identity;
+use rmm_agent_core::patching::Patching;
 use rmm_agent_core::refresh::{self, REFRESH_INTERVAL, RefreshOptions};
 use rmm_agent_core::shell::{Indicator, SessionConfig, ShellLink, ShellManager};
 use rmm_agent_core::store::{STORE_KEY_FILE, Store};
@@ -179,10 +180,17 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
             }
         }
     };
+    let reconnect = Arc::new(Notify::new());
+    let patching = store
+        .as_ref()
+        .and_then(|s| Patching::native(&ident, Arc::clone(s), Arc::clone(&reconnect)));
     // The result signer keeps its own (zeroizing) copy of the seed.
     let agent = match &store {
         Some(_) => match Agent::from_identity(&ident, seed) {
-            Ok(a) => Some(Arc::new(a)),
+            Ok(mut a) => {
+                a.updates = patching.as_ref().map(Patching::trigger);
+                Some(Arc::new(a))
+            }
             Err(e) => {
                 tracing::error!("command trust roots: {e}");
                 return EXIT_FAILURE;
@@ -190,7 +198,6 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
         },
         None => None,
     };
-    let reconnect = Arc::new(Notify::new());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let ca = extra_ca();
     let client = transport::connect_observed(&ident, &seed, ca.as_deref(), tx).await;
@@ -207,6 +214,12 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
     // Results share the telemetry outbox; `reconnect` doubles as the drain
     // task's wake-up so a queued result is sent at once.
     let shell = agent.as_ref().map(|a| shell_manager(&a.agent_id, &client));
+    // Before commands are accepted: a run cut short by the last stop is
+    // reported, and a new one may start.
+    if let Some(p) = &patching {
+        p.resume();
+    }
+    let blocks = PlatformBlocks::for_agent(&dir).with_patching(patching.clone());
     let intake_task =
         store
             .clone()
@@ -217,7 +230,7 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
                 let ident = ident.clone();
                 let opts = IntakeOptions {
                     agent,
-                    blocks: Arc::new(PlatformBlocks::for_agent(&dir)),
+                    blocks: Arc::new(blocks),
                     outbox_wake: Arc::clone(&reconnect),
                     shutdown: shutdown.clone(),
                 };
@@ -248,6 +261,7 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
         let client = client.clone();
         tokio::spawn(refresh::run(client, store, opts, refresh_interval()))
     });
+    let patching_task = patching.map(|p| tokio::spawn(p.scan_loop(shutdown.clone())));
     let telemetry_task = store.map(|store| {
         let client = client.clone();
         let ident = ident.clone();
@@ -298,6 +312,9 @@ async fn run(state_dir: Option<PathBuf>, once: bool) -> u8 {
     };
     shutdown.cancel();
     if let Some(task) = intake_task {
+        let _ = task.await;
+    }
+    if let Some(task) = patching_task {
         let _ = task.await;
     }
     if let Some(task) = refresh_task {

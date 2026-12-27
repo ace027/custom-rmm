@@ -7,6 +7,7 @@ use std::time::Duration;
 use ed25519_dalek::{Signer as _, SigningKey};
 use rmm_agent_core::blocks::PlatformBlocks;
 use rmm_agent_core::commands::{self, Agent, handle};
+use rmm_agent_core::patching::ScanTrigger;
 use rmm_agent_core::store::{STORE_KEY_FILE, Store};
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_recipe::result::{ActionResult, Outcome, RejectReason};
@@ -142,6 +143,20 @@ async fn other_kind_is_rejected_without_trigger() {
         &signed(&collect_cmd(2, "processes", NOW + 590), COMMAND_SEED),
     );
     assert_rejected(&r, RejectReason::Validation);
+    assert!(!fired(&agent).await);
+}
+
+#[tokio::test]
+async fn updates_collect_needs_support_for_updates() {
+    let (tmp, mut agent) = (TempDir::new(), agent());
+    let store = store(&tmp.0);
+    let cmd = |n| signed(&collect_cmd(n, "updates", NOW + 590), COMMAND_SEED);
+    assert_rejected(&run(&agent, &store, &cmd(6)), RejectReason::Validation);
+
+    agent.updates = Some(ScanTrigger::default());
+    assert_eq!(run(&agent, &store, &cmd(7)).outcome, Outcome::Succeeded);
+    let apps = signed(&collect_cmd(8, "updates_winget", NOW + 590), COMMAND_SEED);
+    assert_eq!(run(&agent, &store, &apps).outcome, Outcome::Succeeded);
     assert!(!fired(&agent).await);
 }
 

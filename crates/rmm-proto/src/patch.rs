@@ -12,11 +12,17 @@ use uuid::Uuid;
 
 /// Subject kind for update scans (JetStream).
 pub const KIND_PATCH: &str = "patch";
+/// Subject kind for the outcome of an installation run (JetStream).
+pub const KIND_PATCH_RUN: &str = "patchrun";
 /// `Collect` kind that asks an agent for a fresh update scan.
 pub const COLLECT_UPDATES: &str = "updates";
+/// The same, with app updates from winget. Agents ask winget only then.
+pub const COLLECT_UPDATES_WINGET: &str = "updates_winget";
 
 /// Most updates in one scan.
 pub const MAX_UPDATES: usize = 500;
+/// Most updates one installation run covers.
+pub const MAX_RUN_UPDATES: usize = 200;
 /// Longest update key in bytes.
 pub const MAX_KEY: usize = 200;
 /// Longest title, version or error text in bytes.
@@ -258,6 +264,103 @@ impl PatchScan {
     }
 }
 
+/// What became of one update of an installation run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallOutcome {
+    /// Installed; it may still need a restart.
+    Installed,
+    /// The installation failed.
+    Failed,
+    /// Not started, because the window was about to end.
+    Skipped,
+    /// The device does not need it any more.
+    NotNeeded,
+}
+
+/// The outcome of one update.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstallResult {
+    /// Who offers the update.
+    pub source: Source,
+    /// Key within the source.
+    pub key: String,
+    /// What became of it.
+    pub outcome: InstallOutcome,
+    /// Why it failed.
+    pub error: Option<String>,
+}
+
+/// Whether the device restarts after an installation run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RestartState {
+    /// No restart is needed.
+    None,
+    /// A restart is needed but not allowed, or the window is over.
+    Pending,
+    /// The device is about to restart.
+    Restarting,
+}
+
+impl RestartState {
+    /// The wire name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Pending => "pending",
+            Self::Restarting => "restarting",
+        }
+    }
+}
+
+/// The one report about an installation run, sent when it ends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchRunReport {
+    /// Schema version.
+    pub v: u8,
+    /// UUIDv7 message id.
+    pub msg_id: Uuid,
+    /// When the run ended, unix milliseconds.
+    pub sent_at: i64,
+    /// The run, as named by the command.
+    pub run_id: Uuid,
+    /// Why the run as a whole stopped early.
+    pub error: Option<String>,
+    /// Whether the device restarts.
+    pub restart: RestartState,
+    /// Outcome per update.
+    pub results: Vec<InstallResult>,
+}
+
+impl PatchRunReport {
+    /// Why this report cannot be stored, if it cannot.
+    pub fn check(&self) -> Result<(), &'static str> {
+        let opt = |s: &Option<String>| {
+            s.as_deref()
+                .is_none_or(|s| !s.is_empty() && s.len() <= MAX_TEXT && !s.contains('\0'))
+        };
+        if self.results.len() > MAX_RUN_UPDATES {
+            return Err("too many results");
+        }
+        let mut keys = BTreeSet::new();
+        for r in &self.results {
+            if !valid_key(r.source, &r.key) {
+                return Err("bad key");
+            }
+            if !keys.insert((r.source, r.key.as_str())) {
+                return Err("duplicate key");
+            }
+        }
+        if !opt(&self.error) || self.results.iter().any(|r| !opt(&r.error)) {
+            return Err("bad error");
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,6 +416,41 @@ mod tests {
         let mut both = s;
         both.error = Some("0x8024402C".into());
         assert_eq!(both.check(), Err("bad error"));
+    }
+
+    #[test]
+    fn run_reports_are_checked() {
+        let result = InstallResult {
+            source: Source::Windows,
+            key: ID.into(),
+            outcome: InstallOutcome::Failed,
+            error: Some("0x80240022".into()),
+        };
+        let report = PatchRunReport {
+            v: SCHEMA_VERSION,
+            msg_id: Uuid::now_v7(),
+            sent_at: 1_765_000_000_000,
+            run_id: Uuid::now_v7(),
+            error: None,
+            restart: RestartState::Pending,
+            results: vec![result.clone()],
+        };
+        assert_eq!(
+            decode::<PatchRunReport>(&encode(&report).expect("enc")),
+            Ok(report.clone())
+        );
+        assert_eq!(report.check(), Ok(()));
+        let with = |results| PatchRunReport {
+            results,
+            ..report.clone()
+        };
+        assert_eq!(with(vec![result.clone(); 2]).check(), Err("duplicate key"));
+        let mut long = result.clone();
+        long.error = Some("x".repeat(MAX_TEXT + 1));
+        assert_eq!(with(vec![long]).check(), Err("bad error"));
+        let mut key = result;
+        key.key = "KB1".into();
+        assert_eq!(with(vec![key]).check(), Err("bad key"));
     }
 
     #[test]
