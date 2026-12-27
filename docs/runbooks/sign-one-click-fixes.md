@@ -19,12 +19,14 @@ Have ready:
 | --- | --- |
 | Say yes to installing missing programs | Installs them, gets the exact reviewed code, builds everything |
 | Say which optional fixes you want | Works out what is not signed yet |
-| Take the USB stick to the offline computer, double-click `SIGN.cmd`, enter the passphrase, read the changes, type `yes` | Drafts the manifest from the current one, checks the result, publishes it |
+| Take the USB stick to the offline computer, double-click `SIGN.cmd`, enter the passphrase, read the changes, type `yes`. The first time, also write down the root public key it shows | Drafts the manifest from the current one, checks the result, publishes it |
 | Paste the webhook secret in the PSA (only for patching) | Makes the new webhook, removes the old one |
 | Copy a folder into each VM and double-click `CHECK.cmd` | Runs every installer check there |
 | Read the list, type `yes`, enter the PIN once, touch the key once per item | Signs, checks and uploads the agent, the fixes, the revocation list and the technician list |
 | Type `publish` | Publishes the agent. All active PCs install it within about 15 minutes |
 | Look at the test PC and answer the questions | Runs each fix there, `show only` first |
+
+It does not trust the server: it checks the signature of everything it gets, and refuses anything older than what this PC has seen. If it stops for that, sign nothing until you know why. After restoring the server from a backup it is expected: publish the `-newest.env` file that the message names, as in [release.md](release.md).
 
 What it keeps: drafts, signed files and notes in `rmm-release` in your user folder. It never saves a PIN, passphrase or access token, and it refuses a USB stick that holds the root key.
 

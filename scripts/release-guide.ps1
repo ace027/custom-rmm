@@ -269,6 +269,10 @@ function Get-Address([string]$Name, [string]$Given, [string]$Question) {
     $scheme = if ($Rehearsal) { 'https?' } else { 'https' }
     while ($url -notmatch "^${scheme}://[A-Za-z0-9.-]+(:\d+)?/?`$") { $url = (Read-Host $Question).Trim() }
     $url = $url.TrimEnd('/')
+    # What this folder remembers about keys and documents belongs to one server.
+    if ($Name -eq 'server' -and (Get-Setting 'server') -and (Get-Setting 'server') -ne $url -and (Get-Setting 'root_key')) {
+        throw "$WorkDir belongs to $(Get-Setting 'server'). For another server, start the guide with -WorkDir and another folder."
+    }
     Set-Setting $Name $url
     $url
 }
@@ -283,24 +287,58 @@ function Read-Envelope([string]$Path) {
     $lines[$start..($lines.Count - 1)] -join "`n" | ConvertFrom-Json
 }
 
-# Saves the server's current document. $null when it has none.
+# The server's current document, checked. $null when it has none. The server is
+# not trusted: a document must be signed, and not older than one seen before.
 function Get-Trust([string]$Kind) {
     $r = Invoke-Api 'GET' "/api/v1/trust/$Kind" -Expect 200, 404, 405
     if ($r.Status -eq 405) { throw 'The RMM server is too old for this guide. Deploy the newest version first, then start again.' }
-    if ($r.Status -eq 404) { return $null }
     $path = Join-Path $WorkDir "$Kind-current.env"
-    [IO.File]::WriteAllBytes($path, $r.Bytes)
-    Read-Envelope $path
+    $document = $null
+    if ($r.Status -eq 200) {
+        [IO.File]::WriteAllBytes($path, $r.Bytes)
+        $document = Read-Envelope $path
+        if ($Kind -eq 'manifest' -and -not (Get-Setting 'root_key')) {
+            Say "The server says that the root public key is:`n  $(Format-Key $document.root_keys[0])"
+            if (-not (Ask 'Is that exactly the one in your key register?' $false)) { throw 'Do not go on. Compare the key register, the agent and the server first.' }
+            Set-Setting 'root_key' $document.root_keys[0]
+        }
+        try {
+            if ($Kind -eq 'manifest') { Confirm-Signature $path -AllowExpired }
+            else { Confirm-Signature $path (Join-Path $WorkDir 'manifest-current.env') -AllowExpired }
+        }
+        catch { throw "The $Kind document on the server is not signed by a key that may sign it. Sign nothing, and find out why first. $_" }
+    }
+    $seen = Get-Setting "seen_$Kind"
+    if ($null -ne $seen -and ($null -eq $document -or [long]$document.seq -lt [long]$seen)) {
+        $has = if ($document) { "number $($document.seq)" } else { 'none' }
+        throw "The server has an old copy of the $Kind ($has). This PC has already seen number $seen. Sign nothing, and find out why first. If the server was restored from a backup, publish $Kind-newest.env from $WorkDir again (docs\runbooks\release.md)."
+    }
+    if ($Kind -eq 'revocations') {
+        $now = @(if ($document) { $document.revoked_hashes })
+        $gone = @(Get-Setting 'seen_blocked' | Where-Object { $_ -and $_ -notin $now })
+        if ($gone.Count -gt 0) { throw "The server's list of blocked files lost $($gone.Count) file(s) that this PC has seen in it, such as $($gone[0]). Sign nothing, and find out why first." }
+        Set-Setting 'seen_blocked' $now
+    }
+    if ($document) {
+        Set-Setting "seen_$Kind" $document.seq
+        Copy-Item -LiteralPath $path -Destination (Join-Path $WorkDir "$Kind-newest.env") -Force
+    }
+    $document
 }
 
-function Confirm-Signature([string]$Path, [string]$Manifest) {
-    $arguments = @('verify', '--roots', (Get-Setting 'root_key'), '--root-threshold', '1')
+function Format-Key([string]$Hex) { ($Hex -replace '....', '$0 ').Trim() }
+
+function Confirm-Signature([string]$Path, [string]$Manifest, [string]$Root = (Get-Setting 'root_key'), [switch]$AllowExpired) {
+    $arguments = @('verify', '--roots', $Root, '--root-threshold', '1')
     if ($Manifest) { $arguments += '--manifest', $Manifest }
+    if ($AllowExpired) { $arguments += '--allow-expired' }
     $null = Invoke-Tool $script:Sign ($arguments + $Path)
 }
 
 function Publish-Trust([string]$Kind, [string]$Path) {
     $null = Invoke-Api 'PUT' "/api/v1/trust/$Kind" -File $Path -Expect 204
+    # Reads it back, and remembers it. There is no such route for a release.
+    if ($Kind -ne 'release') { $null = Get-Trust $Kind }
     Good "Published the $Kind"
 }
 
@@ -402,6 +440,21 @@ function Step-Choose {
 
 # ---------------------------------------------------------------- step: webhook
 
+# Puts a secret on the clipboard, but not in the clipboard history or the cloud.
+function Copy-Secret([string]$Text) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $data = New-Object Windows.Forms.DataObject
+        $data.SetText($Text)
+        foreach ($name in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard') {
+            $data.SetData($name, (New-Object IO.MemoryStream(, [byte[]](0, 0, 0, 0))))
+        }
+        [Windows.Forms.Clipboard]::SetDataObject($data, $true)
+        $true
+    }
+    catch { $false }
+}
+
 function Test-Chosen([string]$Id) { @($script:Chosen | Where-Object { $_.Id -eq $Id }).Count -gt 0 }
 
 function Step-Webhook {
@@ -409,7 +462,10 @@ function Step-Webhook {
     Title 'Webhook from the RMM to the PSA'
     $all = @((Get-Api '/api/v1/webhooks') | ForEach-Object { $_ } | Where-Object { $_.url -like '*/api/v1/rmm/webhooks/*' })
     $full = @($all | Where-Object { $have = $_.event_types; @($WebhookEvents | Where-Object { $_ -notin $have }).Count -eq 0 })
-    if ($full.Count -eq 1 -and $all.Count -eq 1) { Good 'The webhook already sends failed updates to the PSA'; return }
+    # Set from before the webhook exists until the PSA has its secret.
+    $waiting = Get-Setting 'webhook_waiting'
+    if ($full.Count -eq 1 -and $all.Count -eq 1 -and -not $waiting) { Good 'The webhook already sends failed updates to the PSA'; return }
+    Set-Setting 'webhook_waiting' $true
     if ($full.Count -gt 0) {
         # A run that stopped before the secret was saved: ask for a new one.
         $id = $full[0].id
@@ -427,13 +483,13 @@ function Step-Webhook {
         $secret = $made.secret
     }
     Open-Page "$($script:Psa)/admin/integrations"
-    if ($Desktop) {
-        Set-Clipboard -Value $secret
+    if ($Desktop -and (Copy-Secret $secret)) {
         Wait-Enter 'The new webhook secret is on your clipboard. Paste it in the RMM integration on that page and save'
-        Set-Clipboard -Value ' '
+        [Windows.Forms.Clipboard]::Clear()
     }
     else { Wait-Enter "Save this webhook secret in the RMM integration on that page: $secret" }
-    if (-not (Ask 'Did the PSA save it?' $true)) { throw 'The old webhook still works. Start the guide again to retry.' }
+    if (-not (Ask 'Did the PSA save it?' $true)) { throw 'Until the PSA has the new secret, it can miss events from the RMM. Start the guide again: it makes another secret.' }
+    Set-Setting 'webhook_waiting' $null
     foreach ($old in $all | Where-Object { $_.id -ne $id }) { $null = Invoke-Api 'DELETE' "/api/v1/webhooks/$($old.id)" -Expect 200, 204 }
     Good 'The webhook now also sends failed updates'
 }
@@ -488,41 +544,19 @@ function Get-Canonical($Value) {
     ConvertTo-Json "$Value"
 }
 
-function Step-Manifest {
-    Title 'Trust manifest'
-    $now = Get-Now
-    $needed = @('service', 'files.write') + @($script:Chosen | ForEach-Object { $_.Capability })
-    if ($script:IsNew) { $draft = New-FirstManifest }
-    else {
-        if ($script:Manifest.root_threshold -ne 1) { throw 'This server needs more than one root signature. The guide cannot do that; follow docs\runbooks\root-ceremony.md.' }
-        $draft = Get-Trust 'manifest'
+# The root key must never be in this computer, whatever its file is called.
+function Assert-NoRootKey([string]$Stick, [string]$Advice) {
+    $places = @($Stick)
+    if ($OnWindows) {
+        $drive = New-Object IO.DriveInfo([IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $Stick).ProviderPath))
+        if ($drive.DriveType -eq 'Removable') { $places += $drive.RootDirectory.FullName }
     }
-    $have = @($draft.capability_ceiling)
-    $add = @($needed | Sort-Object -Unique | Where-Object { $_ -notin $have })
-    $soon = $now + 45 * $Day
-    $ending = @($draft.certs | Where-Object { $_.not_after -lt $soon -and $_.not_after -gt $now })
-    if (-not $script:IsNew -and $add.Count -eq 0 -and $draft.expires_at -gt $soon -and $ending.Count -eq 0) {
-        if (-not (Get-Setting 'root_key')) {
-            Say "The server says that the root public key is:`n  $($script:Manifest.root_keys[0])"
-            if (-not (Ask 'Is that the one in your key register?' $false)) { throw 'Do not go on. Compare the key register, the agent and the server first.' }
-            Set-Setting 'root_key' $script:Manifest.root_keys[0]
-        }
-        Confirm-Signature (Join-Path $WorkDir 'manifest-current.env')
-        Good 'The current manifest already allows everything. No trip to the offline key is needed'
-        return
+    if (@(Get-ChildItem -LiteralPath $places -Filter '*.age' -File -Recurse -Force -ErrorAction SilentlyContinue).Count -gt 0) {
+        throw "The root key is on this stick. Take the stick out now: that key must never be in a computer with a network. $Advice"
     }
-    if (-not $script:IsNew) {
-        $draft.seq = $draft.seq + 1
-        $draft.issued_at = $now - 60
-        $draft.expires_at = $now + 390 * $Day
-        foreach ($c in $ending) { $c.not_after = $draft.expires_at }
-    }
-    $draft.capability_ceiling = @($have + $add)
+}
 
-    # The USB stick.
-    Say 'This needs one trip to the offline computer, with an empty USB stick to carry the files.'
-    if ($add.Count -gt 0) { Say "New in the manifest: $($add -join ', ')" }
-    if ($ending.Count -gt 0) { Say "Longer validity for: $(($ending | ForEach-Object { $_.label }) -join ', ')" }
+function Get-Stick {
     $stick = $UsbPath
     if (-not $stick) {
         if ($OnWindows) {
@@ -533,43 +567,138 @@ function Step-Manifest {
         $stick = (Read-Host 'Drive or folder of the USB stick (for example E:\)').Trim()
     }
     if (-not (Test-Path -LiteralPath $stick)) { throw "$stick does not exist." }
-    if (@(Get-ChildItem -LiteralPath $stick -Filter 'root.age' -File -Recurse -Depth 2 -ErrorAction SilentlyContinue).Count -gt 0) {
-        throw 'The root key is on this stick. Take it out: it must never be in a computer with a network. Use another stick.'
-    }
-    $kit = Join-Path $stick 'rmm-offline'
-    $null = New-Item -ItemType Directory -Force -Path $kit
-    foreach ($old in 'manifest.env', 'root.pub', 'manifest-current.env') { Remove-Item -LiteralPath (Join-Path $kit $old) -Force -ErrorAction SilentlyContinue }
-    Copy-Item -LiteralPath $script:Sign -Destination (Join-Path $kit "rmm-sign$Exe") -Force
-    if ($LinuxSigner) { Copy-Item -LiteralPath $LinuxSigner -Destination (Join-Path $kit 'rmm-sign') -Force }
-    foreach ($f in 'offline-sign.ps1', 'offline-sign.sh') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $kit -Force }
+    Assert-NoRootKey $stick 'Use another stick.'
+    $stick
+}
+
+# Puts everything for the offline computer on the stick.
+function New-OfflineKit([string]$Kit, $Draft) {
+    $null = New-Item -ItemType Directory -Force -Path $Kit
+    foreach ($old in 'manifest.env', 'root.pub', 'manifest-current.env') { Remove-Item -LiteralPath (Join-Path $Kit $old) -Force -ErrorAction SilentlyContinue }
+    Copy-Item -LiteralPath $script:Sign -Destination (Join-Path $Kit "rmm-sign$Exe") -Force
+    if ($LinuxSigner) { Copy-Item -LiteralPath $LinuxSigner -Destination (Join-Path $Kit 'rmm-sign') -Force }
+    foreach ($f in 'offline-sign.ps1', 'offline-sign.sh') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $Kit -Force }
     # Linux does not run a script with Windows line ends.
-    $sh = Join-Path $kit 'offline-sign.sh'
+    $sh = Join-Path $Kit 'offline-sign.sh'
     Save-Text $sh ([IO.File]::ReadAllText($sh).Replace("`r`n", "`n"))
-    Save-Text (Join-Path $kit 'SIGN.cmd') "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0offline-sign.ps1`"`r`npause`r`n"
-    if (-not $script:IsNew) { Copy-Item -LiteralPath (Join-Path $WorkDir 'manifest-current.env') -Destination $kit -Force }
-    Save-Json (Join-Path $kit 'manifest.json') $draft
+    Save-Text (Join-Path $Kit 'SIGN.cmd') "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0offline-sign.ps1`"`r`npause`r`n"
+    if (-not $script:IsNew) { Copy-Item -LiteralPath (Join-Path $WorkDir 'manifest-current.env') -Destination $Kit -Force }
+    Save-Json (Join-Path $Kit 'manifest.json') $Draft
 
     Say ''
     Say 'On the offline computer, with this stick and the one that holds the root key:' 'White'
     Say '  Windows: open rmm-offline on this stick and double-click SIGN.cmd'
     if ($LinuxSigner) { Say '  Linux:   bash offline-sign.sh, in that folder' }
-    Say "  rmm-sign fingerprint: $((Get-Sha256 (Join-Path $kit "rmm-sign$Exe")).Substring(0, 16))$(if ($LinuxSigner) { " (Linux: $((Get-Sha256 $LinuxSigner).Substring(0, 16)))" })"
-    Wait-Enter 'Come back with this stick (never with the root key), plug it in'
-    foreach ($f in 'manifest.env', 'root.pub') {
-        if (-not (Test-Path -LiteralPath (Join-Path $kit $f))) { throw "$f is not on the stick, so nothing was signed. Start again." }
-    }
-    $root = [IO.File]::ReadAllText((Join-Path $kit 'root.pub')).Trim()
+    Say "  rmm-sign fingerprint: $((Get-Sha256 (Join-Path $Kit "rmm-sign$Exe")).Substring(0, 16))$(if ($LinuxSigner) { " (Linux: $((Get-Sha256 $LinuxSigner).Substring(0, 16)))" })"
+}
+
+function Test-Signed([string]$Kit) {
+    (Test-Path -LiteralPath (Join-Path $Kit 'manifest.env')) -and (Test-Path -LiteralPath (Join-Path $Kit 'root.pub'))
+}
+
+# Takes the signed manifest from the stick, if it is exactly the draft.
+function Save-Signed([string]$Kit, $Draft, [string]$To) {
+    $root = [IO.File]::ReadAllText((Join-Path $Kit 'root.pub')).Trim()
+    if ($root -notmatch '^[0-9a-f]{64}$') { throw 'The stick has no root public key.' }
     $known = Get-Setting 'root_key'
-    if ($root -notmatch '^[0-9a-f]{64}$' -or ($known -and $known -ne $root)) { throw 'The stick has another root key than last time. Do not go on before you know why.' }
+    if ($known -and $known -ne $root -and -not $script:IsNew) { throw 'The stick has another root key than last time. Do not go on before you know why.' }
+    $returned = Join-Path $WorkDir 'manifest-returned.env'
+    Copy-Item -LiteralPath (Join-Path $Kit 'manifest.env') -Destination $returned -Force
+    Confirm-Signature $returned -Root $root
+    if ($script:IsNew) { $Draft.root_keys = @($root) }
+    # Against this computer's draft: the stick may have changed on the way.
+    if ((Get-Canonical (Read-Envelope $returned)) -cne (Get-Canonical $Draft)) { throw 'What was signed is not what this computer prepared. It was not published.' }
+    if ($script:IsNew) {
+        Say 'The stick says that the root public key is:'
+        Say "  $(Format-Key $root)" 'White'
+        if (-not (Ask 'Is that exactly what you wrote down at the offline computer?' $false)) { throw 'Do not go on: the stick may have been changed on the way.' }
+    }
     Set-Setting 'root_key' $root
+    Move-Item -LiteralPath $returned -Destination $To -Force
+}
+
+function Step-Manifest {
+    Title 'Trust manifest'
+    $now = Get-Now
+    $soon = $now + 45 * $Day
+    $needed = @(@('service', 'files.write') + @($script:Chosen | ForEach-Object { $_.Capability }) | Sort-Object -Unique)
+    # Kept until the manifest is published, so that a stop on the way costs no second trip.
+    $prepared = Join-Path $WorkDir 'manifest-draft.json'
     $signed = Join-Path $WorkDir 'manifest-new.env'
-    Copy-Item -LiteralPath (Join-Path $kit 'manifest.env') -Destination $signed -Force
-    Confirm-Signature $signed
-    if ($script:IsNew) { $draft.root_keys = @($root) }
-    # Against the draft in memory: the stick may have changed on the way.
-    if ((Get-Canonical (Read-Envelope $signed)) -cne (Get-Canonical $draft)) { throw 'What was signed is not what this computer prepared. It was not published.' }
+    $next = 1
+    $add = $needed
+    $ending = @()
+    if (-not $script:IsNew) {
+        $current = $script:Manifest
+        if ($current.root_threshold -ne 1) { throw 'This server needs more than one root signature. The guide cannot do that; follow docs\runbooks\root-ceremony.md.' }
+        $next = $current.seq + 1
+        $add = @($needed | Where-Object { $_ -notin $current.capability_ceiling })
+        $ending = @($current.certs | Where-Object { $_.not_after -lt $soon -and $_.not_after -gt $now })
+        if ($add.Count -eq 0 -and $current.expires_at -gt $soon -and $ending.Count -eq 0) {
+            Remove-Item -LiteralPath $prepared, $signed -Force -ErrorAction SilentlyContinue
+            Good 'The current manifest already allows everything. No trip to the offline key is needed'
+            return
+        }
+    }
+    # Whether a manifest from an earlier run still does the job.
+    $fits = {
+        param($m)
+        $m.seq -eq $next -and $m.expires_at -gt $soon -and @($needed | Where-Object { $_ -notin $m.capability_ceiling }).Count -eq 0
+    }
+
+    $ready = $false
+    if (Test-Path -LiteralPath $signed) {
+        $ready = & $fits (Read-Envelope $signed)
+        if ($ready) {
+            Confirm-Signature $signed
+            Say 'The manifest that you signed last time was not published yet. Going on with it.'
+        }
+    }
+    if (-not $ready) {
+        $draft = $null
+        if (Test-Path -LiteralPath $prepared) {
+            $draft = Read-Json $prepared
+            if (-not (& $fits $draft)) { $draft = $null }
+            elseif ($script:IsNew -and -not (Ask 'Go on with the first manifest that you prepared last time, with the same YubiKeys?' $true)) { $draft = $null }
+        }
+        if (-not $draft) {
+            if ($script:IsNew) { $draft = New-FirstManifest }
+            else {
+                $draft = Read-Envelope (Join-Path $WorkDir 'manifest-current.env')
+                $draft.seq = $next
+                $draft.issued_at = $now - 60
+                $draft.expires_at = $now + 390 * $Day
+                foreach ($c in @($draft.certs | Where-Object { $_.key_id -in @($ending | ForEach-Object { $_.key_id }) })) { $c.not_after = $draft.expires_at }
+            }
+            $draft.capability_ceiling = @(@($draft.capability_ceiling) + $add)
+            Save-Json $prepared $draft
+        }
+        Say 'This needs one trip to the offline computer, with an empty USB stick to carry the files.'
+        if ($add.Count -gt 0) { Say "New in the manifest: $($add -join ', ')" }
+        if ($ending.Count -gt 0) { Say "Longer validity for: $(($ending | ForEach-Object { $_.label }) -join ', ')" }
+        $stick = Get-Stick
+        $kit = Join-Path $stick 'rmm-offline'
+        $taken = $false
+        if (Test-Signed $kit) {
+            # From a trip in an earlier run, or an old one.
+            $document = Read-Envelope (Join-Path $kit 'manifest.env')
+            if ($document.seq -eq $draft.seq -and $document.issued_at -eq $draft.issued_at) {
+                Say 'The stick already has the signed manifest.'
+                Save-Signed $kit $draft $signed
+                $taken = $true
+            }
+        }
+        if (-not $taken) {
+            New-OfflineKit $kit $draft
+            Wait-Enter 'Come back with this stick (never with the root key), plug it in'
+            Assert-NoRootKey $stick 'Nothing was published. If this was the first manifest, make a new root key: start again, choose new sticks for the key, and destroy this one.'
+            if (-not (Test-Signed $kit)) { throw 'Nothing was signed on the stick. Start the guide again: it goes on from here.' }
+            Save-Signed $kit $draft $signed
+        }
+    }
 
     if ($script:IsNew) {
+        $root = Get-Setting 'root_key'
         Say 'The server installer asks for the public key of the offline root key. It is:' 'White'
         Say "  $root"
         Say "On a server that runs already, set RMM_ROOT_PUBKEYS to it and restart."
@@ -579,6 +708,7 @@ function Step-Manifest {
     Publish-Trust 'manifest' $signed
     $script:Manifest = Get-Trust 'manifest'
     $script:IsNew = $false
+    Remove-Item -LiteralPath $prepared, $signed -Force -ErrorAction SilentlyContinue
 }
 
 # ---------------------------------------------------------------- step: agent
@@ -690,7 +820,7 @@ function Get-ReleaseVersion {
     }
     if ($wanted -notmatch '^\d+\.\d+\.\d+$') { throw "$wanted is not a version like $FirstVersion." }
     if ([version]$wanted -lt [version]$FirstVersion) { throw "The first version of this agent is $FirstVersion." }
-    if ([version]$wanted -eq $current) { Good "Agent $wanted is already published"; return $null }
+    if ([version]$wanted -eq $current) { Set-Setting 'releasing' $null; Good "Agent $wanted is already published"; return $null }
     if ([version]$wanted -lt $current) { throw "Agents do not go back from $current to $wanted. Use a higher version." }
     Set-Setting 'releasing' $wanted
     $wanted
@@ -701,6 +831,36 @@ function Get-ReleaseVersion {
 function New-Document([string]$Kind, [string]$Name, [string]$Draft, [string]$Backend, [string]$Role, [string]$About) {
     [pscustomobject]@{ Kind = $Kind; Name = $Name; Draft = $Draft; Backend = $Backend; Role = $Role; About = $About
         Out = (Join-Path $WorkDir "$Name.env") }
+}
+
+# What a technician entry allows, one line for each thing that can change.
+function Get-TechLines($Tech) {
+    foreach ($c in @($Tech.client_scope)) { if ($c -eq '*') { 'all clients' } else { "client $c" } }
+    foreach ($p in @($Tech.perms)) { "permission $p" }
+    foreach ($k in @($Tech.creds)) {
+        $sum = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes((Get-Canonical $k)))
+        "hardware key $("$($k.cred_id)".Substring(0, [Math]::Min(16, "$($k.cred_id)".Length))), fingerprint $([BitConverter]::ToString($sum).Replace('-', '').Substring(0, 16).ToLower())"
+    }
+}
+
+# Every difference between two technician lists. The old one was checked: it is
+# what the signer agreed to before.
+function Compare-Techs([object[]]$Old, [object[]]$New) {
+    foreach ($t in $New) {
+        $was = @($Old | Where-Object { $_.tech_id -eq $t.tech_id })
+        $lines = @(Get-TechLines $t)
+        if ($was.Count -eq 0) {
+            "+ NEW: $($t.tech_id)"
+            $lines | ForEach-Object { "    + $_" }
+        }
+        elseif ((Get-Canonical $was[0]) -cne (Get-Canonical $t)) {
+            "! CHANGED: $($t.tech_id)"
+            $before = @(Get-TechLines $was[0])
+            $lines | Where-Object { $_ -notin $before } | ForEach-Object { "    + $_" }
+            $before | Where-Object { $_ -notin $lines } | ForEach-Object { "    - $_" }
+        }
+    }
+    foreach ($t in $Old) { if ($t.tech_id -notin @($New | ForEach-Object { $_.tech_id })) { "- REMOVED: $($t.tech_id)" } }
 }
 
 function Step-Sign($Build, [string]$Version) {
@@ -714,7 +874,7 @@ function Step-Sign($Build, [string]$Version) {
         $draft = Join-Path $WorkDir 'revocations.json'
         Save-Json $draft ([pscustomobject]@{
                 seq = $(if ($list) { $list.seq + 1 } else { 1 }); issued_at = $now - 60; expires_at = $now + 59 * $Day; revoked_hashes = $hashes })
-        $documents += New-Document 'revocations' 'revocations' $draft $CatalogKey 'artifact-revoke' "The list of blocked files, unchanged ($($hashes.Count) in it), valid for 59 more days."
+        $documents += New-Document 'revocations' 'revocations' $draft $CatalogKey 'artifact-revoke' "The list of blocked files, $(if ($list) { 'unchanged' } else { 'the first one' }) ($($hashes.Count) in it), valid for 59 more days."
     }
 
     # Who may open a shell or run a script. The server drafts it from the registered hardware keys.
@@ -722,17 +882,20 @@ function Step-Sign($Build, [string]$Version) {
     $draft = Join-Path $WorkDir 'techlist.json'
     Save-Text $draft (Invoke-Api 'GET' '/api/v1/admin/techlist-draft' -Expect 200).Text
     $techs = @((Read-Json $draft).techs)
-    $before = @(if ($list) { $list.techs | ForEach-Object { $_.tech_id } })
+    $before = @(if ($list) { $list.techs })
     if ($techs.Count -eq 0 -and $before.Count -eq 0) { Warn 'No technician has registered a hardware key yet, so nobody can run scripts. Register one in the PSA (Profile > Hardware keys), then start this guide again.' }
-    elseif (-not $list -or $list.expires_at -lt $now + 10 * $Day -or (Get-Canonical @($list.techs)) -cne (Get-Canonical $techs)) {
-        $about = 'Who may open a shell or run a script, valid for 30 days:'
-        foreach ($t in $techs) {
-            $clients = if ('*' -in $t.client_scope) { 'all clients' } else { "$(@($t.client_scope).Count) client(s)" }
-            $about += "`n      $($t.tech_id), $clients$(if ($t.tech_id -notin $before) { '  <- NEW' })"
+    else {
+        $changes = @(Compare-Techs $before $techs)
+        if ($changes.Count -gt 0) {
+            Title 'Who may open a shell or run a script'
+            Say 'The server asks you to sign these changes since the last signed list:'
+            foreach ($c in $changes) { Say "  $c" $(if ($c -match '^\S ') { 'Yellow' } else { 'Gray' }) }
+            if (-not (Ask 'Do you know who made each of these changes, and are they right?' $false)) { throw 'Nothing was signed. Find out where the change comes from: this list decides who can control every PC.' }
         }
-        $names = @($techs | ForEach-Object { $_.tech_id })
-        foreach ($gone in $before | Where-Object { $_ -notin $names }) { $about += "`n      $gone  <- REMOVED" }
-        $documents += New-Document 'techlist' 'techlist' $draft $CatalogKey 'techlist' $about
+        if ($changes.Count -gt 0 -or -not $list -or $list.expires_at -lt $now + 10 * $Day) {
+            $about = "Who may open a shell or run a script, valid for 30 days: $($techs.Count) technician(s), $(if ($changes.Count -gt 0) { 'with the changes above' } else { 'no changes' })."
+            $documents += New-Document 'techlist' 'techlist' $draft $CatalogKey 'techlist' $about
+        }
     }
 
     if ($Build) {
@@ -790,6 +953,9 @@ function Step-Sign($Build, [string]$Version) {
         Say "$($rollout.total_active) active PC(s) install agent $Version within about 15 minutes after this. They do not go back to an older version." 'Yellow'
         if ((Read-Host 'Type publish to go on') -cne 'publish') { throw 'The agent was not published. Start the guide again when you are ready.' }
         Publish-Trust 'release' $release[0].Out
+        if ((Get-Api '/api/v1/admin/rollout').latest_release.version -ne $Version) { throw "The server does not offer agent $Version yet." }
+        Set-Setting 'releasing' $null
+        Note "Install this on PCs that already have the agent: $($Build.Msi)"
     }
     foreach ($d in $documents | Where-Object { $_.Kind -eq 'definition' }) {
         $null = Invoke-Api 'PUT' '/api/v1/catalog' -File $d.Out -Expect 200, 201, 204
@@ -905,7 +1071,6 @@ try {
     }
     Step-Sign $build $version
     if ($version) {
-        Set-Setting 'releasing' $null
         Say ''
         Say 'PCs that already have the agent update themselves, but the installer has fixes that only a new installation brings.' 'White'
         Say "Install this on them, as you install any other program: $($build.Msi)"

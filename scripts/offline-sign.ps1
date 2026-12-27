@@ -35,6 +35,20 @@ function Read-Secret([string]$Prompt) {
     (New-Object Net.NetworkCredential('', $s)).Password
 }
 
+# Which drive a path is on. Two values, because a drive letter can stand for a folder.
+function Get-Device([string]$Path) {
+    if (-not $onWindows) { return "$(& stat -L -c %d $Path)" }
+    $full = (Resolve-Path -LiteralPath $Path).ProviderPath
+    [IO.Path]::GetPathRoot($full).ToUpperInvariant()
+    try { (Get-Volume -FilePath $full -ErrorAction Stop).UniqueId } catch { }
+}
+function Assert-OffThisStick([string]$Path) {
+    $mine = @(Get-Device $here)
+    if (@(Get-Device $Path | Where-Object { $_ -in $mine }).Count -gt 0) {
+        throw "$Path is on this stick, which goes back to a computer with a network. The root key must be on another one."
+    }
+}
+
 function Get-PublicKey([string]$Path) {
     $text = & $sign pubkey --backend "file:$Path"
     if ($LASTEXITCODE -ne 0) { throw "Cannot open $Path. Is the passphrase right?" }
@@ -64,25 +78,32 @@ try {
         if (-not $CopyFolder) { $CopyFolder = Read-Host 'Folder or drive for its copy (another new USB stick)' }
         foreach ($d in $NewKeyFolder, $CopyFolder) {
             if (-not (Test-Path -LiteralPath $d)) { throw "$d does not exist." }
-            if ((Resolve-Path -LiteralPath $d).Path.StartsWith($here, 'OrdinalIgnoreCase')) { throw 'Not on this stick: it goes back to a computer with a network.' }
+            Assert-OffThisStick $d
         }
         if ((Resolve-Path $NewKeyFolder).Path -eq (Resolve-Path $CopyFolder).Path) { throw 'The copy needs another place.' }
         $KeyFile = Join-Path $NewKeyFolder 'root.age'
         $copy = Join-Path $CopyFolder 'root.age'
-        if (Test-Path -LiteralPath $copy) { throw "$copy already exists." }
-        if (-not $env:RMM_SIGN_PASSPHRASE) {
+        if (Test-Path -LiteralPath $KeyFile) {
+            Write-Host "$KeyFile is there from an earlier try. Going on with it."
+            if (-not $env:RMM_SIGN_PASSPHRASE) { $env:RMM_SIGN_PASSPHRASE = Read-Secret 'Its passphrase' }
+        }
+        elseif (Test-Path -LiteralPath $copy) { throw "There is a root key in $CopyFolder but not in $NewKeyFolder. Swap the two, or use an empty stick." }
+        elseif (-not $env:RMM_SIGN_PASSPHRASE) {
             Write-Host 'Choose a passphrase of at least six random words. Without it the key is useless.'
             $a = Read-Secret 'Passphrase'
             if ($a.Length -lt 20) { throw 'That passphrase is too short.' }
             if ($a -cne (Read-Secret 'The same again')) { throw 'The two are different.' }
             $env:RMM_SIGN_PASSPHRASE = $a
         }
-        & $sign keygen-root --out $KeyFile | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'The root key was not made.' }
-        Copy-Item -LiteralPath $KeyFile -Destination $copy
+        if (-not (Test-Path -LiteralPath $KeyFile)) {
+            & $sign keygen-root --out $KeyFile | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'The root key was not made.' }
+        }
+        if (-not (Test-Path -LiteralPath $copy)) { Copy-Item -LiteralPath $KeyFile -Destination $copy }
         $root = Get-PublicKey $KeyFile
-        if ((Get-PublicKey $copy) -ne $root) { throw 'The copy of the root key does not work.' }
+        if ((Get-PublicKey $copy) -ne $root) { throw 'The root key and its copy are not the same key.' }
         $json = [IO.File]::ReadAllText($draft).Replace('ROOT_PUBLIC_KEY', $root)
+        if (-not $json.Contains($root)) { throw 'The draft is for another root key. Prepare the USB stick again.' }
         [IO.File]::WriteAllText($draft, $json)
     }
     else {
@@ -92,6 +113,7 @@ try {
             if ($found.Count -gt 0) { $KeyFile = $found[0].FullName }
             else { $KeyFile = Read-Host 'Put in the USB stick with the root key. Where is root.age' }
         }
+        Assert-OffThisStick $KeyFile
         Write-Host "Root key: $KeyFile"
         if (-not $env:RMM_SIGN_PASSPHRASE) { $env:RMM_SIGN_PASSPHRASE = Read-Secret 'Passphrase of the root key' }
         $root = Get-PublicKey $KeyFile
@@ -116,6 +138,8 @@ finally {
     $env:RMM_SIGN_PASSPHRASE = $null
 }
 Write-Host ''
+Write-Host "Root public key: $($root -replace '....', '$0 ')"
+if ($first) { Write-Host 'Write it in your key register now. The other computer asks you to compare it.' -ForegroundColor Yellow }
 Write-Host 'Done. Take this USB stick back to the other computer.' -ForegroundColor Green
 if ($first) {
     Write-Host 'Keep the root key in a safe, its copy in another building, and the passphrase apart from both.'

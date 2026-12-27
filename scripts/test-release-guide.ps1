@@ -7,7 +7,11 @@
   Answers the guide's questions itself. Not covered: YubiKeys, signing in with
   Azure, installing programs, building the MSI, and the installer in a VM.
 #>
-param([int]$Port = 18944)
+param(
+    [int]$Port = 18944,
+    # A folder on another drive than the temporary folder, in place of a USB stick.
+    [string]$StickBase = $(if ($env:OS -eq 'Windows_NT') { $env:RUNNER_TEMP } else { '/dev/shm' })
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -17,10 +21,12 @@ $onWindows = $env:OS -eq 'Windows_NT'
 $exe = if ($onWindows) { '.exe' } else { '' }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo 'target' }
 $sign = Join-Path $target "release/rmm-sign$exe"
-$work = Join-Path ([IO.Path]::GetTempPath()) "guide-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$name = "guide-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+$work = Join-Path ([IO.Path]::GetTempPath()) $name
 $dirs = @{}
 foreach ($d in 'work', 'stick', 'root', 'copy', 'build', 'server', 'keys') {
     $dirs[$d] = Join-Path $work $d
+    if ($d -eq 'stick') { $dirs[$d] = Join-Path $StickBase $name }
     $null = New-Item -ItemType Directory -Path $dirs[$d]
 }
 
@@ -111,13 +117,10 @@ $server = Start-Job -ArgumentList $Port, $dirs.server, $sign, (Join-Path $repo '
             $status = 201
             $reply = @{ id = $hooks[-1].id; secret = 'whsec_test' }
         }
+        elseif ($path -like '/api/v1/webhooks/*/rotate') { $reply = @{ secret = 'whsec_test' } }
         elseif ($path -eq '/api/v1/webhooks') { $reply = @($hooks) }
         elseif ($path -eq '/api/v1/admin/techlist-draft') {
-            $reply = @{ seq = 5; issued_at = $now - 60; expires_at = $now + 86400 * 30; techs = @(@{
-                        tech_id = 'tech-1'; client_scope = @('*'); perms = @('shell'); creds = @(@{
-                                # A public key made for this test, and the model number of a YubiKey 5 FIPS.
-                                cred_id = '0102030405060708090a0b0c0d0e0f10'; alg = -7; aaguid = '73bb0cd4e50249b89c6fb59445bf720b'
-                                cose_pubkey = 'a5010203262001215820602a364e990081d270fddc7b4ae128c643ba06f2834bf1fe3fd6fa35d7de488222582022fe55652a91b28776b93350112e0b9c9aa8f22c7b844d17b0a7cc2d0bc54e96' }) }) }
+            $reply = [IO.File]::ReadAllText("$Dir/techlist-draft.json") | ConvertFrom-Json
         }
         elseif ($path -eq '/api/v1/admin/rollout') {
             $reply = @{ total_active = 1; latest_release = $(if ($release) { @{ version = $release.version; seq = $release.seq } } else { $null }) }
@@ -145,24 +148,68 @@ $server = Start-Job -ArgumentList $Port, $dirs.server, $sign, (Join-Path $repo '
     }
 }
 
+# The list that the server drafts: one technician with one hardware key.
+function Set-TechDraft([int]$Seq, [string]$CredId) {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $key = @{
+        # A public key made for this test, and the model number of a YubiKey 5 FIPS.
+        cred_id = $CredId; alg = -7; aaguid = '73bb0cd4e50249b89c6fb59445bf720b'
+        cose_pubkey = 'a5010203262001215820602a364e990081d270fddc7b4ae128c643ba06f2834bf1fe3fd6fa35d7de488222582022fe55652a91b28776b93350112e0b9c9aa8f22c7b844d17b0a7cc2d0bc54e96'
+    }
+    $list = @{ seq = $Seq; issued_at = $now - 60; expires_at = $now + 86400 * 30
+        techs = @(@{ tech_id = 'tech-1'; client_scope = @('*'); perms = @('shell'); creds = @($key) }) }
+    [IO.File]::WriteAllText((Join-Path $dirs.server 'techlist-draft.json'), (ConvertTo-Json $list -Depth 9))
+}
+Set-TechDraft 1 '0102030405060708090a0b0c0d0e0f10'
+
 function Get-PublicRoot { [IO.File]::ReadAllText((Join-Path $dirs.stick 'rmm-offline/root.pub')) }
 
-# What the person does at the offline computer.
-function Invoke-Offline {
+# Runs the script on the stick, as the offline computer would.
+function Start-Offline([string]$NewKeys, [string]$Copy, [string]$Key, [string]$Say = 'yes') {
     $kit = Join-Path $dirs.stick 'rmm-offline'
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        if ($onWindows) {
+            $folders = if ($Key) { @('-KeyFile', $Key) } else { @('-NewKeyFolder', $NewKeys, '-CopyFolder', $Copy) }
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kit 'offline-sign.ps1') -TestWithNetwork @folders 2>&1 | ForEach-Object { "$_" } | Write-Host
+        }
+        else {
+            $env:RMM_TEST_WITH_NETWORK = '1'
+            $env:RMM_NEW_KEY_FOLDER = $NewKeys
+            $env:RMM_COPY_FOLDER = $Copy
+            $env:RMM_KEY_FILE = $Key
+            $Say | & bash (Join-Path $kit 'offline-sign.sh') 2>&1 | ForEach-Object { "$_" } | Write-Host
+        }
+        $global:GuideTest.offline = $LASTEXITCODE -eq 0
+    }
+    finally { $ErrorActionPreference = $old }
+}
+function Test-NothingSigned { -not $global:GuideTest.offline -and -not (Test-Path (Join-Path $dirs.stick 'rmm-offline/manifest.env')) }
+
+# What the person does at the offline computer, with a few mistakes first.
+function Invoke-Offline {
     $global:GuideTest.trips++
-    if ($onWindows) {
-        $folders = if ($global:GuideTest.trips -eq 1) { @('-NewKeyFolder', $dirs.root, '-CopyFolder', $dirs.copy) } else { @('-KeyFile', (Join-Path $dirs.root 'root.age')) }
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kit 'offline-sign.ps1') -TestWithNetwork @folders | Write-Host
+    $rootFile = Join-Path $dirs.root 'root.age'
+    if ($global:GuideTest.trips -eq 1) {
+        Start-Offline $dirs.stick $dirs.copy
+        Assert 'offline: key folder 1' ((Test-NothingSigned) -and @(Get-ChildItem $dirs.stick -Recurse -Filter '*.age').Count -eq 0)
+        Start-Offline $dirs.root $dirs.stick
+        Assert 'offline: key folder 2' ((Test-NothingSigned) -and @(Get-ChildItem $dirs.stick -Recurse -Filter '*.age').Count -eq 0)
+        if (-not $onWindows) {
+            Start-Offline $dirs.root $dirs.copy '' 'no'
+            Assert 'offline: answered no' (Test-NothingSigned)
+        }
+        Start-Offline $dirs.root $dirs.copy
+        Assert 'offline: signed' $global:GuideTest.offline
+        $first = Get-PublicRoot
+        Start-Offline $dirs.root $dirs.copy
+        Assert 'offline: signed again with the same key' ($global:GuideTest.offline -and (Get-PublicRoot) -eq $first)
+        throw 'closed at the offline computer'
     }
-    else {
-        $env:RMM_TEST_WITH_NETWORK = '1'
-        $env:RMM_NEW_KEY_FOLDER = $dirs.root
-        $env:RMM_COPY_FOLDER = $dirs.copy
-        $env:RMM_KEY_FILE = Join-Path $dirs.root 'root.age'
-        'yes' | & bash (Join-Path $kit 'offline-sign.sh') | Write-Host
-    }
-    Assert "offline computer, trip $($global:GuideTest.trips)" ($LASTEXITCODE -eq 0)
+    Start-Offline '' '' $rootFile
+    Assert "offline: trip $($global:GuideTest.trips)" $global:GuideTest.offline
+    [IO.File]::Copy($rootFile, (Join-Path $dirs.stick 'other name.age'))
 }
 
 function Build-Agent {
@@ -171,6 +218,11 @@ function Build-Agent {
     try { Invoke-Cargo 'build', '--quiet', '--locked', '-p', 'rmm-agent' } finally { $env:RMM_ROOT_PUBKEYS = $null; $env:RMM_AGENT_VERSION = $null }
     Copy-Item (Join-Path $target "debug/rmm-agent$exe") (Join-Path $dirs.build 'rmm-agent.exe')
     foreach ($f in 'rmm-agent-0.3.0-x64.msi', 'upgrade-test.msi') { [IO.File]::WriteAllText((Join-Path $dirs.build $f), 'not a real installer') }
+}
+
+# Closes the guide at a question, the first time.
+function Stop-Once([string]$Where) {
+    if ($global:GuideTest.stops -notcontains $Where) { $global:GuideTest.stops += $Where; throw "closed at the $Where" }
 }
 
 # Question, answer, and what to do before answering. The first match counts.
@@ -186,9 +238,12 @@ $answers = [ordered]@{
     'Public key of the command key' = $commandKey
     'Key id of the command key' = $commandId
     'Come back with this stick' = { Invoke-Offline; '' }
-    'Let the installer finish' = { Build-Agent; '' }
+    'Is that exactly what you wrote down' = 'y'
+    'Go on with the first manifest' = ''
+    'Do you know who made' = { $global:GuideTest.known }
+    'Let the installer finish' = { Stop-Once 'installer'; Build-Agent; '' }
     'Webhook address' = "http://localhost:$Port/api/v1/rmm/webhooks/1"
-    'Save this webhook secret' = ''
+    'Save this webhook secret' = { Stop-Once 'webhook'; '' }
     'Did the PSA save it' = ''
     'Release a new agent too' = ''
     '^Version ' = ''
@@ -220,20 +275,27 @@ function global:Read-Host {
 }
 $global:GuideAnswers = $answers
 $global:GuideAsked = 0
-$global:GuideTest = @{ scripts = 'n'; trips = 0 }
+$global:GuideTest = @{ scripts = 'n'; trips = 0; known = 'y'; stops = @(); offline = $false }
 
-function Invoke-Guide {
+# Runs the guide. With -Stops it has to stop with that message.
+function Invoke-Guide([string]$Stops) {
     $global:LASTEXITCODE = 0
-    & (Join-Path $PSScriptRoot 'release-guide.ps1') -Rehearsal -Server "http://localhost:$Port" -Psa "http://localhost:$Port" `
-        -WorkDir $dirs.work -UsbPath $dirs.stick -BuildDir $dirs.build `
-        -CatalogKey "file:$(Join-Path $dirs.keys 'catalog.age')" -ReleaseKey "file:$(Join-Path $dirs.keys 'release.age')"
-    Assert 'the guide finished' ($LASTEXITCODE -eq 0)
+    $global:GuideAsked = 0
+    $said = @(& (Join-Path $PSScriptRoot 'release-guide.ps1') -Rehearsal -Server "http://localhost:$Port" -Psa "http://localhost:$Port" `
+            -WorkDir $dirs.work -UsbPath $dirs.stick -BuildDir $dirs.build `
+            -CatalogKey "file:$(Join-Path $dirs.keys 'catalog.age')" -ReleaseKey "file:$(Join-Path $dirs.keys 'release.age')" 6>&1 |
+            ForEach-Object { Write-Host $_; "$_" }) -join "`n"
+    $global:GuideTest.said = $said
+    if ($Stops) { Assert "the guide stopped: $Stops" ($LASTEXITCODE -eq 1 -and $said -match "Stopped: .*$Stops") }
+    else { Assert 'the guide finished' ($LASTEXITCODE -eq 0) }
 }
 function Get-Log { @(Get-Content (Join-Path $dirs.server 'log.txt')) }
 
 try {
     # A new server: first manifest, first agent, only the fixes without scripts.
     $global:GuideTest.scripts = 'n'
+    Invoke-Guide -Stops 'closed at the offline computer'
+    Invoke-Guide -Stops 'closed at the installer'
     Invoke-Guide
     $log = Get-Log
     foreach ($kind in 'manifest', 'revocations', 'techlist', 'release') {
@@ -243,7 +305,13 @@ try {
     Assert 'one trip to the offline computer' ($global:GuideTest.trips -eq 1)
 
     # Later: scripts and patching too. The server is there, the agent is current.
+    $manifest = Join-Path $dirs.server 'manifest.env'
+    Copy-Item $manifest (Join-Path $dirs.keys 'manifest-1.env')
     $global:GuideTest.scripts = 'y'
+    Invoke-Guide -Stops 'The root key is on this stick'
+    Invoke-Guide -Stops 'The root key is on this stick'
+    Remove-Item (Join-Path $dirs.stick 'other name.age')
+    Invoke-Guide -Stops 'closed at the webhook'
     Invoke-Guide
     $log = Get-Log
     Assert 'a second trip, for the new capabilities' ($global:GuideTest.trips -eq 2)
@@ -251,6 +319,7 @@ try {
     foreach ($kind in 'revocations', 'techlist', 'release') {
         Assert "did not publish the $kind again" (@($log | Where-Object { $_ -eq "PUT /api/v1/trust/$kind" }).Count -eq 1)
     }
+    Assert 'made another webhook secret' (@($log -like 'POST /api/v1/webhooks/*/rotate').Count -eq 1)
     Assert 'made one webhook' (@($log | Where-Object { $_ -eq 'POST /api/v1/webhooks' }).Count -eq 1)
     $runs = @(Get-Content (Join-Path $dirs.server 'runs.txt'))
     Assert 'looked first, then ran for real' (@($runs -match 'show only').Count -eq 3 -and $runs.Count -eq 9)
@@ -259,21 +328,53 @@ try {
     Invoke-Guide
     Assert 'a third run changes nothing' ((@(Get-Log) -match '^(PUT|POST) /api/v1/(trust|catalog|webhooks|admin)').Count -eq (@($log) -match '^(PUT|POST) /api/v1/(trust|catalog|webhooks|admin)').Count)
 
-    # Another root key on the stick is refused.
-    $kitDraft = Join-Path $dirs.stick 'rmm-offline/manifest-current.env'
-    Assert 'the kit holds the manifest in use' (Test-Path $kitDraft)
+    # A changed technician list is shown, and only signed when it is expected.
+    Set-TechDraft 2 'ff02030405060708090a0b0c0d0e0f10'
+    $global:GuideTest.known = 'n'
+    Invoke-Guide -Stops 'Nothing was signed'
+    Assert 'showed the change' ($global:GuideTest.said -match 'CHANGED: tech-1' -and $global:GuideTest.said -match '\+ hardware key ff02' -and $global:GuideTest.said -match '- hardware key 0102')
+    $global:GuideTest.known = 'y'
+    Invoke-Guide
+    Assert 'published the change' (@(Get-Log | Where-Object { $_ -eq 'PUT /api/v1/trust/techlist' }).Count -eq 2)
+
+    # What the server hands out is checked.
     $other = Join-Path $dirs.keys 'other.age'
     & $sign keygen-root --out $other | Out-Null
+    foreach ($kind in 'techlist', 'revocations', 'manifest') {
+        $file = Join-Path $dirs.server "$kind.env"
+        $good = [IO.File]::ReadAllBytes($file)
+        $json = Join-Path $dirs.keys "$kind.json"
+        $lines = @(& $sign inspect $file)
+        [IO.File]::WriteAllText($json, ($lines[[array]::IndexOf($lines, '{')..($lines.Count - 1)] -join "`n"))
+        & $sign sign --type $kind --in $json --backend "file:$other" --out $file --yes --force | Out-Null
+        Invoke-Guide -Stops "$kind document on the server is not signed"
+        Remove-Item $file
+        Invoke-Guide -Stops "old copy of the $kind \(none\)"
+        [IO.File]::WriteAllBytes($file, $good)
+    }
+    $good = [IO.File]::ReadAllBytes($manifest)
+    Copy-Item (Join-Path $dirs.keys 'manifest-1.env') $manifest -Force
+    Invoke-Guide -Stops 'old copy of the manifest \(number 1\)'
+    [IO.File]::WriteAllBytes($manifest, $good)
+    $settings = Join-Path $dirs.work 'settings.json'
+    $saved = [IO.File]::ReadAllText($settings)
+    $changed = $saved | ConvertFrom-Json
+    $changed.seen_blocked = @('ab' * 32)
+    [IO.File]::WriteAllText($settings, (ConvertTo-Json $changed -Depth 9))
+    Invoke-Guide -Stops 'list of blocked files lost 1'
+    [IO.File]::WriteAllText($settings, $saved)
+
+    # The offline computer refuses another root key, and a key on the stick itself.
     $kit = Join-Path $dirs.stick 'rmm-offline'
     Remove-Item (Join-Path $kit 'manifest.env')
-    $old = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    if ($onWindows) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $kit 'offline-sign.ps1') -TestWithNetwork -KeyFile $other 2>&1 | Out-Null }
-    else { $env:RMM_KEY_FILE = $other; 'yes' | & bash (Join-Path $kit 'offline-sign.sh') 2>&1 | Out-Null }
-    $code = $LASTEXITCODE
-    $ErrorActionPreference = $old
-    Assert 'another root key is refused' ($code -ne 0 -and -not (Test-Path (Join-Path $kit 'manifest.env')))
-    $leaks = @(Get-ChildItem $dirs.work, $dirs.stick -Recurse -File | Where-Object { $_.Name -eq 'root.age' -or (Select-String -LiteralPath $_.FullName -Pattern 'throwaway key for a test', 'test-token', 'rmmenr_test', 'whsec_test' -SimpleMatch -Quiet) })
+    Start-Offline '' '' $other
+    Assert 'offline: another root key' (Test-NothingSigned)
+    $onStick = Join-Path $dirs.stick 'root.age'
+    Copy-Item (Join-Path $dirs.root 'root.age') $onStick
+    Start-Offline '' '' $onStick
+    Assert 'offline: key folder 3' (Test-NothingSigned)
+    Remove-Item $onStick
+    $leaks = @(Get-ChildItem $dirs.work, $dirs.stick -Recurse -File | Where-Object { $_.Name -like '*.age' -or (Select-String -LiteralPath $_.FullName -Pattern 'throwaway key for a test', 'test-token', 'rmmenr_test', 'whsec_test' -SimpleMatch -Quiet) })
     Assert 'no key, passphrase, token or secret was left behind' ($leaks.Count -eq 0)
     Write-Host 'ALL CHECKS PASSED'
 }
@@ -286,6 +387,6 @@ finally {
     if ($why) { Write-Host "server: $why" }
     Remove-Job $server -Force
     Remove-Item function:global:Read-Host
-    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $work, $dirs.stick -Recurse -Force -ErrorAction SilentlyContinue
 }
 exit 0

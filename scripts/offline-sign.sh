@@ -35,6 +35,12 @@ public_key() {
   [[ $key =~ ^[0-9a-f]{64}$ ]] || die "cannot open $1. Is the passphrase right?"
   echo "$key"
 }
+# Which disk or stick a path is on.
+device() { stat -L -c %d "$1"; }
+off_this_stick() {
+  [[ $(device "$1") != "$(device "$here")" ]] \
+    || die "$1 is on this stick, which goes back to a computer with a network. The root key must be on another one."
+}
 secret() { local s; read -rsp "$1: " s; echo >&2; printf %s "$s"; }
 
 if [[ ! -f $current ]]; then
@@ -47,21 +53,30 @@ if [[ ! -f $current ]]; then
   [[ -d $new && -d $copy ]] || die "both folders must exist"
   new=$(cd "$new" && pwd) copy=$(cd "$copy" && pwd)
   [[ $new != "$copy" ]] || die "the copy needs another place"
-  [[ $new/ != "$here"/* && $copy/ != "$here"/* ]] || die "not on this stick: it goes back to a computer with a network"
-  [[ ! -e $copy/root.age ]] || die "$copy/root.age already exists"
+  off_this_stick "$new"
+  off_this_stick "$copy"
   key_file=$new/root.age
-  if [[ -z ${RMM_SIGN_PASSPHRASE:-} ]]; then
+  if [[ -e $key_file ]]; then
+    echo "$key_file is there from an earlier try. Going on with it."
+    if [[ -z ${RMM_SIGN_PASSPHRASE:-} ]]; then
+      RMM_SIGN_PASSPHRASE=$(secret "Its passphrase")
+      export RMM_SIGN_PASSPHRASE
+    fi
+  elif [[ -e $copy/root.age ]]; then
+    die "there is a root key in $copy but not in $new. Swap the two, or use an empty stick."
+  elif [[ -z ${RMM_SIGN_PASSPHRASE:-} ]]; then
     echo "Choose a passphrase of at least six random words. Without it the key is useless."
     pass=$(secret "Passphrase")
     ((${#pass} >= 20)) || die "that passphrase is too short"
     [[ $pass == "$(secret "The same again")" ]] || die "the two are different"
     export RMM_SIGN_PASSPHRASE=$pass
   fi
-  "$sign" keygen-root --out "$key_file" >/dev/null || die "the root key was not made"
-  cp "$key_file" "$copy/root.age"
+  [[ -e $key_file ]] || "$sign" keygen-root --out "$key_file" >/dev/null || die "the root key was not made"
+  [[ -e $copy/root.age ]] || cp "$key_file" "$copy/root.age"
   root=$(public_key "$key_file")
-  [[ $(public_key "$copy/root.age") == "$root" ]] || die "the copy of the root key does not work"
+  [[ $(public_key "$copy/root.age") == "$root" ]] || die "the root key and its copy are not the same key"
   sed "s/ROOT_PUBLIC_KEY/$root/" "$draft" >"$work/draft"
+  grep -q "$root" "$work/draft" || die "the draft is for another root key. Prepare the USB stick again."
   cat "$work/draft" >"$draft"
   prev=()
 else
@@ -69,6 +84,7 @@ else
   key_file=${RMM_KEY_FILE:-}
   [[ -n $key_file ]] || key_file=$(find /media /mnt /run/media -maxdepth 4 -name root.age -type f 2>/dev/null | head -n 1)
   [[ -n $key_file ]] || read -rp "Put in the USB stick with the root key. Where is root.age: " key_file
+  off_this_stick "$key_file"
   echo "Root key: $key_file"
   if [[ -z ${RMM_SIGN_PASSPHRASE:-} ]]; then
     RMM_SIGN_PASSPHRASE=$(secret "Passphrase of the root key")
@@ -90,5 +106,9 @@ echo "Below, lines with - go away and lines with + are new. Read them before you
 printf %s "$root" >"$here/root.pub"
 sync
 echo
+echo "Root public key: $(sed 's/..../& /g' <<<"$root")"
+if [[ -n $first ]]; then
+  echo "Write it in your key register now. The other computer asks you to compare it."
+fi
 echo "Done. Take this USB stick back to the other computer."
 [[ -z $first ]] || echo "Keep the root key in a safe, its copy in another building, and the passphrase apart from both."
