@@ -40,10 +40,16 @@ got=$(for n in $members; do docker inspect --format '{{index .Config.Labels "com
 [[ $got == "api notify " ]] || fail "rmm_egress members are '$got', want 'api notify '"
 echo "ok: egress network members: $got"
 
-# Static check of both compose files (prod with dummy values for required vars).
+# Static check of both compose files (prod with dummy values for the settings in app.json).
 prodenv=$(mktemp)
 trap 'rm -f "$prodenv"' EXIT
-sed -E 's/^([A-Z0-9_]+)=$/\1=\/placeholder/' deploy/.env.production.example >"$prodenv"
+python3 -I -c '
+import json, sys
+print("MSP_RELEASE=1")
+for s in json.load(open(sys.argv[1]))["settings"]:
+    for name in (s.get("outputs") or {"": s["name"]}).values():
+        print(f"{name}=/placeholder")
+' deploy/app.json >"$prodenv"
 for pair in "deploy/compose.yaml:dev" "deploy/compose.prod.yaml:prod"; do
   file=${pair%%:*} kind=${pair##*:}
   if [[ $kind == prod ]]; then

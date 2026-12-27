@@ -1,0 +1,106 @@
+name: Release server
+
+# Started by hand (Actions > Release server > Run workflow). Production servers install the newest
+# release the next night, so starting this is the decision to update production.
+# How servers check a release: docs/runbooks/deployment.md.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Builds code and its dependencies, so it can neither sign nor publish.
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the server image
+        run: |
+          seq=$(date -u +%Y%m%d%H%M%S)
+          echo "seq=$seq" >>"$GITHUB_ENV"
+          : >/tmp/empty
+          docker build --secret id=extra_ca,src=/tmp/empty -f deploy/server.Dockerfile -t "rmm-server:$seq" .
+      - name: Install, update, break and restore a server with this image
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q age
+          sudo KIT_TEST_IMAGE="rmm-server:$seq" python3 -I server-kit/tests/test_rmm_server.py
+      - name: Package
+        run: |
+          mkdir out
+          docker save "rmm-server:$seq" | gzip >out/images.tar.gz
+          git archive --format=tar.gz -o out/bundle.tar.gz HEAD:deploy
+          git archive --format=tar.gz -o out/kit.tar.gz HEAD:server-kit
+          cp server-kit/install.sh out/
+          cd out
+          SEQ=$seq python3 -I - <<'PY'
+          import hashlib, json, os
+          files = {}
+          for name in ("images.tar.gz", "bundle.tar.gz", "kit.tar.gz"):
+              with open(name, "rb") as f:
+                  digest = hashlib.file_digest(f, "sha256").hexdigest()
+              files[name] = {"sha256": digest, "size": os.path.getsize(name)}
+          release = {"app": "rmm", "seq": int(os.environ["SEQ"]), "tag": "rmm-" + os.environ["SEQ"],
+                     "commit": os.environ["GITHUB_SHA"], "files": files}
+          with open("release.json", "w") as f:
+              json.dump(release, f, indent=2)
+          PY
+          cat release.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: out
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    # Settings > Environments > production can require an approval here.
+    environment: production
+    permissions:
+      contents: write # create the release
+      id-token: write # prove to the signing service which workflow this is; there is no stored key
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: out
+      - name: Sign
+        run: |
+          cosign=$(sed -n 's/^cosign=\([^ ]*\).*/\1/p' server-kit/install.sh)
+          chmod 755 out
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -e ACTIONS_ID_TOKEN_REQUEST_URL -e ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            -v "$PWD/out:/out" "$cosign" sign-blob --yes --bundle /out/release.sigstore.json /out/release.json
+          chmod 644 out/release.json out/release.sigstore.json
+      - name: Check it the way a server does
+        run: |
+          python3 -I - <<'PY'
+          import importlib.machinery, importlib.util, pathlib
+          loader = importlib.machinery.SourceFileLoader("mspctl", "server-kit/mspctl")
+          kit = importlib.util.module_from_spec(importlib.util.spec_from_loader("mspctl", loader))
+          loader.exec_module(kit)
+          out = pathlib.Path("out").resolve()
+          kit.verify_signature("rmm", out)
+          release = kit.parse_release("rmm", (out / "release.json").read_text())
+          for name, f in release["files"].items():
+              assert kit.sha256_file(out / name) == f["sha256"], name
+          PY
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(python3 -I -c 'import json; print(json.load(open("out/release.json"))["tag"])')
+          gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$tag" --latest --generate-notes

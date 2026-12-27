@@ -1,97 +1,109 @@
-# Runbook: production deployment
+# Production servers
 
-`deploy/compose.yaml` is for development only. It enables development tokens, ships a fake authenticator and uses throwaway passwords. Never run it in production. Production uses `deploy/compose.prod.yaml` with `deploy/.env.production`.
+One script installs the RMM, the PSA, or both on a fresh Ubuntu 24.04 server. After that the server backs itself up and installs new releases at night, and undoes a release that does not work. The code is in [`server-kit/`](../../server-kit/).
 
-The server runs in the production profile unless `RMM_PROFILE=dev` is set. In that profile `api`, `ingest`, `authd` and `results` refuse to start while any development shortcut is present, and `dev-token` and `gen-nkey` refuse to run.
+`deploy/compose.yaml` is for development only. Never run it in production.
 
-## Prerequisites
+Use one server for each app, so that a break-in on one does not open the other.
 
-- The root key ceremony is done ([root-ceremony.md](root-ceremony.md)); you have the root public key(s) and the command key.
-- An Entra app registration for technician sign-in ([entra-setup.md](entra-setup.md)): tenant ID and API audience.
-- Technician security keys provisioned ([yubikey-setup.md](yubikey-setup.md)): the vendor attestation root PEM and the AAGUIDs of the keys you issue.
-- A public DNS name for the server and a real TLS certificate for it (full chain).
-- A host with Docker Compose, and an `rmm-server` image you built from a reviewed commit (`deploy/server.Dockerfile`) and pushed to a registry you control, referenced by a pinned tag or digest.
+## What stays with a person
 
-## 1. Fill in the environment file
-
-```
-cp deploy/.env.production.example deploy/.env.production
-chmod 600 deploy/.env.production
-```
-
-Do not start from `deploy/.env.example`: it holds development credentials, and `check-config` rejects them. `deploy/.env.production` is gitignored; keep it in your secrets store.
-
-Generate the secrets:
-
-| Value | How |
+| Step | Why |
 | --- | --- |
-| `RMM_PG_PASSWORD`, `RMM_NATS_*_PASSWORD` | `openssl rand -hex 24` each (hex only: the Postgres password is placed in a URL) |
-| `RMM_AUTHD_ISSUER_SEED`, `RMM_AUTHD_ISSUER_PUBKEY` | on a trusted workstation, `RMM_PROFILE=dev rmm-server gen-nkey --type account`; the seed is secret, the public key goes to NATS |
-| Command key (`RMM_COMMAND_KEY_HOST_FILE`) | the command key seed prepared for the root ceremony; file mode 0600 |
-| Recording key (`RMM_RECORDING_KEY_HOST_FILE`) | `openssl rand -hex 32 > file; chmod 600 file` (64 hex chars); see [recordings.md](recordings.md) |
+| Pointing the web address at the server | It is your domain |
+| The root key and the YubiKeys ([root-ceremony.md](root-ceremony.md)) | They control every client PC, so no server holds them |
+| Saving the backup key and the recovery file | A server that can open its own backups protects them less |
+| Starting a release | It decides what reaches client data |
 
-Key files must be readable by uid 10001, the container user (`chown 10001 file`). Put the TLS chain and key in a directory as `server.pem` and `server-key.pem` and set `RMM_TLS_DIR` to it. Set `RMM_NATS_CONF_FILE` to a NATS config (start from `deploy/nats/nats.conf`). `RMM_NATS_PUBLIC_URL` is `wss://<public host>/nats`.
+## Before you start
 
-## 2. Check the configuration
+- An Ubuntu 24.04 server (64-bit Intel or AMD) with 4 GB of memory for the RMM, and 60 GB of disk or more.
+- A DNS name that points at it. Ports 80 and 443 must be reachable from the internet: the certificate needs both, and client PCs connect to 443.
+- The Entra apps ([entra-setup.md](entra-setup.md)).
 
-Before the first start, run the checks for every role against the same environment. `check-config` starts nothing and exits 0 or 1:
+## Install
 
+```sh
+curl -fsSLO https://github.com/ace027/custom-rmm/releases/latest/download/install.sh
+sudo bash install.sh
 ```
-set -a; . deploy/.env.production; set +a
-export RMM_DATABASE_URL="postgres://rmm:${RMM_PG_PASSWORD}@timescale:5432/rmm"
-export RMM_RECORDING_KEY_FILE=/run/rmm-recording.key
-for role in api ingest authd; do rmm-server check-config --role $role; done
-```
 
-Each violation prints `config: VARIABLE: message` on stderr. All violations are listed at once.
+It asks a few questions, makes every password and key itself, and starts the app. On a new RMM server it stops once in the middle:
 
-| Message | Meaning and fix |
+1. It makes the server's command key and shows its **public** key and key id. Both go into the first trust manifest. `sudo mspctl show rmm` shows them again.
+2. Do the root key ceremony. It gives you the root **public** key.
+3. Run `sudo mspctl setup rmm` and paste that key. The server starts.
+4. Publish the manifest.
+
+If you leave out an optional answer, set it later with `sudo mspctl set rmm NAME`. That also changes `RMM_BULK_DEVICE_CAP` and `RMM_RECORDING_RETENTION_DAYS`, which it does not ask about.
+
+For an install without anyone present, put the answers in a JSON file and use `sudo bash install.sh --answers file.json`. The names are those in `app.json`, plus `apps`, `rmm_host`, `psa_host`, `timezone`, `alert_url`, `offsite` and `backup_recipient` (the public half of a key made with `age-keygen` somewhere else).
+
+Set `RMM_WEBAUTHN_AAGUIDS` and put the maker's attestation root in `/etc/msp/rmm/webauthn-root.pem` before technicians register security keys. Until then registration is off.
+
+## Release
+
+Actions > **Release server** > Run workflow. It builds the image, tests an install, an update, a broken update and a restore with it, signs it and publishes it. Servers install it the next night. `sudo mspctl update` installs it at once.
+
+To ask for a second look before publishing, add yourself as a required reviewer under Settings > Environments > production.
+
+## What an update does
+
+1. **Checks** that the release was signed by this repository's release workflow on `main`, is newer than the running one, and was not undone here before. Every file must match the signed list.
+2. **Prepares** while the app still runs: loads images, makes new settings. It stops here if a setting needs an answer or the disk is too full.
+3. **Stops** the app and copies the database (and the RMM's message queue).
+4. **Tests** the new release while nobody can reach it and it sends nothing out.
+5. **Opens** it. From this moment nothing is undone automatically, because that would lose what people did since.
+
+If step 3 or 4 fails, the old release comes back with the copied data, and that release is not tried again. If the power goes out in the middle, the server does the same when it starts. Agents keep their data while the server is away and send it afterwards.
+
+To go back after step 5: `sudo mspctl undo rmm`. **This loses everything since the update.** The copy is kept for seven days.
+
+## Every night
+
+| Time | What |
 | --- | --- |
-| `RMM_AUTH_ALLOW_DEV: development tokens must not be enabled` | Remove `RMM_AUTH_ALLOW_DEV`. |
-| `RMM_AUTH_DEV_PUBKEY_FILE: ... must not be set` | Remove the dev token key. |
-| `RMM_WEBAUTHN_AAGUIDS: lists the development fake authenticator AAGUID` | List only the AAGUIDs of keys you issue. |
-| `RMM_ROOT_PUBKEYS: must list at least one root public key` | Set the root public key(s) from the ceremony. |
-| `RMM_ENTRA_TENANT_ID` / `RMM_ENTRA_AUDIENCE: must be set` | Fill in the Entra values (api). |
-| `RMM_NATS_PUBLIC_URL: ...` | Must start with `wss://` and name the public host, not localhost (api). |
-| `RMM_DATABASE_URL: uses the example password` / `has no password` / `has an empty password` | Use the generated database password. |
-| `RMM_RECORDING_KEY_FILE: must be set` | Mount a recording key (api). |
-| `RMM_PROFILE: ...` | Only `production` or `dev` are valid; production must not be `dev`. |
+| 01:00 | Backup |
+| 02:30 | New release, if there is one. The kit updates itself first |
+| 04:30 | Restart, only if an Ubuntu security update needs it |
 
-The same checks run inside each container at start; a refusing container exits and compose reports it. Read it with `docker compose -f deploy/compose.prod.yaml --env-file deploy/.env.production logs api`. Compose also stops before starting anything when a required variable is empty.
+Images from others (PostgreSQL, NATS, nginx, Caddy) are pinned and change only with a release, so release now and then even if nothing else changed.
 
-## 3. Start
-
-The `artifacts` and `recordings` volumes must be writable by uid 10001. On first start:
-
-```
-cd deploy
-C="docker compose -f compose.prod.yaml --env-file .env.production"
-$C pull
-$C up -d
-$C ps
-```
-
-If the API logs permission errors on `/var/lib/rmm`, fix ownership once: `$C run --rm --user root --entrypoint chown api -R 10001 /var/lib/rmm`.
-
-Only nginx publishes a port (443). Postgres and NATS are reachable inside the compose network only. Check `https://<host>/healthz`. Upload the first signed trust manifest as described in [root-ceremony.md](root-ceremony.md).
-
-## Upgrades
-
-1. Back up first (below).
-2. Build and push the new image, set `RMM_SERVER_IMAGE` to its new tag or digest, and note the old value.
-3. `$C pull && $C up -d`. The `migrate` service runs migrations before the servers start.
-4. Check `$C ps` (all healthy) and `/healthz`.
-
-Rollback: set `RMM_SERVER_IMAGE` back and `$C up -d`. Migrations are not reversed; restore the database backup if the new version changed the schema incompatibly.
+`sudo mspctl status` shows what runs. Set `alert_url` during the install to hear about a failed backup or update; without it, look at `journalctl -u msp-update -u msp-backup`.
 
 ## Backups
 
-Back up all of the following, and test a restore on a scratch host before you rely on them.
+They are in `/var/backups/msp/<app>`, encrypted, for 14 days: the database, and the RMM's artifacts and recordings. The server has only the public half of the key.
 
-- **Postgres**: `$C exec -T timescale pg_dump -U rmm -Fc rmm > rmm-$(date +%F).dump`; restore with `pg_restore` into an empty database. Alternatively snapshot the `rmm_pgdata` volume while the database is stopped.
-- **Artifacts**: the `rmm_artifacts` volume (content addressed release files).
-- **Recordings**: the `rmm_recordings` volume.
-- **The recording key** (and any retired keys listed in `RMM_RECORDING_OLD_KEY_FILES`): store it separately from the recordings. Recordings are unreadable without it, and a backup of the recordings next to the key defeats the encryption at rest.
-- `deploy/.env.production`, the command key, the NATS issuer seed and the TLS key, in your secrets store.
+**A backup on the same disk is lost with it.** Give a second place during the install: an [rclone](https://rclone.org/docs/) remote, which you set up once with `sudo rclone config`. Use an account that can add files but not delete them.
 
-Volume copy example: `docker run --rm -v rmm_recordings:/d:ro -v "$PWD":/b alpine tar czf /b/recordings.tgz -C /d .`.
+`/var/backups/msp/recovery` holds the server's settings and keys, encrypted with the same key. It is never copied to the second place, so one stolen account does not get both. Save it in your password manager, again after each change of settings.
+
+### Restore
+
+Copy the backup key to the server for this, and delete it afterwards.
+
+```sh
+sudo mspctl restore rmm 20270131T083000Z --key /root/backup.key
+```
+
+If it fails, the data from before comes back.
+
+On a new server, bring back the settings first, or the old recordings and stored secrets stay unreadable:
+
+```sh
+sudo bash install.sh            # stop it with Ctrl+C at the first question
+sudo age -d -i /root/backup.key recovery-<...>.tar.age | sudo tar -x -C /etc
+sudo mspctl setup rmm
+sudo cp <backup files> /var/backups/msp/rmm/
+sudo mspctl restore rmm <time> --key /root/backup.key
+```
+
+Try this once on a spare server before you rely on it.
+
+## Good to know
+
+- Only ports 22, 80 and 443 are open. SSH stays as you set it up; use keys, not passwords.
+- PostgreSQL and NATS cannot be reached from outside, and only `api` and `notify` can connect out (`scripts/check-egress.sh`).
+- The server refuses to start with a development shortcut switched on. The reason is in `sudo docker compose -p rmm logs api`.
+- Whoever can change `main` and start a workflow can release a server. That does not let them run anything on client PCs: agents accept only what the root key and the YubiKeys signed.
