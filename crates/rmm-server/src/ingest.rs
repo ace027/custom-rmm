@@ -1,7 +1,7 @@
 //! The `ingest` subcommand: telemetry from JetStream into Postgres.
 //!
 //! Agents publish to `telemetry.<client>.<agent>.<kind>` (kinds `hb`, `inv`,
-//! `metric`); authd's per-agent JWT makes that subject unforgeable, so the
+//! `metric`, `sec`); authd's per-agent JWT makes that subject unforgeable, so the
 //! client and agent ids come only from the subject and payloads carry none.
 //! Ingest owns the `TELEM` stream and the durable pull consumer `ingest`,
 //! fetches batches of up to 500 messages or 1 s, and writes each batch in one
@@ -36,7 +36,9 @@ use rmm_db::DbError;
 use rmm_db::offline::{DateTime, Utc};
 use rmm_db::repo::Tx;
 use rmm_db::scope::{Scope, begin_scoped};
+use rmm_db::security;
 use rmm_db::telemetry::{self, AgentTelemetryRow, InventoryUpdate, MetricRow};
+use rmm_proto::security::SecurityReport;
 use rmm_proto::telemetry::{
     Heartbeat, Inventory, MetricBatch, SCHEMA_VERSION, decode as decode_payload,
 };
@@ -87,10 +89,12 @@ pub enum Kind {
     Inv,
     /// Metric batch.
     Metric,
+    /// Security settings.
+    Sec,
 }
 
 /// Split `telemetry.<client>.<agent>.<kind>` into its parts. Exactly four
-/// tokens, both ids valid UUIDs, kind one of `hb`, `inv`, `metric`.
+/// tokens, both ids valid UUIDs, kind one of `hb`, `inv`, `metric`, `sec`.
 pub fn parse_subject(subject: &str) -> Option<(Uuid, Uuid, Kind)> {
     let mut tokens = subject.split('.');
     if tokens.next()? != "telemetry" {
@@ -103,6 +107,7 @@ pub fn parse_subject(subject: &str) -> Option<(Uuid, Uuid, Kind)> {
         "hb" => Kind::Hb,
         "inv" => Kind::Inv,
         "metric" => Kind::Metric,
+        "sec" => Kind::Sec,
         _ => return None,
     };
     if tokens.next().is_some() {
@@ -197,6 +202,8 @@ pub struct Stats {
     pub inventory_changed: AtomicU64,
     /// Inventories identical to the stored one (or for an invisible device).
     pub inventory_unchanged: AtomicU64,
+    /// Security reports stored.
+    pub security_reports: AtomicU64,
     /// Metric rows inserted.
     pub metric_rows: AtomicU64,
     /// Samples dropped (too old, too new, not finite, bad name).
@@ -232,6 +239,7 @@ impl Stats {
             heartbeats = Self::get(&self.heartbeats),
             inventory_changed = Self::get(&self.inventory_changed),
             inventory_unchanged = Self::get(&self.inventory_unchanged),
+            security_reports = Self::get(&self.security_reports),
             metric_rows = Self::get(&self.metric_rows),
             samples_dropped = Self::get(&self.samples_dropped),
             bad_subject = Self::get(&self.bad_subject),
@@ -326,15 +334,17 @@ enum Parsed {
     Hb(Heartbeat),
     Inv(Box<Inventory>),
     Metric(MetricBatch),
+    Sec(Box<SecurityReport>),
 }
 
 impl Parsed {
-    /// The message id used for durable dedupe (inventory and metrics only).
+    /// The message id used for durable dedupe (everything but heartbeats).
     fn msg_id(&self) -> Option<Uuid> {
         match self {
             Self::Hb(_) => None,
             Self::Inv(i) => Some(i.msg_id),
             Self::Metric(m) => Some(m.msg_id),
+            Self::Sec(r) => Some(r.msg_id),
         }
     }
 }
@@ -381,6 +391,14 @@ fn decode_item(kind: Kind, payload: &[u8]) -> Option<Parsed> {
         Kind::Metric => {
             let m: MetricBatch = decode_payload(payload).ok()?;
             (m.v == SCHEMA_VERSION).then_some(Parsed::Metric(m))
+        }
+        Kind::Sec => {
+            let r: SecurityReport = decode_payload(payload).ok()?;
+            if let Err(setting) = r.checks.check() {
+                tracing::warn!(setting, "security report refused");
+                return None;
+            }
+            (r.v == SCHEMA_VERSION).then(|| Parsed::Sec(Box::new(r)))
         }
     }
 }
@@ -656,6 +674,7 @@ impl Processor {
         let mut dropped = 0u64;
         let mut heartbeats = 0u64;
         let mut duplicates = 0u64;
+        let mut security_reports = 0u64;
         let (mut changed, mut unchanged) = (0u64, 0u64);
         for (it, agent) in valid {
             if let Some(id) = it.parsed.msg_id() {
@@ -706,6 +725,24 @@ impl Processor {
                     rows.extend(r);
                     dropped += d;
                 }
+                Parsed::Sec(report) => {
+                    // The agent's clock says when it looked, but never later
+                    // than now: a fast clock must not make later reports old.
+                    let checks = serde_json::to_value(&report.checks).ok();
+                    if let (Some(checks), Some(t)) =
+                        (checks, ms_to_time(report.sent_at.min(now_ms)))
+                        && security::store(
+                            &mut tx,
+                            agent.client_id,
+                            agent.device_id,
+                            t.into(),
+                            &checks,
+                        )
+                        .await?
+                    {
+                        security_reports += 1;
+                    }
+                }
             }
             verdicts.push((it.idx, true));
         }
@@ -718,6 +755,7 @@ impl Processor {
         add(&self.stats.heartbeats, heartbeats);
         add(&self.stats.inventory_changed, changed);
         add(&self.stats.inventory_unchanged, unchanged);
+        add(&self.stats.security_reports, security_reports);
         add(&self.stats.metric_rows, inserted);
         add(&self.stats.samples_dropped, dropped);
         add(&self.stats.duplicates, duplicates);

@@ -3647,6 +3647,113 @@
         ]
       }
     },
+    "/api/v1/security-status": {
+      "get": {
+        "tags": [
+          "security"
+        ],
+        "summary": "The security settings of each active Windows device. Devices whose agent\nnever reported them are listed with a null `checked_at`.",
+        "operationId": "security_status",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "Only devices of this client.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "description": "Only devices at this site.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor from a previous page; valid only with the same filters.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1..=200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStatusPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid limit or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller has no role granting device access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/shell-sessions/{grant_id}/open": {
       "post": {
         "tags": [
@@ -4841,6 +4948,85 @@
           }
         }
       },
+      "AdministratorBody": {
+        "type": "object",
+        "description": "One entry of the local Administrators group.",
+        "required": [
+          "sid",
+          "kind"
+        ],
+        "properties": {
+          "disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the account is disabled; known for local accounts only."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`user`, `group` (its members are not listed) or `other`."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`DOMAIN\\name`, if it could be looked up."
+          },
+          "sid": {
+            "type": "string",
+            "description": "Security identifier."
+          }
+        }
+      },
+      "AdministratorsBody": {
+        "type": "object",
+        "description": "The local Administrators group.",
+        "required": [
+          "members",
+          "truncated"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdministratorBody"
+            },
+            "description": "Direct members."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "There are more than are listed."
+          }
+        }
+      },
+      "AdministratorsCheck": {
+        "type": "object",
+        "description": "Local administrators.",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it could not be read.",
+            "default": null
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AdministratorsBody",
+                "description": "Null when it could not be read."
+              }
+            ],
+            "default": null
+          }
+        }
+      },
       "AgentBody": {
         "type": "object",
         "description": "The newest non-superseded agent of a device.",
@@ -4944,6 +5130,53 @@
               "null"
             ],
             "description": "When the version was last reported (RFC 3339)."
+          }
+        }
+      },
+      "AntivirusBody": {
+        "type": "object",
+        "description": "Antivirus products.",
+        "required": [
+          "source",
+          "products"
+        ],
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductBody"
+            },
+            "description": "The products; empty means that there is none."
+          },
+          "source": {
+            "type": "string",
+            "description": "`security_center` (every registered product) or `defender` (Windows\nServer: only Microsoft Defender is seen, so another product may be\nprotecting a device whose Defender is off)."
+          }
+        }
+      },
+      "AntivirusCheck": {
+        "type": "object",
+        "description": "Antivirus.",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it could not be read.",
+            "default": null
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AntivirusBody",
+                "description": "Null when it could not be read."
+              }
+            ],
+            "default": null
           }
         }
       },
@@ -6008,6 +6241,52 @@
           }
         }
       },
+      "EncryptionBody": {
+        "type": "object",
+        "description": "BitLocker on the Windows drive.",
+        "required": [
+          "protected"
+        ],
+        "properties": {
+          "protected": {
+            "type": "boolean",
+            "description": "The drive is encrypted and its key is protected. False on an\n`encrypted` drive means that protection is suspended."
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`decrypted`, `encrypted`, `encrypting` or `decrypting`."
+          }
+        }
+      },
+      "EncryptionCheck": {
+        "type": "object",
+        "description": "Drive encryption.",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it could not be read.",
+            "default": null
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EncryptionBody",
+                "description": "Null when it could not be read."
+              }
+            ],
+            "default": null
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "description": "JSON error body.",
@@ -6160,6 +6439,65 @@
             "type": "integer",
             "description": "Number of devices.",
             "minimum": 0
+          }
+        }
+      },
+      "FirewallBody": {
+        "type": "object",
+        "description": "Windows Firewall per network type.",
+        "required": [
+          "domain",
+          "private",
+          "public"
+        ],
+        "properties": {
+          "domain": {
+            "type": "boolean",
+            "description": "On for domain networks."
+          },
+          "other_products": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ProductBody"
+            },
+            "description": "Other firewall products; null when unknown, as on Windows Server."
+          },
+          "private": {
+            "type": "boolean",
+            "description": "On for private networks."
+          },
+          "public": {
+            "type": "boolean",
+            "description": "On for public networks."
+          }
+        }
+      },
+      "FirewallCheck": {
+        "type": "object",
+        "description": "Firewall.",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it could not be read.",
+            "default": null
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FirewallBody",
+                "description": "Null when it could not be read."
+              }
+            ],
+            "default": null
           }
         }
       },
@@ -6536,6 +6874,40 @@
           }
         }
       },
+      "ProductBody": {
+        "type": "object",
+        "description": "An antivirus or firewall product.",
+        "required": [
+          "name",
+          "enabled"
+        ],
+        "properties": {
+          "definitions_age_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days since its definitions changed, if known.",
+            "minimum": 0
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "It is on and protecting the device."
+          },
+          "name": {
+            "type": "string",
+            "description": "Product name."
+          },
+          "up_to_date": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Its definitions are current, if known."
+          }
+        }
+      },
       "RegisterBeginResponse": {
         "type": "object",
         "description": "Options for `navigator.credentials.create`.",
@@ -6660,6 +7032,52 @@
           "reason": {
             "type": "string",
             "description": "Why (1..=1000 bytes)."
+          }
+        }
+      },
+      "RemoteDesktopBody": {
+        "type": "object",
+        "description": "Remote Desktop settings.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Connections are allowed."
+          },
+          "nla_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Sign-in is required before a session starts (NLA), if known."
+          }
+        }
+      },
+      "RemoteDesktopCheck": {
+        "type": "object",
+        "description": "Remote Desktop.",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it could not be read.",
+            "default": null
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RemoteDesktopBody",
+                "description": "Null when it could not be read."
+              }
+            ],
+            "default": null
           }
         }
       },
@@ -6833,6 +7251,189 @@
           }
         }
       },
+      "SecurityChecksBody": {
+        "type": "object",
+        "description": "Every setting an agent reads. In each, `value` is null when it could not be\nread and `error` then says why; that is not the same as \"off\".",
+        "properties": {
+          "administrators": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdministratorsCheck",
+                "description": "Local administrators."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          },
+          "antivirus": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AntivirusCheck",
+                "description": "Antivirus."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          },
+          "encryption": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncryptionCheck",
+                "description": "Encryption of the Windows drive."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          },
+          "firewall": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FirewallCheck",
+                "description": "Windows Firewall."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          },
+          "remote_desktop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemoteDesktopCheck",
+                "description": "Remote Desktop."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          },
+          "secure_boot": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwitchCheck",
+                "description": "Secure Boot."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          },
+          "smb1": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwitchCheck",
+                "description": "Whether the file server accepts SMB 1."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          },
+          "tpm": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TpmCheck",
+                "description": "Security chip."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          },
+          "uac": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SwitchCheck",
+                "description": "User Account Control."
+              }
+            ],
+            "default": {
+              "error": null,
+              "value": null
+            }
+          }
+        }
+      },
+      "SecurityStatusItem": {
+        "type": "object",
+        "description": "The security settings of one device.",
+        "required": [
+          "device_id",
+          "client_id",
+          "site_id",
+          "hostname"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the settings were read (RFC 3339); null means never."
+          },
+          "checks": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SecurityChecksBody",
+                "description": "The settings; null when they were never read."
+              }
+            ]
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Owning client."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "Device id."
+          },
+          "hostname": {
+            "type": "string",
+            "description": "Hostname."
+          },
+          "site_id": {
+            "type": "string",
+            "description": "Site."
+          }
+        }
+      },
+      "SecurityStatusPage": {
+        "type": "object",
+        "description": "A page of security settings.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecurityStatusItem"
+            },
+            "description": "Active Windows devices, ordered by id."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; null on the last page."
+          }
+        }
+      },
       "SigningRequest": {
         "type": "object",
         "description": "The file `rmm-sign review` reads. Byte fields are lowercase hex.",
@@ -6965,6 +7566,28 @@
             "type": "integer",
             "format": "int32",
             "description": "The revision last read; a different stored one answers 409."
+          }
+        }
+      },
+      "SwitchCheck": {
+        "type": "object",
+        "description": "An on/off setting.",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it could not be read.",
+            "default": null
+          },
+          "value": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it is on; null when it could not be read.",
+            "default": null
           }
         }
       },
@@ -7111,6 +7734,52 @@
               "null"
             ],
             "description": "Cursor of the next page; null on the last page."
+          }
+        }
+      },
+      "TpmBody": {
+        "type": "object",
+        "description": "The security chip.",
+        "required": [
+          "present"
+        ],
+        "properties": {
+          "present": {
+            "type": "boolean",
+            "description": "Windows can use a TPM."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`1.2` or `2.0`."
+          }
+        }
+      },
+      "TpmCheck": {
+        "type": "object",
+        "description": "TPM.",
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it could not be read.",
+            "default": null
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TpmBody",
+                "description": "Null when it could not be read."
+              }
+            ],
+            "default": null
           }
         }
       },

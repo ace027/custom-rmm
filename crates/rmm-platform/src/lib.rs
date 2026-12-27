@@ -8,6 +8,7 @@ mod keystore;
 pub mod manage;
 pub mod pty;
 pub mod quarantine;
+pub mod security;
 pub mod services;
 pub mod smbios;
 
@@ -22,6 +23,8 @@ mod macos;
 mod windows;
 #[cfg(target_os = "windows")]
 mod windows_manage;
+#[cfg(target_os = "windows")]
+mod windows_security;
 
 #[cfg(target_os = "linux")]
 use linux::Current;
