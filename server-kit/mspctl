@@ -341,13 +341,39 @@ class Kit:
         say(f"ALERT: {text}")
         url = self.config.get("alert_url")
         if not url:
-            return
+            return True
         body = json.dumps({"text": f"{os.uname().nodename}: {text}"}).encode()
         req = urllib.request.Request(url, body, {"Content-Type": "application/json", "User-Agent": "mspctl"})
         try:
             urllib.request.build_opener(_HttpsOnly).open(req, timeout=20).close()
+            return True
         except Exception as err:  # an alert that fails must not stop an undo
             say(f"the alert could not be sent: {type(err).__name__}")
+            return False
+
+    def watch(self):
+        """Pass on what an app has to say to staff. Each message goes out once while it is true.
+
+        Takes no lock, so that it never stands in the way of an update. That is why it has its own file.
+        """
+        for app in self.config["apps"]:
+            state = self.state(app)
+            if not state["current"] or state["in_progress"] or state["opening"]:
+                continue
+            query = self.spec(app, state["current"])["database"].get("watch")
+            if not query:
+                continue
+            try:
+                messages = self.sql(app, state["current"], query).splitlines()
+            except Problem as err:  # it may be restarting; the next run asks again
+                say(f"{app} could not be asked: {describe(err)}")
+                continue
+            sent = [m for m in messages if m in self.watched(app) or self.alert(f"{app}: {m}")]
+            write_private(self.lib / app / "watched.json", json.dumps(sent) + "\n")
+
+    def watched(self, app):
+        path = self.lib / app / "watched.json"
+        return json.loads(path.read_text()) if path.exists() else []
 
     # ---- one release of one app
 
@@ -528,8 +554,8 @@ class Kit:
 
     def sql(self, app, seq, sql, database=None):
         db = self.spec(app, seq)["database"]
-        self.compose(app, seq, "exec", "-T", db["service"], "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1",
-                     "-U", db["user"], "-d", database or db["name"], "-c", sql, capture=True)  # fmt: skip
+        return self.compose(app, seq, "exec", "-T", db["service"], "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
+                            "-U", db["user"], "-d", database or db["name"], "-c", sql, capture=True).stdout  # fmt: skip
 
     def start_trial(self, app, seq):
         """Everything that can be tested while nobody can reach the app and it sends nothing out."""
@@ -1031,6 +1057,8 @@ class Kit:
             say(f"{app}  https://{a['host']}")
             say(f"  release      {state['current'] or 'not installed'}")
             say(f"  last backup  {state.get('last_backup', 'never')}")
+            for message in self.watched(app):
+                say(f"  attention    {message}")
             if state["failed"]:
                 say(f"  undone       {', '.join(map(str, state['failed']))}")
             if state["in_progress"] or state["opening"]:
@@ -1238,6 +1266,7 @@ def main(argv=None):
     p = sub.add_parser("show", help="public keys that the offline signing needs")
     p.add_argument("app", choices=apps)
     sub.add_parser("status", help="what runs here")
+    sub.add_parser("watch", help="tell staff if an app needs attention; runs by itself")
     sub.add_parser("recover", help="after an interruption: undo the update, or finish starting")
     args = parser.parse_args(argv)
 
@@ -1249,6 +1278,8 @@ def main(argv=None):
         return setup(kit, args)
     if args.command == "status":
         return kit.status()
+    if args.command == "watch":
+        return kit.watch()
     with kit.lock():
         if args.command == "update":
             kit.recover()

@@ -6,8 +6,9 @@
 //! - `svc.trust.latest`: a CBOR map `{manifest?, revocations?, techlist?}` of
 //!   the newest stored envelopes ([`TrustLatest`]);
 //! - `svc.release.latest`: a CBOR map `{release?}` ([`ReleaseLatest`]); an
-//!   empty map when no release is stored, or while a staged rollout has not
-//!   reached the asking agent ([`rmm_db::rollout`]).
+//!   empty map when no release is stored. While a staged rollout has not
+//!   reached the asking agent ([`rmm_db::rollout`]), it is the last release
+//!   that went to everyone, or empty.
 //!
 //! The reply is untrusted data: agents verify every envelope against their
 //! compiled roots, so a wrong or stale answer can only withhold an update.
@@ -69,17 +70,42 @@ fn asking_agent(reply: &str) -> Option<Uuid> {
 /// The `svc.release.latest` reply for a request with this reply subject.
 pub async fn release_reply(pool: &PgPool, reply: &str) -> Result<Vec<u8>, ApiError> {
     let mut tx = begin_scoped(pool, &Scope::Service("distribution"), "api").await?;
-    let mut release = releases::latest(&mut tx).await?.release;
-    if let Some((seq, env)) = &release
-        && !offered(&mut tx, *seq, env, asking_agent(reply)).await?
-    {
-        release = None;
-    }
+    let release = match releases::latest(&mut tx).await?.release {
+        Some((seq, env)) => release_for(&mut tx, seq, env, asking_agent(reply)).await?,
+        None => None,
+    };
     tx.commit().await?;
     let doc = ReleaseLatest {
-        release: release.map(|(_, e)| Bytes(e)),
+        release: release.map(Bytes),
     };
     to_canonical_vec(&doc).map_err(ApiError::internal)
+}
+
+/// The newest release if `agent` is offered it. Until then an agent on an old
+/// version still gets the last release that went to everyone.
+async fn release_for(
+    tx: &mut repo::Tx<'_>,
+    seq: i64,
+    envelope: Vec<u8>,
+    agent: Option<Uuid>,
+) -> Result<Option<Vec<u8>>, ApiError> {
+    if offered(tx, seq, &envelope, agent).await? {
+        return Ok(Some(envelope));
+    }
+    let Some(agent) = agent else { return Ok(None) };
+    // One that was offered the newest release and is still on its old version
+    // is a failure to look at. Another update would hide that.
+    if rollout::agent_version(tx, agent).await?.is_none()
+        || rollout::was_offered(tx, seq, agent).await?
+    {
+        return Ok(None);
+    }
+    if let Some((seq, envelope)) = rollout::for_everyone_before(tx, seq).await?
+        && offered(tx, seq, &envelope, Some(agent)).await?
+    {
+        return Ok(Some(envelope));
+    }
+    Ok(None)
 }
 
 async fn offered(

@@ -123,6 +123,10 @@ A release reaches PCs in three stages: up to 5 percent of the active agents (at 
 
 The rollout pauses by itself when more than 10 percent of those PCs still report the old version two hours later. `stage` in `/api/v1/admin/rollout` shows the stage, how many PCs updated or failed, and `paused_reason`. A PC that was switched off in the middle of its update counts as failed too, so look at it before you go on.
 
+Staff get a message at the server's `alert_url` within 15 minutes of such a pause, and `sudo mspctl status` shows it. Without an `alert_url` only the status and the server's log say so.
+
+A PC that has to wait for its stage still gets the last release that reached everyone, if it runs something older.
+
 ```sh
 curl -sS -X POST -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
   -d '{"action":"resume"}' https://rmm.example.com/api/v1/admin/rollout

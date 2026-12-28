@@ -335,12 +335,23 @@ async fn stage_release(pool: &PgPool, seq: u64, version: &str) {
     tx.commit().await.unwrap();
 }
 
-/// Whether the agent is offered a release when it asks.
-async fn asks(api: &PgPool, agent: Uuid) -> bool {
+/// Version that the agent is offered when it asks.
+async fn gets(api: &PgPool, agent: Uuid) -> Option<String> {
     let raw = rmm_api::distribution::release_reply(api, &format!("_INBOX_{agent}.x"))
         .await
         .unwrap();
-    decode_doc::<ReleaseLatest>(&raw).unwrap().release.is_some()
+    let release = decode_doc::<ReleaseLatest>(&raw).unwrap().release?;
+    let env = Envelope::from_bytes(&release.0).unwrap();
+    Some(
+        decode_doc::<ReleaseManifest>(&env.payload.0)
+            .unwrap()
+            .version,
+    )
+}
+
+/// Whether the agent is offered a release when it asks.
+async fn asks(api: &PgPool, agent: Uuid) -> bool {
+    gets(api, agent).await.is_some()
 }
 
 async fn sql(pool: &PgPool, statement: &'static str) {
@@ -442,10 +453,74 @@ async fn a_release_that_fails_stops_until_an_admin_goes_on(pool: PgPool) {
     );
     assert!(asks(&api, one).await);
 
-    // A newer release starts its own stages.
+    // A newer release starts its own stages. Until an agent's turn comes, it
+    // gets the release that went to everyone.
     stage_release(&pool, 6, "0.3.0").await;
+    assert_eq!(gets(&api, one).await.as_deref(), Some("0.3.0"));
+    assert_eq!(gets(&api, two).await.as_deref(), Some("0.2.0"));
+    updates(&pool, &[two]).await;
+    assert_eq!(gets(&api, two).await.as_deref(), Some("0.2.0"));
+
+    // Paused: an agent that failed the newest release gets nothing else.
+    assert_eq!(
+        change(&app, "pause", "RMM.Admin").await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(gets(&api, one).await, None);
+    let (_, late) = seed_agent(&pool, Some(client), 3, "0.1.0").await;
+    assert_eq!(gets(&api, late).await.as_deref(), Some("0.2.0"));
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn only_a_release_for_everyone_is_the_second_choice(pool: PgPool) {
+    let (client, one) = seed_agent(&pool, None, 1, "0.1.0").await;
+    let (_, two) = seed_agent(&pool, Some(client), 2, "0.1.0").await;
+    let api = api_pool(&pool).await;
+    // From before stages, then one that never got past its first stage.
+    store_release(&pool, 4, "0.1.5").await;
+    stage_release(&pool, 5, "0.2.0").await;
+    stage_release(&pool, 6, "0.3.0").await;
+    assert_eq!(gets(&api, one).await.as_deref(), Some("0.3.0"));
+    assert_eq!(gets(&api, two).await.as_deref(), Some("0.1.5"));
+
+    sqlx::query("update tenant.agent set status = 'revoked' where id = $1")
+        .bind(two)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(gets(&api, two).await, None);
+}
+
+/// The alert for staff: what the server kit asks the database.
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_rollout_that_paused_itself_is_reported(pool: PgPool) {
+    let spec: Value = serde_json::from_str(include_str!("../../../deploy/app.json")).unwrap();
+    let watch = spec["database"]["watch"].as_str().unwrap().to_owned();
+    let report = || async {
+        sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(watch.clone()))
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let (_, one) = seed_agent(&pool, None, 1, "0.1.0").await;
+    stage_release(&pool, 5, "0.2.0").await;
+    let (api, app) = (api_pool(&pool).await, app(&pool).await);
     assert!(asks(&api, one).await);
-    assert!(!asks(&api, two).await);
+    assert!(report().await.is_empty());
+
+    sql(&pool, LATER).await;
+    assert!(!asks(&api, one).await);
+    let said = report().await;
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("1 of 1 PCs did not update"), "{said:?}");
+
+    // An admin who pauses it knows, and a newer release ends the matter.
+    change(&app, "pause", "RMM.Admin").await;
+    assert!(report().await.is_empty());
+    sql(&pool, "update msp.agent_rollout set paused_reason = 'x'").await;
+    assert_eq!(report().await.len(), 1);
+    stage_release(&pool, 6, "0.3.0").await;
+    assert!(report().await.is_empty());
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]

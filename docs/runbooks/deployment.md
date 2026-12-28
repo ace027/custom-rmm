@@ -113,7 +113,7 @@ To go back after step 5: `sudo mspctl undo rmm`. **This loses everything since t
 
 Images from others (PostgreSQL, NATS, nginx, Caddy) are pinned and change only with a release, so release now and then even if nothing else changed.
 
-`sudo mspctl status` shows what runs. Set `alert_url` during the install to hear about a failed backup or update; without it, look at `journalctl -u msp-update -u msp-backup`.
+`sudo mspctl status` shows what runs. Set `alert_url` during the install to hear about a failed backup or update, or an agent release that paused itself; without it, look at `journalctl -u msp-update -u msp-backup -u msp-watch`.
 
 ## Backups
 

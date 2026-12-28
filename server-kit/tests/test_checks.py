@@ -235,6 +235,34 @@ class Checks(unittest.TestCase):
             run.return_value = account
             return *microsoft.setup("psa.example.com", "rmm.example.com", new_secrets), roles
 
+    def test_a_message_goes_out_once_and_again_after_a_failure(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        kit = mspctl.Kit(Path(folder.name))
+        (kit.lib / "rmm").mkdir(parents=True)
+        kit.etc.mkdir(parents=True, exist_ok=True)
+        kit.save_config({"apps": {"rmm": {"host": "rmm.example.com"}}})
+        kit.save_state("rmm", current=1)
+        kit.spec = lambda app, seq: {"database": {"watch": "select"}}
+        kit.sql = lambda app, seq, sql: said
+        with mock.patch.object(kit, "alert", return_value=False) as alert:
+            said = "paused\n"
+            kit.watch()
+            self.assertEqual(kit.watched("rmm"), [])  # not delivered, so it is tried again
+            alert.return_value = True
+            kit.watch()
+            kit.watch()
+            alert.assert_called_with("rmm: paused")
+            self.assertEqual(alert.call_count, 2)
+            said = ""
+            kit.watch()
+            said = "paused\n"
+            kit.watch()
+            self.assertEqual(alert.call_count, 3)
+            kit.save_state("rmm", in_progress=2)  # an update runs: leave the app alone
+            kit.sql = mock.Mock(side_effect=AssertionError)
+            kit.watch()
+
     def test_old_microsoft_secrets(self):
         secrets = [{"keyId": str(year), "startDateTime": f"{year}-01-01T00:00:00Z"} for year in (2027, 2025, 2026)]
         removed = []

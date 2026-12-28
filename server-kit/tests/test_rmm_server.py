@@ -65,6 +65,20 @@ class RmmServer(ServerTest):
         self.assertIn("/healthz", logs)
         self.assertNotIn("198.51.100.7", logs)
 
+        # A rollout that paused itself is reported once, and again only after it went on.
+        kit.watch()
+        self.assertEqual(self.alerts, [])
+        self.sql("insert into msp.trust_artifact (kind, seq, content_id, envelope, uploaded_by) "
+                 "values ('release', 1, '\\x00', '\\x00', 'test')")  # fmt: skip
+        self.sql("insert into msp.agent_rollout (release_seq, paused_reason) values (1, '1 of 1 PCs did not update')")
+        kit.watch()
+        kit.watch()
+        self.assertEqual(len(self.alerts), 1, self.alerts)
+        self.assertIn("agent release 1 paused itself: 1 of 1 PCs did not update", self.alerts[0])
+        self.sql("update msp.agent_rollout set paused_reason = null")
+        kit.watch()
+        self.assertEqual(kit.watched("rmm"), [])
+
         # An update keeps the data and the previous release.
         self.sql("create table public.kit_test as select 1 as n")
         self.release(2)
