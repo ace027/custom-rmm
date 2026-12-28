@@ -6,8 +6,9 @@
 //! - `svc.trust.latest`: a CBOR map `{manifest?, revocations?, techlist?}` of
 //!   the newest stored envelopes ([`TrustLatest`]);
 //! - `svc.release.latest`: a CBOR map `{release?}` ([`ReleaseLatest`]); an
-//!   empty map when no release is stored, or while a staged rollout has not
-//!   reached the asking agent ([`rmm_db::rollout`]).
+//!   empty map when no release is stored. While a staged rollout has not
+//!   reached the asking agent ([`rmm_db::rollout`]), it is the last release
+//!   that went to everyone, or empty.
 //!
 //! The reply is untrusted data: agents verify every envelope against their
 //! compiled roots, so a wrong or stale answer can only withhold an update.
@@ -20,7 +21,10 @@ use rmm_db::rollout::{self, Decision};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_db::{releases, repo};
 use rmm_proto::canonical::to_canonical_vec;
-use rmm_trust::docs::{ReleaseLatest, TrustLatest};
+use rmm_trust::docs::{
+    ArtifactRevocations, ReleaseLatest, ReleaseManifest, TrustLatest, decode_doc,
+};
+use rmm_trust::envelope::Envelope;
 use rmm_trust::keys::Bytes;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -28,6 +32,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 
 use crate::ApiError;
+use crate::actions::unix_now;
 use crate::fleet;
 use crate::state::AppState;
 
@@ -69,17 +74,73 @@ fn asking_agent(reply: &str) -> Option<Uuid> {
 /// The `svc.release.latest` reply for a request with this reply subject.
 pub async fn release_reply(pool: &PgPool, reply: &str) -> Result<Vec<u8>, ApiError> {
     let mut tx = begin_scoped(pool, &Scope::Service("distribution"), "api").await?;
-    let mut release = releases::latest(&mut tx).await?.release;
-    if let Some((seq, env)) = &release
-        && !offered(&mut tx, *seq, env, asking_agent(reply)).await?
-    {
-        release = None;
-    }
+    let release = release_for(&mut tx, asking_agent(reply)).await?;
     tx.commit().await?;
     let doc = ReleaseLatest {
-        release: release.map(|(_, e)| Bytes(e)),
+        release: release.map(Bytes),
     };
     to_canonical_vec(&doc).map_err(ApiError::internal)
+}
+
+/// The newest release if `agent` is offered it. Until then an agent on an
+/// older version still gets the last release that went to everyone.
+async fn release_for(
+    tx: &mut repo::Tx<'_>,
+    agent: Option<Uuid>,
+) -> Result<Option<Vec<u8>>, ApiError> {
+    let latest = releases::latest(tx).await?;
+    let Some((newest, envelope)) = latest.release else {
+        return Ok(None);
+    };
+    // Verified on upload, so one that does not decode is a fault.
+    let revocations = latest
+        .revocations
+        .map(|(_, env)| {
+            let env = Envelope::from_bytes(&env).map_err(ApiError::internal)?;
+            decode_doc::<ArtifactRevocations>(&env.payload.0).map_err(ApiError::internal)
+        })
+        .transpose()?;
+    let revocations = revocations.as_ref();
+
+    let newest_usable = usable(&envelope, revocations)?;
+    if newest_usable && offered(tx, newest, &envelope, agent).await? {
+        return Ok(Some(envelope));
+    }
+    let Some(agent) = agent else { return Ok(None) };
+    let Some(version) = rollout::agent_version(tx, agent).await? else {
+        return Ok(None);
+    };
+    // One that was offered the newest release and is still on its old version
+    // is a failure to look at. Another update would hide that.
+    if newest_usable && rollout::was_offered(tx, newest, agent).await? {
+        return Ok(None);
+    }
+    let mut before = newest;
+    while let Some((seq, envelope)) = rollout::for_everyone_before(tx, before).await? {
+        if !usable(&envelope, revocations)? {
+            before = seq;
+            continue;
+        }
+        let update = fleet::is_older(&version, &fleet::release_version(&envelope)?)
+            && offered(tx, seq, &envelope, Some(agent)).await?;
+        return Ok(update.then_some(envelope));
+    }
+    Ok(None)
+}
+
+/// Whether agents would accept this release: it has not expired, and neither
+/// it nor one of its files is revoked.
+fn usable(envelope: &[u8], revocations: Option<&ArtifactRevocations>) -> Result<bool, ApiError> {
+    let env = Envelope::from_bytes(envelope).map_err(ApiError::internal)?;
+    let doc: ReleaseManifest = decode_doc(&env.payload.0).map_err(ApiError::internal)?;
+    let revoked = revocations.is_some_and(|r| {
+        r.is_revoked(&env.content_id())
+            || doc
+                .artifacts
+                .iter()
+                .any(|a| r.revoked_hashes.iter().any(|h| h.0[..] == a.sha256.0[..]))
+    });
+    Ok(!revoked && unix_now() < doc.expires_at)
 }
 
 async fn offered(

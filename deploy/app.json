@@ -9,7 +9,8 @@
     "name": "rmm",
     "after_start": ["ALTER EXTENSION timescaledb UPDATE"],
     "before_restore": ["CREATE EXTENSION IF NOT EXISTS timescaledb", "SELECT timescaledb_pre_restore()"],
-    "after_restore": ["SELECT timescaledb_post_restore()"]
+    "after_restore": ["SELECT timescaledb_post_restore()"],
+    "watch": "SELECT 'agent release ' || release_seq || ' paused itself: ' || paused_reason || '. Look at those PCs, then go on (release.md, Stages).' FROM msp.agent_rollout WHERE paused_reason <> 'paused by an admin' AND release_seq = (SELECT max(seq) FROM msp.trust_artifact WHERE kind = 'release')"
   },
   "snapshot_volumes": ["pgdata", "natsdata"],
   "backup_volumes": ["artifacts", "recordings"],

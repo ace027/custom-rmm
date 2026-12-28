@@ -121,6 +121,39 @@ pub async fn agent_version(tx: &mut Tx<'_>, agent_id: Uuid) -> Result<Option<Str
         .map_err(Into::into)
 }
 
+/// Whether `agent_id` was ever offered `release_seq`.
+pub async fn was_offered(tx: &mut Tx<'_>, release_seq: i64, agent_id: Uuid) -> Result<bool> {
+    sqlx::query_scalar(
+        "select exists (select from tenant.agent_offer where release_seq = $1 and agent_id = $2)",
+    )
+    .bind(release_seq)
+    .bind(agent_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(Into::into)
+}
+
+/// Newest release before `release_seq` that every agent may have, as
+/// `(seq, envelope)`.
+pub async fn for_everyone_before(
+    tx: &mut Tx<'_>,
+    release_seq: i64,
+) -> Result<Option<(i64, Vec<u8>)>> {
+    let row = sqlx::query(
+        "select t.seq, t.envelope from msp.trust_artifact t
+         left join msp.agent_rollout r on r.release_seq = t.seq
+         where t.kind = 'release' and t.seq < $1
+           and (r.release_seq is null or (r.stage = $2 and r.paused_reason is null))
+         order by t.seq desc limit 1",
+    )
+    .bind(release_seq)
+    .bind(i16::try_from(STAGES.len() - 1).unwrap_or(0))
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(|r| Ok((r.try_get("seq")?, r.try_get("envelope")?)))
+        .transpose()
+}
+
 /// Decide whether `agent_id`, which runs an older version, is offered
 /// `release_seq` now.
 pub async fn decide(tx: &mut Tx<'_>, release_seq: i64, agent_id: Uuid) -> Result<Decision> {
@@ -135,14 +168,7 @@ pub async fn decide(tx: &mut Tx<'_>, release_seq: i64, agent_id: Uuid) -> Result
         set(tx, release_seq, p.stage, Some(&reason)).await?;
         return Ok(Decision::PausedNow);
     }
-    let known: bool = sqlx::query_scalar(
-        "select exists (select from tenant.agent_offer where release_seq = $1 and agent_id = $2)",
-    )
-    .bind(release_seq)
-    .bind(agent_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    if known {
+    if was_offered(tx, release_seq, agent_id).await? {
         return Ok(Decision::Offer);
     }
 

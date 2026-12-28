@@ -1,0 +1,7 @@
+[Unit]
+Description=Tell staff if the PSA or RMM needs attention
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mspctl watch

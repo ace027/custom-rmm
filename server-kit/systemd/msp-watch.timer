@@ -1,0 +1,9 @@
+[Unit]
+Description=Look every 15 minutes if the PSA or RMM needs attention
+
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

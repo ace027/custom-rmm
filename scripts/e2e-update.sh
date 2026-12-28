@@ -31,7 +31,8 @@
 #   (5) kill -9 of the agent child: the watchdog starts a new agent (new pid)
 #       within 10 s
 #   (6) a signed revocation list naming the hash of a new signed 0.1.3 release
-#       is published, then that release: the agent logs it as revoked and stages
+#       is published, then that release: the server does not offer it; when the
+#       server has lost the list, the agent logs it as revoked and stages
 #       nothing; planted in pending/ with the current manifest and revocation
 #       list the watchdog rejects it with revoked
 #   (7) a complete pending/ whose manifest.env is older (lower seq) than the
@@ -465,6 +466,11 @@ revocations rev6 "$REVOKED"
 # Let the agent refresh (trust first, then release) before the release appears.
 sleep 8
 publish_env rel015
+sleep 12
+if plain_log | grep -q 'offered release is revoked'; then fail "(6) the server offered a revoked release"; fi
+pass "(6) the server did not offer the revoked 0.1.3 release"
+# A server that hides the list from itself offers it. The agent knows better.
+q "delete from msp.trust_artifact where kind = 'revocations' and seq = $REV_SEQ" >/dev/null
 await_log 'offered release is revoked.*version=0\.1\.3|version=0\.1\.3.*offered release is revoked' 60 "(6)"
 sleep 7
 [[ ! -e $RDIR/pending ]] || fail "(6) a revoked release was staged"
