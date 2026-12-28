@@ -73,7 +73,9 @@ class ServerTest(unittest.TestCase):
         self.kit.alert = lambda text: self.alerts.append(text) or True
         self.kit.need_space = lambda where, size: None
         public = sh("age-keygen", "-y", str(self.key)).strip()
-        self.kit.save_config({"apps": {}, "backup_recipient": public, "internal_certificates": True})
+        # One address only: GitHub's machines sometimes have a proxy of their own on 127.0.0.2:443.
+        self.kit.save_config({"apps": {}, "backup_recipient": public, "internal_certificates": True,
+                              "listen": "127.0.0.1"})  # fmt: skip
         self.addCleanup(shutil.rmtree, self.root)
         self.addCleanup(cleanup, self.app)
 

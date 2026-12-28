@@ -213,7 +213,6 @@ jobs:
           docker build --secret id=extra_ca,src=/tmp/empty -f deploy/server.Dockerfile -t rmm-server:test .
       - name: Install, update, broken update, power cut, backup and restore
         run: sudo python3 -I server-kit/tests/test_rmm_server.py
-      # Once, port 443 was taken on a fresh machine. This shows by what.
       - name: Who uses the web ports
         if: failure()
         run: sudo ss -anp '( sport = :80 or sport = :443 )'; docker ps -a

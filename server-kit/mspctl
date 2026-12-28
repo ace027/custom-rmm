@@ -784,6 +784,7 @@ class Kit:
         for app in apps:
             self.edge_network(app)
         networks = [f"msp-edge-{a}" for a in apps]
+        listen = f"{self.config['listen']}:" if self.config.get("listen") else ""  # one address instead of all
         locked_down = {
             "restart": "unless-stopped",
             "read_only": True,
@@ -794,7 +795,7 @@ class Kit:
             "caddy": {
                 **locked_down,
                 "image": CADDY,
-                "ports": [] if tunnel else ["80:80", "443:443"],
+                "ports": [] if tunnel else [f"{listen}80:80", f"{listen}443:443"],
                 "volumes": ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"],
                 "networks": ["default", *networks],
                 "tmpfs": ["/config"],
