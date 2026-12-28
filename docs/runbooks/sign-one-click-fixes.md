@@ -9,6 +9,7 @@ On a Windows PC, make a fresh clone of `main` and double-click `scripts\release-
 Have ready:
 
 - the addresses of the RMM and the PSA, both on their newest version, and your RMM admin account
+- your GitHub account that owns the RMM repository
 - the tenant id and the "RMM API" application id from Entra (asked once)
 - your YubiKey and its PIN
 - only when the manifest has to change: the offline computer, the stick with the root key, its passphrase, and an empty USB stick
@@ -17,22 +18,22 @@ Have ready:
 
 | You do | The script does |
 | --- | --- |
-| Say yes to installing missing programs | Installs them, gets the exact reviewed code, builds everything |
+| Say yes to installing missing programs | Installs them, builds the signing tool here and the agent on GitHub, and checks where the agent came from |
 | Say which optional fixes you want | Works out what is not signed yet |
 | Take the USB stick to the offline computer, double-click `SIGN.cmd`, enter the passphrase, read the changes, type `yes`. The first time, also write down the root public key it shows | Drafts the manifest from the current one, checks the result, publishes it |
 | Paste the webhook secret in the PSA (only for patching) | Makes the new webhook, removes the old one |
 | Copy a folder into each VM and double-click `CHECK.cmd` | Runs every installer check there |
 | Read the list, type `yes`, enter the PIN once, touch the key once per item | Signs, checks and uploads the agent, the fixes, the revocation list and the technician list |
-| Type `publish` | Publishes the agent. All active PCs install it within about 15 minutes |
+| Type `publish` | Publishes the agent. Active PCs install it by themselves |
 | Look at the test PC and answer the questions | Runs each fix there, `show only` first |
 
 It does not trust the server: it checks the signature of everything it gets, and refuses anything older than what this PC has seen. If it stops for that, sign nothing until you know why. After restoring the server from a backup it is expected: publish the `-newest.env` file that the message names, as in [release.md](release.md).
 
-What it keeps: drafts, signed files and notes in `rmm-release` in your user folder. It never saves a PIN, passphrase or access token, and it refuses a USB stick that holds the root key.
+What it keeps: drafts, signed files and notes in `rmm-release` in your user folder. It never saves a PIN or passphrase, and it refuses a USB stick that holds the root key. If you weren't signed in to GitHub, it signs you in for the build, and GitHub's tool keeps that sign-in on the PC until the guide signs out right after the build. If you close the window before that and don't start the guide again, run `gh auth logout`. The Azure CLI keeps its own sign-in; `az logout` ends it.
 
 If it says that consent is missing when it signs you in: in Entra, open the "RMM API" app registration, "Expose an API", add the client application `04b07795-8ddb-461a-9bbe-02f9e1bf7b46` (Azure CLI) and tick `access_as_user`. This lets the Azure CLI ask for a token as you. You can remove it afterwards.
 
-For a Linux offline computer, build `rmm-sign` on Linux and start the guide with `-LinuxSigner <file>`. With `-BuildDir <folder>` it releases an agent that was built elsewhere: `rmm-agent.exe`, `rmm-agent-<version>-x64.msi` and `upgrade-test.msi` (the same installer as version 99.0.0).
+For a Linux offline computer, build `rmm-sign` on Linux and start the guide with `-LinuxSigner <file>`. The agent comes from the "Build agent" workflow: the guide sets the repository variable `RMM_ROOT_PUBKEYS` to your root public key, starts the workflow, waits, downloads, and has GitHub vouch for each file before it uses it. With `-BuildDir <folder>` it takes a download of that workflow that you already have, built from the newest `main`. With `-BuildHere` it builds the agent on this PC, which needs the .NET SDK and WiX and has nobody to vouch for it.
 
 It does not do more than one root signature (`root_threshold` above 1), and it leaves trying out patching to [patching.md](../patching.md#try-it-on-one-test-pc-first).
 
