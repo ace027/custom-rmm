@@ -5,7 +5,7 @@
 
 .DESCRIPTION
   Answers the guide's questions itself. Not covered: YubiKeys, signing in with
-  Azure, installing programs, building the MSI, and the installer in a VM.
+  Azure, installing programs, GitHub (a stand-in answers), and the installer in a VM.
 #>
 param(
     [int]$Port = 18944,
@@ -123,8 +123,8 @@ $server = Start-Job -ArgumentList $Port, $dirs.server, $sign, (Join-Path $repo '
             $reply = [IO.File]::ReadAllText("$Dir/techlist-draft.json") | ConvertFrom-Json
         }
         elseif ($path -eq '/api/v1/admin/rollout') {
-            if ($release -and (Test-Path "$Dir/release-number.txt")) { $release.seq = [long][IO.File]::ReadAllText("$Dir/release-number.txt") }
-            $reply = @{ total_active = 1; latest_release = $(if ($release) { @{ version = $release.version; seq = $release.seq } } else { $null }) }
+            $number = if (Test-Path "$Dir/release-number.txt") { [long][IO.File]::ReadAllText("$Dir/release-number.txt") } elseif ($release) { $release.seq }
+            $reply = @{ total_active = 1; latest_release = $(if ($release) { @{ version = $release.version; seq = $number } } else { $null }) }
         }
         elseif ($path -eq '/api/v1/admin/artifacts') {
             $status = 201
@@ -247,6 +247,8 @@ $answers = [ordered]@{
     'Save this webhook secret' = { Stop-Once 'webhook'; '' }
     'Did the PSA save it' = ''
     'The server says that the last release' = ''
+    'The build failed' = 'y'
+    'Go on with agent' = { $global:GuideTest.goOn }
     'Release a new agent too' = ''
     '^Version ' = ''
     'Paste the token' = 'rmmenr_test'
@@ -275,16 +277,34 @@ function global:Read-Host {
     }
     throw "No answer for: $Prompt"
 }
+# Takes the place of the GitHub CLI: one build, of the newest commit.
+function global:gh {
+    $global:LASTEXITCODE = 0
+    $line = $args -join ' '
+    $t = $global:GuideTest
+    $t.gh += $line
+    switch -Wildcard ($line) {
+        'auth status*' { }
+        'variable set RMM_ROOT_PUBKEYS*' { $t.key = $args[-1] }
+        'run list*' { '[' + ((@(7) + @(8..9 | Select-Object -First $t.builds) | ForEach-Object { "{`"databaseId`":$_,`"headSha`":`"$($t.commit)`"}" }) -join ',') + ']' }
+        'workflow run*' { $t.builds++ }
+        'run watch*' { if ($t.builds -eq 1) { 'the build failed'; $global:LASTEXITCODE = 1 } }
+        'run download*' { Copy-Item -LiteralPath $t.build -Destination $args[-1] -Recurse }
+        'attestation verify*' { if ((Get-FileHash -LiteralPath $args[2]).Hash -notin $t.vouched) { 'no attestation'; $global:LASTEXITCODE = 1 } }
+        default { "unexpected: gh $line"; $global:LASTEXITCODE = 1 }
+    }
+}
 $global:GuideAnswers = $answers
 $global:GuideAsked = 0
-$global:GuideTest = @{ scripts = 'n'; trips = 0; known = 'y'; stops = @(); offline = $false }
+$global:GuideTest = @{ scripts = 'n'; trips = 0; known = 'y'; stops = @(); goOn = 'y'; offline = $false
+    gh = @(); builds = 0; key = ''; vouched = @(); build = $dirs.build; commit = (& git -C $repo rev-parse HEAD) }
 
 # Runs the guide. With -Stops it has to stop with that message.
-function Invoke-Guide([string]$Stops, [string]$Version) {
+function Invoke-Guide([string]$Stops, [string]$Version, [hashtable]$More = @{}) {
     $global:LASTEXITCODE = 0
     $global:GuideAsked = 0
     $said = @(& (Join-Path $PSScriptRoot 'release-guide.ps1') -Rehearsal -Server "http://localhost:$Port" -Psa "http://localhost:$Port" `
-            -WorkDir $dirs.work -UsbPath $dirs.stick -BuildDir $dirs.build -AgentVersion $Version `
+            -WorkDir $dirs.work -UsbPath $dirs.stick -AgentVersion $Version @More `
             -CatalogKey "file:$(Join-Path $dirs.keys 'catalog.age')" -ReleaseKey "file:$(Join-Path $dirs.keys 'release.age')" 6>&1 |
             ForEach-Object { Write-Host $_; "$_" }) -join "`n"
     $global:GuideTest.said = $said
@@ -298,7 +318,14 @@ try {
     $global:GuideTest.scripts = 'n'
     Invoke-Guide -Stops 'closed at the offline computer'
     Invoke-Guide -Stops 'closed at the installer'
+    Invoke-Guide -Stops 'was not built'
+    Invoke-Guide -Stops 'did not vouch that rmm-agent.exe'
+    $global:GuideTest.vouched = @(Get-ChildItem $dirs.build -File | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
     Invoke-Guide
+    Assert 'started two builds, with the root public key' ($global:GuideTest.builds -eq 2 -and $global:GuideTest.key -eq (Get-PublicRoot))
+    $checks = @($global:GuideTest.gh -like 'attestation verify*' | Select-Object -Last 3)
+    $want = "--repo ace027/custom-rmm --signer-workflow ace027/custom-rmm/.github/workflows/build-agent.yml --source-ref refs/heads/main --source-digest $($global:GuideTest.commit) --deny-self-hosted-runners"
+    Assert 'asked where each file came from' ($checks.Count -eq 3 -and @($checks | Where-Object { -not $_.EndsWith($want) }).Count -eq 0)
     $log = Get-Log
     foreach ($kind in 'manifest', 'revocations', 'techlist', 'release') {
         Assert "published the $kind once" (@($log | Where-Object { $_ -eq "PUT /api/v1/trust/$kind" }).Count -eq 1)
@@ -350,6 +377,15 @@ try {
     Invoke-Guide -Version '0.4.0' -Stops 'release number on the server is not what you expect'
     Remove-Item $number
 
+    # An agent with a second root key, before anything in it runs.
+    $two = Join-Path $dirs.keys 'two'
+    $null = New-Item -ItemType Directory -Path $two
+    [IO.File]::WriteAllText((Join-Path $two 'rmm-agent.exe'), "$('ab' * 32),$(Get-PublicRoot)")
+    foreach ($f in 'rmm-agent-0.4.0-x64.msi', 'upgrade-test.msi') { [IO.File]::WriteAllText((Join-Path $two $f), 'x') }
+    $global:GuideTest.vouched += @(Get-ChildItem $two -File | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+    Invoke-Guide -Version '0.4.0' -More @{ BuildDir = $two } -Stops 'trusts another root key'
+    $global:GuideTest.goOn = 'n'
+
     # What the server hands out is checked.
     $other = Join-Path $dirs.keys 'other.age'
     & $sign keygen-root --out $other | Out-Null
@@ -399,7 +435,7 @@ finally {
     $why = Receive-Job $server -ErrorAction SilentlyContinue *>&1
     if ($why) { Write-Host "server: $why" }
     Remove-Job $server -Force
-    Remove-Item function:global:Read-Host
+    Remove-Item function:global:Read-Host, function:global:gh
     Remove-Item -LiteralPath $work, $dirs.stick -Recurse -Force -ErrorAction SilentlyContinue
 }
 exit 0

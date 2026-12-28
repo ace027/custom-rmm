@@ -17,8 +17,9 @@ param(
     [string]$Psa,
     # Version of the agent to release. Asked for when left out.
     [string]$AgentVersion,
-    # A folder with rmm-agent.exe, the MSI and an upgrade-test MSI, instead of building here.
+    # The agent comes from GitHub's "Build agent" workflow. Instead: a folder with its download, or a build on this PC.
     [string]$BuildDir,
+    [switch]$BuildHere,
     # Where drafts, signatures and builds go.
     [string]$WorkDir = (Join-Path ([Environment]::GetFolderPath('UserProfile')) 'rmm-release'),
     # The folder on the USB stick for the offline computer. Asked for when left out.
@@ -42,6 +43,8 @@ $OnWindows = $env:OS -eq 'Windows_NT'
 $Desktop = $OnWindows -and -not $Rehearsal
 $Exe = if ($OnWindows) { '.exe' } else { '' }
 $Day = 86400
+$Repository = 'ace027/custom-rmm'
+$Workflow = 'build-agent.yml'
 # The first agent with scripts, disk cleanup and patching.
 $FirstVersion = '0.3.0'
 $ScriptCapability = 'script'
@@ -140,7 +143,8 @@ function Install-Tools {
     $missing = @()
     if (-not (Test-Program 'cargo')) { $missing += , @('Rust', 'Rustlang.Rustup') }
     if (-not (Test-BuildTools)) { $missing += , @('Visual Studio Build Tools (several GB)', 'Microsoft.VisualStudio.2022.BuildTools') }
-    if (-not $BuildDir -and -not (Test-Program 'wix') -and -not (Test-Program 'dotnet')) { $missing += , @('.NET SDK', 'Microsoft.DotNet.SDK.8') }
+    if (-not $BuildHere -and -not (Test-Program 'gh')) { $missing += , @('GitHub CLI', 'GitHub.cli') }
+    if ($BuildHere -and -not (Test-Program 'wix') -and -not (Test-Program 'dotnet')) { $missing += , @('.NET SDK', 'Microsoft.DotNet.SDK.8') }
     if (-not $env:RMM_ADMIN_TOKEN -and -not (Test-Program 'az')) { $missing += , @('Azure CLI (signs you in)', 'Microsoft.AzureCLI') }
     if ($missing.Count -gt 0) {
         Say "Missing on this PC: $(($missing | ForEach-Object { $_[0] }) -join ', ')"
@@ -154,11 +158,11 @@ function Install-Tools {
         }
         Update-Path
     }
-    if (-not $BuildDir -and -not (Test-Program 'wix')) {
+    if ($BuildHere -and -not (Test-Program 'wix')) {
         $null = Invoke-Tool 'dotnet' @('tool', 'install', '--global', 'wix', '--version', '5.0.2') -Show
         Update-Path
     }
-    if (-not $BuildDir) { $null = Invoke-Tool 'wix' @('extension', 'add', '--global', 'WixToolset.Util.wixext/5.0.2') }
+    if ($BuildHere) { $null = Invoke-Tool 'wix' @('extension', 'add', '--global', 'WixToolset.Util.wixext/5.0.2') }
 }
 
 function Confirm-Checkout {
@@ -716,45 +720,113 @@ function Step-Manifest {
 
 # ---------------------------------------------------------------- step: agent
 
+# Runs GitHub's "Build agent" workflow and downloads its files. Goes on with a
+# build that an earlier run of the guide started.
+function Get-GitHubBuild([string]$Dir, [string]$Version, [string]$Commit, [string]$Root) {
+    $mark = Join-Path $Dir 'build.json'
+    $build = if (Test-Path -LiteralPath $mark) { Read-Json $mark } else { $null }
+    if ($build -and ($build.root -ne $Root -or ($build.commit -ne $Commit -and
+                -not (Ask "Agent $Version was built from commit $($build.commit.Substring(0, 12)), and main has changed since. Use it anyway?" $false)))) {
+        $build = $null
+    }
+    $runs = @('run', 'list', '--repo', $Repository, '--workflow', $Workflow, '--event', 'workflow_dispatch', '--branch', 'main',
+        '--limit', '20', '--json', 'databaseId,headSha')
+    if (-not $build) {
+        if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }
+        $null = New-Item -ItemType Directory -Force -Path $Dir
+        # The build puts this public key in the agent. Nothing else may be in it.
+        $null = Invoke-Tool 'gh' @('variable', 'set', 'RMM_ROOT_PUBKEYS', '--repo', $Repository, '--body', $Root)
+        $before = @((Invoke-Tool 'gh' $runs) -join "`n" | ConvertFrom-Json | ForEach-Object { $_ } | ForEach-Object { $_.databaseId })
+        $null = Invoke-Tool 'gh' @('workflow', 'run', $Workflow, '--repo', $Repository, '--ref', 'main', '-f', "version=$Version")
+        $deadline = (Get-Date).AddMinutes(2)
+        do {
+            Start-Sleep -Seconds 3
+            $new = @((Invoke-Tool 'gh' $runs) -join "`n" | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_.databaseId -notin $before })
+        } while ($new.Count -eq 0 -and (Get-Date) -lt $deadline)
+        if ($new.Count -ne 1) { throw "Cannot tell which build is yours. Look at https://github.com/$Repository/actions, then start the guide again." }
+        $build = [pscustomobject]@{ run = $new[0].databaseId; commit = $new[0].headSha; root = $Root; downloaded = $false }
+        Save-Json $mark $build
+    }
+    if (-not $build.downloaded) {
+        $url = "https://github.com/$Repository/actions/runs/$($build.run)"
+        Say "GitHub builds agent $Version. This takes about half an hour and needs nothing from you: $url"
+        try { $null = Invoke-Tool 'gh' @('run', 'watch', "$($build.run)", '--repo', $Repository, '--exit-status', '--interval', '30') }
+        catch {
+            # Without the mark, the next run starts a new build.
+            if (Ask 'The build failed, or the connection did. Start a new build next time?' $true) { Remove-Item -LiteralPath $mark -Force }
+            throw "Agent $Version was not built. Look at $url"
+        }
+        $files = Join-Path $Dir 'download'
+        if (Test-Path -LiteralPath $files) { Remove-Item -LiteralPath $files -Recurse -Force }
+        $null = Invoke-Tool 'gh' @('run', 'download', "$($build.run)", '--repo', $Repository, '--name', 'agent', '--dir', $files)
+        Get-ChildItem -LiteralPath $files -File | Move-Item -Destination $Dir -Force
+        $build.downloaded = $true
+        Save-Json $mark $build
+    }
+    $build.commit
+}
+
+function Invoke-LocalBuild([string]$Dir, [string]$Version, [string]$Commit, [string]$Root) {
+    $mark = Join-Path $Dir 'build.json'
+    $done = if (Test-Path -LiteralPath $mark) { Read-Json $mark } else { $null }
+    if ($done -and $done.commit -eq $Commit -and $done.root -eq $Root) { return }
+    Say "Building agent $Version. This takes a while and needs nothing from you."
+    if (Test-Path -LiteralPath $Dir) { Remove-Item -LiteralPath $Dir -Recurse -Force }
+    $null = New-Item -ItemType Directory -Force -Path $Dir
+    $env:RMM_ROOT_PUBKEYS = $Root
+    $env:RMM_AGENT_VERSION = $Version
+    Push-Location $Repo
+    try {
+        $null = Invoke-Tool 'cargo' @('run', '--locked', '-p', 'xtask', '--', 'msi', '--out', $Dir) -Show
+        Copy-Item -LiteralPath (Join-Path $Dir 'staging\rmm-agent.exe') -Destination $Dir
+        $null = Invoke-Tool 'wix' @('build', 'installer\wix\Package.wxs', '-arch', 'x64', '-ext', 'WixToolset.Util.wixext',
+            '-d', 'Version=99.0.0', '-d', "BinDir=$(Join-Path $Dir 'staging')", '-o', (Join-Path $Dir 'upgrade-test.msi'))
+    }
+    finally { Pop-Location; $env:RMM_ROOT_PUBKEYS = $null; $env:RMM_AGENT_VERSION = $null }
+    Save-Json $mark ([pscustomobject]@{ commit = $Commit; root = $Root })
+}
+
 # The files to release: rmm-agent.exe, the installer, and the same installer
-# with a higher version for the upgrade test.
+# with a higher version for the upgrade test. Nothing in them runs before the checks.
 function Get-AgentBuild([string]$Version) {
-    $dir = if ($BuildDir) { $BuildDir } else { Join-Path $WorkDir "agent-$Version" }
-    $mark = Join-Path $dir 'build.json'
+    $dir = if ($BuildDir) { $BuildDir } elseif ($BuildHere) { Join-Path $WorkDir "agent-$Version-local" } else { Join-Path $WorkDir "agent-$Version" }
     $commit = (Invoke-Tool 'git' @('-C', $Repo, 'rev-parse', 'HEAD'))[0]
     $root = Get-Setting 'root_key'
-    $done = if (-not $BuildDir -and (Test-Path -LiteralPath $mark)) { Read-Json $mark } else { $null }
-    if (-not $BuildDir -and -not ($done -and $done.commit -eq $commit -and $done.root -eq $root)) {
-        Say "Building agent $Version. This takes a while and needs nothing from you."
-        if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
-        $null = New-Item -ItemType Directory -Force -Path $dir
-        $env:RMM_ROOT_PUBKEYS = $root
-        $env:RMM_AGENT_VERSION = $Version
-        Push-Location $Repo
-        try {
-            $null = Invoke-Tool 'cargo' @('run', '--locked', '-p', 'xtask', '--', 'msi', '--out', $dir) -Show
-            Copy-Item -LiteralPath (Join-Path $dir 'staging\rmm-agent.exe') -Destination $dir
-            $null = Invoke-Tool 'wix' @('build', 'installer\wix\Package.wxs', '-arch', 'x64', '-ext', 'WixToolset.Util.wixext',
-                '-d', 'Version=99.0.0', '-d', "BinDir=$(Join-Path $dir 'staging')", '-o', (Join-Path $dir 'upgrade-test.msi'))
-        }
-        finally { Pop-Location; $env:RMM_ROOT_PUBKEYS = $null; $env:RMM_AGENT_VERSION = $null }
-        Save-Json $mark ([pscustomobject]@{ commit = $commit; root = $root })
-    }
+    if ($BuildHere) { Invoke-LocalBuild $dir $Version $commit $root }
+    elseif (-not $BuildDir) { $commit = Get-GitHubBuild $dir $Version $commit $root }
     $agent = Join-Path $dir 'rmm-agent.exe'
     $msi = Join-Path $dir "rmm-agent-$Version-x64.msi"
     $test = Join-Path $dir 'upgrade-test.msi'
     foreach ($f in $agent, $msi, $test) { if (-not (Test-Path -LiteralPath $f)) { throw "$f is missing." } }
+    if (-not $BuildHere) {
+        foreach ($f in $agent, $msi, $test) {
+            try {
+                $null = Invoke-Tool 'gh' @('attestation', 'verify', $f, '--repo', $Repository, '--signer-workflow', "$Repository/.github/workflows/$Workflow",
+                    '--source-ref', 'refs/heads/main', '--source-digest', $commit, '--deny-self-hosted-runners')
+            }
+            catch { throw "GitHub did not vouch that $(Split-Path -Leaf $f) was built from commit $($commit.Substring(0, 12)) of main. Do not release it. $_" }
+        }
+        Good "GitHub built the files from commit $($commit.Substring(0, 12)) of main"
+    }
+    $bytes = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($agent))
+    # An agent never needs code that can sign.
+    if ($bytes.Contains('RMM_TRUST_SIGN_MODULE_PRESENT')) { throw 'This agent contains signing code. Do not release it.' }
+    if (-not $bytes.Contains($root)) { throw 'This agent does not have your root public key in it, so it would reject everything. Do not release it.' }
+    if ($bytes -match "[0-9a-f]{64},$root|$root,[0-9a-f]{64}") { throw 'This agent trusts another root key besides yours. Do not release it.' }
     $says = (Invoke-Tool $agent @('--version'))[0]
     if ($says -ne "rmm-agent $Version") { throw "The agent says '$says', not version $Version." }
-    # An agent never needs code that can sign.
-    if ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($agent)).Contains('RMM_TRUST_SIGN_MODULE_PRESENT')) {
-        throw 'This agent contains signing code. Do not release it.'
-    }
-    if (-not [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($agent)).Contains($root)) {
-        throw 'This agent does not have your root public key in it, so it would reject everything. Do not release it.'
-    }
-    Good "Agent $Version is built and checked"
+    Good "Agent $Version is checked"
     [pscustomobject]@{ Agent = $agent; Msi = $msi; UpgradeMsi = $test; Commit = $commit }
+}
+
+# Signs in to GitHub when needed. It shows a code to type in the browser.
+function Connect-GitHub {
+    try { $null = Invoke-Tool 'gh' @('auth', 'status', '--hostname', 'github.com') }
+    catch {
+        Say 'Sign in to GitHub, with the account that owns the RMM repository.'
+        & gh auth login --hostname github.com --git-protocol https --web
+        if ($LASTEXITCODE -ne 0) { throw 'Not signed in to GitHub.' }
+    }
 }
 
 function Test-InstallerChanged([string]$Commit) {
@@ -966,7 +1038,9 @@ function Step-Sign($Build, [string]$Version) {
         if ($up.sha256_hex -ne (Get-Sha256 $Build.Agent)) { throw 'The server stored another file than the one you signed.' }
         Good 'Uploaded the agent'
         $rollout = Get-Api '/api/v1/admin/rollout'
-        Say "$($rollout.total_active) active PC(s) install agent $Version within about 15 minutes after this. They do not go back to an older version." 'Yellow'
+        # A newer server offers it to a few PCs first.
+        $when = if ($rollout.PSObject.Properties['stage']) { 'in stages, a few PCs first' } else { 'within about 15 minutes' }
+        Say "$($rollout.total_active) active PC(s) install agent $Version after this, $when. They do not go back to an older version." 'Yellow'
         if ((Read-Host 'Type publish to go on') -cne 'publish') { throw 'The agent was not published. Start the guide again when you are ready.' }
         Publish-Trust 'release' $release[0].Out
         if ((Get-Api '/api/v1/admin/rollout').latest_release.version -ne $Version) { throw "The server does not offer agent $Version yet." }
@@ -1024,7 +1098,7 @@ function Step-TestPc {
         if ($found.Count -eq 1 -and $found[0].version -match '^\d+\.\d+\.\d+$' -and [version]$found[0].version -ge [version]$FirstVersion) { break }
         if ($found.Count -eq 0) { Say "No active device is called $name." }
         elseif ($found.Count -gt 1) { Say "$($found.Count) devices are called $name." }
-        else { Say "$name still has agent $($found[0].version). It updates by itself, or install the new MSI on it now." }
+        else { Say "$name still has agent $($found[0].version). Install the new MSI on it now; waiting for the update can take days." }
         $again = (Read-Host 'Press Enter to look again, or type another name (stop to skip this)').Trim()
         if ($again -eq 'stop') { Warn 'The fixes were not tried on a test PC yet.'; return }
         if ($again) { $name = $again }
@@ -1083,6 +1157,7 @@ try {
     $version = Get-ReleaseVersion
     $build = $null
     if ($version) {
+        if (-not $BuildHere) { Connect-GitHub }
         $build = Get-AgentBuild $version
         Step-InstallerCheck $build
     }
