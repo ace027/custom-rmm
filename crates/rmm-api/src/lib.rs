@@ -175,7 +175,8 @@ impl Modify for BearerAuth {
         admin::get_trust,
         admin::put_trust,
         fleet::list_agents,
-        fleet::rollout,
+        fleet::get_rollout,
+        fleet::change_rollout,
         artifacts::upload_artifact,
         artifacts::download_artifact,
         actions::put_catalog,
@@ -446,7 +447,10 @@ pub fn router(state: AppState) -> Router {
             get(admin::get_trust).put(admin::put_trust),
         )
         .route("/api/v1/admin/agents", get(fleet::list_agents))
-        .route("/api/v1/admin/rollout", get(fleet::rollout))
+        .route(
+            "/api/v1/admin/rollout",
+            get(fleet::get_rollout).post(fleet::change_rollout),
+        )
         .route(
             "/api/v1/admin/artifacts",
             post(artifacts::upload_artifact).layer(DefaultBodyLimit::max(artifacts::BODY_LIMIT)),

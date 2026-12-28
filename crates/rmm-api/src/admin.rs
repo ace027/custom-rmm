@@ -631,6 +631,9 @@ pub async fn put_trust(
 
     let inserted =
         repo::put_trust_artifact(&mut tx, &kind, seq, &content_id, &body, &actor).await?;
+    if inserted && is_release {
+        rmm_db::rollout::start(&mut tx, seq).await?;
+    }
     let detail: JsonValue = serde_json::json!({"seq": seq, "new": inserted});
     repo::insert_audit(
         &mut tx,

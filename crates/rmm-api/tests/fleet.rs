@@ -13,7 +13,7 @@ use rmm_api::{AppState, TrustRoots};
 use rmm_db::repo::{self, NewAgent, NewDevice};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_proto::canonical::to_canonical_vec;
-use rmm_trust::docs::{ReleaseArtifact, ReleaseManifest};
+use rmm_trust::docs::{ReleaseArtifact, ReleaseLatest, ReleaseManifest, decode_doc};
 use rmm_trust::envelope::{
     ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_RELEASE, signing_message,
 };
@@ -60,8 +60,9 @@ fn bearer(roles: &[&str]) -> String {
     )
 }
 
-async fn app(pool: &PgPool) -> Router {
-    let api_pool = PgPoolOptions::new()
+/// Connections as the API's own database user.
+async fn api_pool(pool: &PgPool) -> PgPool {
+    PgPoolOptions::new()
         .max_connections(4)
         .after_connect(|conn, _| {
             Box::pin(async move {
@@ -71,7 +72,11 @@ async fn app(pool: &PgPool) -> Router {
         })
         .connect_with((*pool.connect_options()).clone())
         .await
-        .unwrap();
+        .unwrap()
+}
+
+async fn app(pool: &PgPool) -> Router {
+    let api_pool = api_pool(pool).await;
     let roots = TrustRoots {
         keys: vec![public(&key(ROOT)).to_bytes()],
         threshold: 1,
@@ -316,6 +321,149 @@ async fn rollout_without_a_release(pool: PgPool) {
     assert_eq!(r["total_active"], 2);
     assert_eq!(r["on_latest"], 0);
     assert_eq!(r["behind"], 2);
+}
+
+/// Store a release and start its stages, as an upload does.
+async fn stage_release(pool: &PgPool, seq: u64, version: &str) {
+    store_release(pool, seq, version).await;
+    let mut tx = begin_scoped(pool, &Scope::Service("test"), "test")
+        .await
+        .unwrap();
+    rmm_db::rollout::start(&mut tx, i64::try_from(seq).unwrap())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Whether the agent is offered a release when it asks.
+async fn asks(api: &PgPool, agent: Uuid) -> bool {
+    let raw = rmm_api::distribution::release_reply(api, &format!("_INBOX_{agent}.x"))
+        .await
+        .unwrap();
+    decode_doc::<ReleaseLatest>(&raw).unwrap().release.is_some()
+}
+
+async fn sql(pool: &PgPool, statement: &'static str) {
+    sqlx::query(statement).execute(pool).await.unwrap();
+}
+
+async fn updates(pool: &PgPool, agents: &[Uuid]) {
+    sqlx::query("update tenant.agent set version = '0.2.0' where id = any($1)")
+        .bind(agents)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn change(app: &Router, action: &str, role: &str) -> StatusCode {
+    let req = Request::post("/api/v1/admin/rollout")
+        .header("authorization", bearer(&[role]))
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "action": action }).to_string()))
+        .unwrap();
+    app.clone().oneshot(req).await.unwrap().status()
+}
+
+const NEXT_DAY: &str =
+    "update msp.agent_rollout set stage_started_at = now() - interval '25 hours'";
+const LATER: &str = "update tenant.agent_offer set offered_at = now() - interval '3 hours'";
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_release_reaches_a_few_agents_then_more_then_all(pool: PgPool) {
+    let (client, first) = seed_agent(&pool, None, 1, "0.1.0").await;
+    let mut a = vec![first];
+    for seed in 2..=12 {
+        a.push(seed_agent(&pool, Some(client), seed, "0.1.0").await.1);
+    }
+    stage_release(&pool, 5, "0.2.0").await;
+    let (api, app) = (api_pool(&pool).await, app(&pool).await);
+
+    // 5 percent of 12 is one agent: the first that asks, each time it asks.
+    assert!(asks(&api, a[0]).await);
+    assert!(asks(&api, a[0]).await);
+    assert!(!asks(&api, a[1]).await);
+    // An agent that has the release already takes no place.
+    updates(&pool, &a[11..]).await;
+    assert!(asks(&api, a[11]).await);
+
+    // A day alone is not enough: that agent must have updated.
+    sql(&pool, NEXT_DAY).await;
+    assert!(!asks(&api, a[1]).await);
+    updates(&pool, &a[..1]).await;
+    // Second stage: 3 of 12, and its own day starts now.
+    assert!(asks(&api, a[1]).await);
+    assert!(asks(&api, a[2]).await);
+    assert!(!asks(&api, a[3]).await);
+    updates(&pool, &a[1..3]).await;
+    assert!(!asks(&api, a[3]).await);
+    let r = admin_get(&app, "/api/v1/admin/rollout").await;
+    assert_eq!(r["stage"]["stage"], 2);
+    assert_eq!(r["stage"]["offered"], 3);
+    assert_eq!(r["stage"]["updated"], 3);
+
+    sql(&pool, NEXT_DAY).await;
+    for agent in &a[3..11] {
+        assert!(asks(&api, *agent).await);
+    }
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_release_that_fails_stops_until_an_admin_goes_on(pool: PgPool) {
+    let (client, one) = seed_agent(&pool, None, 1, "0.1.0").await;
+    let (_, two) = seed_agent(&pool, Some(client), 2, "0.1.0").await;
+    stage_release(&pool, 5, "0.2.0").await;
+    let (api, app) = (api_pool(&pool).await, app(&pool).await);
+
+    assert!(asks(&api, one).await);
+    sql(&pool, LATER).await;
+    assert!(!asks(&api, two).await);
+    let r = admin_get(&app, "/api/v1/admin/rollout").await;
+    assert_eq!(r["stage"]["paused_reason"], "1 of 1 PCs did not update");
+    assert!(!asks(&api, one).await, "nobody is offered a paused release");
+
+    assert_eq!(
+        change(&app, "resume", "RMM.Technician").await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        change(&app, "resume", "RMM.Admin").await,
+        StatusCode::NO_CONTENT
+    );
+    assert!(asks(&api, two).await, "the failed agent gave up its place");
+
+    assert_eq!(
+        change(&app, "pause", "RMM.Admin").await,
+        StatusCode::NO_CONTENT
+    );
+    assert!(!asks(&api, two).await);
+    assert_eq!(
+        change(&app, "everyone", "RMM.Admin").await,
+        StatusCode::NO_CONTENT
+    );
+    assert!(asks(&api, one).await);
+
+    // A newer release starts its own stages.
+    stage_release(&pool, 6, "0.3.0").await;
+    assert!(asks(&api, one).await);
+    assert!(!asks(&api, two).await);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn agents_that_ask_together_do_not_overfill_a_stage(pool: PgPool) {
+    let (client, first) = seed_agent(&pool, None, 1, "0.1.0").await;
+    let mut agents = vec![first];
+    for seed in 2..=4 {
+        agents.push(seed_agent(&pool, Some(client), seed, "0.1.0").await.1);
+    }
+    stage_release(&pool, 5, "0.2.0").await;
+    let api = api_pool(&pool).await;
+    let (a, b, c, d) = tokio::join!(
+        asks(&api, agents[0]),
+        asks(&api, agents[1]),
+        asks(&api, agents[2]),
+        asks(&api, agents[3])
+    );
+    assert_eq!([a, b, c, d].iter().filter(|x| **x).count(), 1);
 }
 
 const DEV_KEY: &str = "-----BEGIN RSA PRIVATE KEY-----
