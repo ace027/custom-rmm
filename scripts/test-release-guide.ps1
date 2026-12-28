@@ -248,11 +248,12 @@ $answers = [ordered]@{
     'Did the PSA save it' = ''
     'The server says that the last release' = ''
     'The build failed' = 'y'
+    'main has changed since' = 'n'
     'Go on with agent' = { $global:GuideTest.goOn }
     'Release a new agent too' = ''
     '^Version ' = ''
     'Paste the token' = 'rmmenr_test'
-    'Wait until both VMs' = ''
+    'Wait until both VMs' = { if ($global:GuideTest.swap) { [IO.File]::AppendAllText($global:GuideTest.swap, 'x') }; '' }
     'Did both VMs' = 'y'
     'Type yes to sign' = 'yes'
     'Type publish' = 'publish'
@@ -284,11 +285,13 @@ function global:gh {
     $t = $global:GuideTest
     $t.gh += $line
     switch -Wildcard ($line) {
-        'auth status*' { }
+        'api user*' { if ($t.signedIn) { 'owner' } else { 'not signed in'; $global:LASTEXITCODE = 1 } }
+        'auth login*' { $t.signedIn = $true }
+        'auth logout*' { $t.signedIn = $false }
         'variable set RMM_ROOT_PUBKEYS*' { $t.key = $args[-1] }
-        'run list*' { '[' + ((@(7) + @(8..9 | Select-Object -First $t.builds) | ForEach-Object { "{`"databaseId`":$_,`"headSha`":`"$($t.commit)`"}" }) -join ',') + ']' }
+        'run list*' { '[' + ((@(7) + @(8..10 | Select-Object -First $t.builds) | ForEach-Object { "{`"databaseId`":$_,`"headSha`":`"$($t.commit)`"}" }) -join ',') + ']' }
         'workflow run*' { $t.builds++ }
-        'run watch*' { if ($t.builds -eq 1) { 'the build failed'; $global:LASTEXITCODE = 1 } }
+        'run watch*' { if ($t.builds -eq 2) { 'the build failed'; $global:LASTEXITCODE = 1 } }
         'run download*' { Copy-Item -LiteralPath $t.build -Destination $args[-1] -Recurse }
         'attestation verify*' { if ((Get-FileHash -LiteralPath $args[2]).Hash -notin $t.vouched) { 'no attestation'; $global:LASTEXITCODE = 1 } }
         default { "unexpected: gh $line"; $global:LASTEXITCODE = 1 }
@@ -297,7 +300,7 @@ function global:gh {
 $global:GuideAnswers = $answers
 $global:GuideAsked = 0
 $global:GuideTest = @{ scripts = 'n'; trips = 0; known = 'y'; stops = @(); goOn = 'y'; offline = $false
-    gh = @(); builds = 0; key = ''; vouched = @(); build = $dirs.build; commit = (& git -C $repo rev-parse HEAD) }
+    signedIn = $false; swap = ''; gh = @(); builds = 0; key = ''; vouched = @(); build = $dirs.build; commit = (& git -C $repo rev-parse HEAD) }
 
 # Runs the guide. With -Stops it has to stop with that message.
 function Invoke-Guide([string]$Stops, [string]$Version, [hashtable]$More = @{}) {
@@ -318,11 +321,25 @@ try {
     $global:GuideTest.scripts = 'n'
     Invoke-Guide -Stops 'closed at the offline computer'
     Invoke-Guide -Stops 'closed at the installer'
+    $newest = $global:GuideTest.commit
+    $global:GuideTest.commit = 'a' * 40
+    Invoke-Guide -Stops 'newer than the code on this PC'
+    Assert 'signed out of GitHub after a stop' (-not $global:GuideTest.signedIn)
+    $global:GuideTest.commit = $newest
     Invoke-Guide -Stops 'was not built'
     Invoke-Guide -Stops 'did not vouch that rmm-agent.exe'
     $global:GuideTest.vouched = @(Get-ChildItem $dirs.build -File | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName).Hash })
+    $exe = Join-Path $dirs.work 'agent-0.3.0/rmm-agent.exe'
+    $global:GuideTest.swap = $exe
+    Invoke-Guide -Stops 'is not the file that was checked'
+    $global:GuideTest.swap = ''
+    Copy-Item -LiteralPath (Join-Path $dirs.build 'rmm-agent.exe') -Destination $exe -Force
+    Assert 'signed out of GitHub after the build' (-not $global:GuideTest.signedIn)
+    Assert 'signed in without giving it to git' ($global:GuideTest.gh -contains 'auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web')
+    $global:GuideTest.signedIn = $true
     Invoke-Guide
-    Assert 'started two builds, with the root public key' ($global:GuideTest.builds -eq 2 -and $global:GuideTest.key -eq (Get-PublicRoot))
+    Assert 'kept a GitHub sign-in that was there before' $global:GuideTest.signedIn
+    Assert 'started three builds, with the root public key' ($global:GuideTest.builds -eq 3 -and $global:GuideTest.key -eq (Get-PublicRoot))
     $checks = @($global:GuideTest.gh -like 'attestation verify*' | Select-Object -Last 3)
     $want = "--repo ace027/custom-rmm --signer-workflow ace027/custom-rmm/.github/workflows/build-agent.yml --source-ref refs/heads/main --source-digest $($global:GuideTest.commit) --deny-self-hosted-runners"
     Assert 'asked where each file came from' ($checks.Count -eq 3 -and @($checks | Where-Object { -not $_.EndsWith($want) }).Count -eq 0)

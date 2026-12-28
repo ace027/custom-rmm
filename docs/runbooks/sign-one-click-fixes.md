@@ -29,7 +29,7 @@ Have ready:
 
 It does not trust the server: it checks the signature of everything it gets, and refuses anything older than what this PC has seen. If it stops for that, sign nothing until you know why. After restoring the server from a backup it is expected: publish the `-newest.env` file that the message names, as in [release.md](release.md).
 
-What it keeps: drafts, signed files and notes in `rmm-release` in your user folder. It never saves a PIN, passphrase or access token, and it refuses a USB stick that holds the root key.
+What it keeps: drafts, signed files and notes in `rmm-release` in your user folder. It never saves a PIN or passphrase, and it refuses a USB stick that holds the root key. If you weren't signed in to GitHub, it signs you in for the build, and GitHub's tool keeps that sign-in on the PC until the guide signs out right after the build. If you close the window before that and don't start the guide again, run `gh auth logout`. The Azure CLI keeps its own sign-in; `az logout` ends it.
 
 If it says that consent is missing when it signs you in: in Entra, open the "RMM API" app registration, "Expose an API", add the client application `04b07795-8ddb-461a-9bbe-02f9e1bf7b46` (Azure CLI) and tick `access_as_user`. This lets the Azure CLI ask for a token as you. You can remove it afterwards.
 

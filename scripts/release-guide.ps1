@@ -746,6 +746,9 @@ function Get-GitHubBuild([string]$Dir, [string]$Version, [string]$Commit, [strin
         if ($new.Count -ne 1) { throw "Cannot tell which build is yours. Look at https://github.com/$Repository/actions, then start the guide again." }
         $build = [pscustomobject]@{ run = $new[0].databaseId; commit = $new[0].headSha; root = $Root; downloaded = $false }
         Save-Json $mark $build
+        if ($build.commit -ne $Commit) {
+            throw "GitHub builds commit $($build.commit.Substring(0, 12)), which is newer than the code on this PC. Start the guide again: it gets that code and goes on with this build."
+        }
     }
     if (-not $build.downloaded) {
         $url = "https://github.com/$Repository/actions/runs/$($build.run)"
@@ -798,6 +801,8 @@ function Get-AgentBuild([string]$Version) {
     $msi = Join-Path $dir "rmm-agent-$Version-x64.msi"
     $test = Join-Path $dir 'upgrade-test.msi'
     foreach ($f in $agent, $msi, $test) { if (-not (Test-Path -LiteralPath $f)) { throw "$f is missing." } }
+    $result = [pscustomobject]@{ Agent = $agent; AgentSha = Get-Sha256 $agent; Msi = $msi; MsiSha = Get-Sha256 $msi
+        UpgradeMsi = $test; UpgradeSha = Get-Sha256 $test; Commit = $commit }
     if (-not $BuildHere) {
         foreach ($f in $agent, $msi, $test) {
             try {
@@ -816,17 +821,37 @@ function Get-AgentBuild([string]$Version) {
     $says = (Invoke-Tool $agent @('--version'))[0]
     if ($says -ne "rmm-agent $Version") { throw "The agent says '$says', not version $Version." }
     Good "Agent $Version is checked"
-    [pscustomobject]@{ Agent = $agent; Msi = $msi; UpgradeMsi = $test; Commit = $commit }
+    $result
 }
+
+function Get-GitHubUser { (Invoke-Tool 'gh' @('api', 'user', '--hostname', 'github.com', '--jq', '.login'))[0] }
 
 # Signs in to GitHub when needed. It shows a code to type in the browser.
 function Connect-GitHub {
-    try { $null = Invoke-Tool 'gh' @('auth', 'status', '--hostname', 'github.com') }
-    catch {
-        Say 'Sign in to GitHub, with the account that owns the RMM repository.'
-        & gh auth login --hostname github.com --git-protocol https --web
-        if ($LASTEXITCODE -ne 0) { throw 'Not signed in to GitHub.' }
+    try { $null = Get-GitHubUser; return } catch { }
+    Say 'Sign in to GitHub, with the account that owns the RMM repository. The guide signs out again after the build.'
+    # With SSH and no key, gh does not offer to give git this sign-in, which would also ask for more rights.
+    & gh auth login --hostname github.com --git-protocol ssh --skip-ssh-key --web
+    if ($LASTEXITCODE -ne 0) { throw 'Not signed in to GitHub.' }
+    try { Set-Setting 'github_signin' (Get-GitHubUser) }
+    catch { throw "GitHub did not say who signed in. Sign out with: gh auth logout. $_" }
+}
+
+# Signs out, but only when the guide signed in, now or before its window was closed.
+function Disconnect-GitHub {
+    $user = Get-Setting 'github_signin'
+    if (-not $user) { return }
+    try {
+        $null = Invoke-Tool 'gh' @('auth', 'logout', '--hostname', 'github.com', '--user', $user)
+        Set-Setting 'github_signin' $null
+        Good 'Signed out of GitHub'
     }
+    catch { Warn "Still signed in to GitHub as $user. Sign out with: gh auth logout" }
+}
+
+# Stops when a file changed after the checks.
+function Assert-Checked([string]$Path, [string]$Sha) {
+    if ((Get-Sha256 $Path) -ne $Sha) { throw "$Path is not the file that was checked. Do not use it. Find out what changed it." }
 }
 
 function Test-InstallerChanged([string]$Commit) {
@@ -856,6 +881,8 @@ function Step-InstallerCheck($Build) {
     try {
         Copy-Item -LiteralPath $Build.Msi -Destination (Join-Path $kit 'rmm-agent.msi')
         Copy-Item -LiteralPath $Build.UpgradeMsi -Destination (Join-Path $kit 'upgrade-test.msi')
+        Assert-Checked (Join-Path $kit 'rmm-agent.msi') $Build.MsiSha
+        Assert-Checked (Join-Path $kit 'upgrade-test.msi') $Build.UpgradeSha
         foreach ($f in 'installer-check.ps1', 'msi-check.ps1') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $kit }
         Save-Text (Join-Path $kit 'CHECK.cmd') ("@echo off`r`npowershell.exe -NoProfile -Command `"Start-Process powershell.exe -Verb RunAs -ArgumentList " +
             "'-NoProfile -ExecutionPolicy Bypass -NoExit -File \`"%~dp0installer-check.ps1\`"'`"`r`n")
@@ -988,7 +1015,8 @@ function Step-Sign($Build, [string]$Version) {
 
     if ($Build) {
         $draft = Join-Path $WorkDir "release-$Version.json"
-        $hash = Get-Sha256 $Build.Agent
+        Assert-Checked $Build.Agent $Build.AgentSha
+        $hash = $Build.AgentSha
         Save-Json $draft ([pscustomobject]@{
                 seq = $script:LatestSeq + 1; version = $Version; issued_at = $now - 60; expires_at = $now + 365 * $Day
                 artifacts = @([pscustomobject]@{ platform = 'windows-x86_64'; sha256 = $hash; size = (Get-Item -LiteralPath $Build.Agent).Length; name = 'rmm-agent.exe' }) })
@@ -1035,7 +1063,7 @@ function Step-Sign($Build, [string]$Version) {
     $release = @($documents | Where-Object { $_.Kind -eq 'release' })
     if ($release.Count -gt 0) {
         $up = (Invoke-Api 'POST' '/api/v1/admin/artifacts' -File $Build.Agent -Expect 200, 201).Text | ConvertFrom-Json
-        if ($up.sha256_hex -ne (Get-Sha256 $Build.Agent)) { throw 'The server stored another file than the one you signed.' }
+        if ($up.sha256_hex -ne $Build.AgentSha) { throw 'The server stored another file than the one you signed.' }
         Good 'Uploaded the agent'
         $rollout = Get-Api '/api/v1/admin/rollout'
         # A newer server offers it to a few PCs first.
@@ -1157,12 +1185,16 @@ try {
     $version = Get-ReleaseVersion
     $build = $null
     if ($version) {
-        if (-not $BuildHere) { Connect-GitHub }
-        $build = Get-AgentBuild $version
+        try {
+            if (-not $BuildHere) { Connect-GitHub }
+            $build = Get-AgentBuild $version
+        }
+        finally { Disconnect-GitHub }
         Step-InstallerCheck $build
     }
     Step-Sign $build $version
     if ($version) {
+        Assert-Checked $build.Msi $build.MsiSha
         Say ''
         Say 'PCs that already have the agent update themselves, but the installer has fixes that only a new installation brings.' 'White'
         Say "Install this on them, as you install any other program: $($build.Msi)"
