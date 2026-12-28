@@ -13,11 +13,15 @@ use rmm_api::{AppState, TrustRoots};
 use rmm_db::repo::{self, NewAgent, NewDevice};
 use rmm_db::scope::{Scope, begin_scoped};
 use rmm_proto::canonical::to_canonical_vec;
-use rmm_trust::docs::{ReleaseArtifact, ReleaseLatest, ReleaseManifest, decode_doc};
-use rmm_trust::envelope::{
-    ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_RELEASE, signing_message,
+use rmm_trust::docs::{
+    ArtifactRevocations, ReleaseArtifact, ReleaseLatest, ReleaseManifest, decode_doc,
 };
-use rmm_trust::keys::{Bytes, PublicKey, Sig64};
+use rmm_trust::envelope::{
+    ALG_ED25519, ENVELOPE_VERSION, Envelope, SigEntry, TYPE_RELEASE, TYPE_REVOCATIONS,
+    signing_message,
+};
+use rmm_trust::keys::{Bytes, KeyId, PublicKey, Sig64};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -158,24 +162,39 @@ async fn seed_agent(pool: &PgPool, client: Option<Uuid>, seed: u8, version: &str
 }
 
 async fn store_release(pool: &PgPool, seq: u64, version: &str) {
+    store_release_until(pool, seq, version, now() + 86_400).await;
+}
+
+/// Returns the content id. The file's hash is 32 times `seq`.
+async fn store_release_until(pool: &PgPool, seq: u64, version: &str, expires_at: u64) -> [u8; 32] {
     let doc = ReleaseManifest {
         seq,
         version: version.into(),
         issued_at: now() - 100,
-        expires_at: now() + 86_400,
+        expires_at,
         artifacts: vec![ReleaseArtifact {
             platform: "windows-x86_64".into(),
-            sha256: Bytes(vec![1; 32]),
+            sha256: Bytes(vec![u8::try_from(seq).unwrap(); 32]),
             size: 10,
             name: "rmm-agent.exe".into(),
         }],
     };
-    let payload = to_canonical_vec(&doc).unwrap();
-    let msg = signing_message(TYPE_RELEASE, &payload);
+    store_signed(pool, "release", TYPE_RELEASE, seq, &doc).await
+}
+
+async fn store_signed<T: Serialize>(
+    pool: &PgPool,
+    kind: &str,
+    doc_type: &str,
+    seq: u64,
+    doc: &T,
+) -> [u8; 32] {
+    let payload = to_canonical_vec(doc).unwrap();
+    let msg = signing_message(doc_type, &payload);
     let signer = key(ROOT);
     let env = Envelope {
         v: ENVELOPE_VERSION,
-        r#type: TYPE_RELEASE.to_owned(),
+        r#type: doc_type.to_owned(),
         payload: Bytes(payload),
         sigs: vec![SigEntry {
             key_id: public(&signer).key_id(),
@@ -191,7 +210,7 @@ async fn store_release(pool: &PgPool, seq: u64, version: &str) {
     assert!(
         repo::put_trust_artifact(
             &mut tx,
-            "release",
+            kind,
             seq,
             &content_id,
             &env.to_bytes().unwrap(),
@@ -201,6 +220,7 @@ async fn store_release(pool: &PgPool, seq: u64, version: &str) {
         .unwrap()
     );
     tx.commit().await.unwrap();
+    content_id
 }
 
 #[sqlx::test(migrations = "../rmm-db/migrations")]
@@ -459,7 +479,7 @@ async fn a_release_that_fails_stops_until_an_admin_goes_on(pool: PgPool) {
     assert_eq!(gets(&api, one).await.as_deref(), Some("0.3.0"));
     assert_eq!(gets(&api, two).await.as_deref(), Some("0.2.0"));
     updates(&pool, &[two]).await;
-    assert_eq!(gets(&api, two).await.as_deref(), Some("0.2.0"));
+    assert_eq!(gets(&api, two).await, None, "it has that one now");
 
     // Paused: an agent that failed the newest release gets nothing else.
     assert_eq!(
@@ -489,6 +509,58 @@ async fn only_a_release_for_everyone_is_the_second_choice(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(gets(&api, two).await, None);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn an_agent_is_never_offered_an_older_version(pool: PgPool) {
+    let (client, one) = seed_agent(&pool, None, 1, "0.1.0").await;
+    let (_, two) = seed_agent(&pool, Some(client), 2, "0.2.0").await;
+    let (api, app) = (api_pool(&pool).await, app(&pool).await);
+    // The last release for everyone, first without stages and then with them.
+    store_release(&pool, 4, "0.1.4").await;
+    stage_release(&pool, 6, "0.3.0").await;
+    assert!(asks(&api, one).await);
+    assert_eq!(gets(&api, two).await, None);
+
+    stage_release(&pool, 7, "0.1.5").await;
+    change(&app, "everyone", "RMM.Admin").await;
+    stage_release(&pool, 8, "0.3.1").await;
+    assert!(asks(&api, one).await);
+    assert_eq!(gets(&api, two).await, None);
+}
+
+#[sqlx::test(migrations = "../rmm-db/migrations")]
+async fn a_blocked_or_expired_release_is_not_offered(pool: PgPool) {
+    let (client, one) = seed_agent(&pool, None, 1, "0.1.0").await;
+    let (_, two) = seed_agent(&pool, Some(client), 2, "0.1.0").await;
+    let api = api_pool(&pool).await;
+    store_release(&pool, 1, "0.1.1").await;
+    let by_id = store_release_until(&pool, 2, "0.1.2", now() + 86_400).await;
+    store_release(&pool, 3, "0.1.3").await;
+    store_release_until(&pool, 4, "0.1.4", now() - 1).await;
+    stage_release(&pool, 5, "0.2.0").await;
+    let block = |seq: u64, hashes: Vec<[u8; 32]>| {
+        let doc = ArtifactRevocations {
+            seq,
+            issued_at: now() - 100,
+            expires_at: now() + 86_400,
+            revoked_hashes: hashes.into_iter().map(KeyId).collect(),
+        };
+        let pool = &pool;
+        async move { store_signed(pool, "revocations", TYPE_REVOCATIONS, seq, &doc).await }
+    };
+    assert_eq!(gets(&api, one).await.as_deref(), Some("0.2.0"));
+    assert_eq!(gets(&api, two).await.as_deref(), Some("0.1.3"), "4 expired");
+
+    // One blocked by its file, the next by its own id.
+    block(1, vec![[3; 32], by_id]).await;
+    assert_eq!(gets(&api, two).await.as_deref(), Some("0.1.1"));
+
+    // The newest is blocked too. An agent that was offered it is not stuck.
+    block(2, vec![[3; 32], by_id, [5; 32]]).await;
+    assert_eq!(gets(&api, one).await.as_deref(), Some("0.1.1"));
+    block(3, vec![[1; 32], [3; 32], by_id, [5; 32]]).await;
+    assert_eq!(gets(&api, one).await, None);
 }
 
 /// The alert for staff: what the server kit asks the database.

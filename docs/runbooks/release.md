@@ -125,7 +125,7 @@ The rollout pauses by itself when more than 10 percent of those PCs still report
 
 Staff get a message at the server's `alert_url` within 15 minutes of such a pause, and `sudo mspctl status` shows it. Without an `alert_url` only the status and the server's log say so.
 
-A PC that has to wait for its stage still gets the last release that reached everyone, if it runs something older.
+A PC that has to wait for its stage still gets the last release that reached everyone, if it runs something older. The server offers no release that has expired or is on the revocation list.
 
 ```sh
 curl -sS -X POST -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
