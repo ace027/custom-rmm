@@ -14,6 +14,7 @@ pub mod patch_run;
 pub mod psa;
 pub mod releases;
 pub mod repo;
+pub mod rollout;
 pub mod scope;
 pub mod security;
 pub mod shell;

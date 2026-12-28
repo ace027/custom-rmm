@@ -117,7 +117,22 @@ curl -sS -H "Authorization: Bearer $ADMIN" \
 
 On an endpoint, `rmm-watchdog status --root "%ProgramData%\RMM"` prints `state.json`: `active_version`, `trial` (set while a new build is being proven), `bad_hashes`, `release_seq_floor`. The watchdog logs one JSON line per transition (`release_staged`, `release_installed`, `trial_promoted`, `trial_rolled_back`, `release_rejected` with a `reason`).
 
-Roll out to a few machines first by publishing during a quiet period and checking the first promotions in `/api/v1/admin/agents` before the rest reconnect.
+### Stages
+
+A release reaches PCs in three stages: up to 5 percent of the active agents (at least one), up to 25 percent, then all. The first PCs that ask get it. A stage lasts at least 24 hours, and the next one starts only when at least half of the PCs that were offered the release run it.
+
+The rollout pauses by itself when more than 10 percent of those PCs still report the old version two hours later. `stage` in `/api/v1/admin/rollout` shows the stage, how many PCs updated or failed, and `paused_reason`. A PC that was switched off in the middle of its update counts as failed too, so look at it before you go on.
+
+```sh
+curl -sS -X POST -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' \
+  -d '{"action":"resume"}' https://rmm.example.com/api/v1/admin/rollout
+```
+
+- `resume` goes on and stops counting the PCs that failed so far.
+- `pause` stops new installs. PCs that already have the release keep it.
+- `everyone` skips the remaining stages, for example for an urgent security fix.
+
+A newer release starts again at the first stage. Installing with the MSI does not wait for a stage.
 
 ## Roll back
 

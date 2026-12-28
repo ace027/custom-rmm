@@ -260,7 +260,7 @@ async fn replies_carry_the_latest_stored_envelopes(pool: PgPool) {
     )
     .unwrap();
     assert_eq!(t, TrustLatest::default());
-    let raw = rmm_api::distribution::release_reply(&state.pool)
+    let raw = rmm_api::distribution::release_reply(&state.pool, "_INBOX.x")
         .await
         .unwrap();
     assert_eq!(raw, vec![0xa0], "an empty CBOR map");
@@ -289,7 +289,19 @@ async fn replies_carry_the_latest_stored_envelopes(pool: PgPool) {
     assert_eq!(t.revocations, None);
     assert_eq!(t.techlist, None);
     let r: ReleaseLatest = decode_doc(
-        &rmm_api::distribution::release_reply(&state.pool)
+        &rmm_api::distribution::release_reply(&state.pool, "_INBOX.x")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(r.release, None, "stages, and not an agent that asks");
+    // A release stored before stages existed goes to everyone.
+    sqlx::query("delete from msp.agent_rollout")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r: ReleaseLatest = decode_doc(
+        &rmm_api::distribution::release_reply(&state.pool, "_INBOX.x")
             .await
             .unwrap(),
     )
@@ -333,6 +345,11 @@ async fn responders_answer_over_nats(pool: PgPool) {
         StatusCode::NO_CONTENT
     );
 
+    // The asker below is not an agent, so no stage would reach it.
+    sqlx::query("delete from msp.agent_rollout")
+        .execute(&pool)
+        .await
+        .unwrap();
     let handles = rmm_api::distribution::spawn(&st).expect("responders");
     responder.flush().await.unwrap();
 

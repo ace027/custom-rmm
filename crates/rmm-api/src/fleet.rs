@@ -5,9 +5,11 @@ use std::cmp::Ordering;
 
 use axum::Json;
 use axum::extract::{Query, State};
+use axum::http::StatusCode;
 use rmm_db::fleet::{self, AgentFilter};
-use rmm_db::releases;
+use rmm_db::rollout::{self, Change, Progress, STAGES};
 use rmm_db::scope::{Scope, begin_scoped};
+use rmm_db::{releases, repo};
 use rmm_trust::docs::{ReleaseManifest, decode_doc, is_semver};
 use rmm_trust::envelope::Envelope;
 use serde::{Deserialize, Serialize};
@@ -89,11 +91,70 @@ pub struct VersionCount {
     pub count: i64,
 }
 
+/// The stage a release has reached. It goes to a few PCs first, then to more,
+/// then to all.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RolloutStage {
+    /// Stage number, from 1.
+    pub stage: usize,
+    /// Number of stages.
+    pub stages: usize,
+    /// Percent of the active agents that this stage may reach.
+    pub percent: i64,
+    /// When this stage began (RFC 3339).
+    pub started_at: String,
+    /// Why the rollout is paused; null while it runs.
+    pub paused_reason: Option<String>,
+    /// Agents offered the release so far.
+    pub offered: i64,
+    /// Of those, agents that updated.
+    pub updated: i64,
+    /// Of those, agents that did not update in time.
+    pub failed: i64,
+}
+
+impl From<Progress> for RolloutStage {
+    fn from(p: Progress) -> Self {
+        Self {
+            stage: p.stage + 1,
+            stages: STAGES.len(),
+            percent: STAGES[p.stage],
+            started_at: p.stage_started_at.to_rfc3339(),
+            paused_reason: p.paused_reason,
+            offered: p.offered,
+            updated: p.updated,
+            failed: p.failed,
+        }
+    }
+}
+
+/// What to do with the rollout of the newest release.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RolloutAction {
+    /// Offer the release to nobody. Agents that have it keep it.
+    Pause,
+    /// Go on, and stop counting the agents that did not update so far.
+    Resume,
+    /// Skip the remaining stages.
+    Everyone,
+}
+
+/// A change to the rollout of the newest release.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RolloutChange {
+    /// What to do.
+    pub action: RolloutAction,
+}
+
 /// Rollout progress of the newest release over active agents.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Rollout {
     /// Newest stored release; null when none is stored.
     pub latest_release: Option<LatestRelease>,
+    /// Its stage; null when it goes to every agent without stages.
+    pub stage: Option<RolloutStage>,
     /// Active agents. Agents on a version ahead of the latest release are in
     /// neither `on_latest` nor `behind`.
     pub total_active: i64,
@@ -167,22 +228,23 @@ pub async fn list_agents(
         (status = 403, description = "Missing RMM.Admin", body = ErrorBody)
     )
 )]
-pub async fn rollout(
+pub async fn get_rollout(
     State(state): State<AppState>,
     RequireRole(claims, _): RequireRole<Admin>,
 ) -> Result<Json<Rollout>, ApiError> {
     let mut tx = begin_scoped(&state.pool, &Scope::Service("admin-fleet"), &claims.actor()).await?;
     let release = releases::latest(&mut tx).await?.release;
+    let stage = match &release {
+        Some((seq, _)) => rollout::progress(&mut tx, *seq, false).await?,
+        None => None,
+    };
     let counts = fleet::version_counts(&mut tx).await?;
     tx.commit().await?;
 
-    // Stored releases were verified on upload; one that does not decode is a fault.
     let latest = release
         .map(|(seq, env)| {
-            let env = Envelope::from_bytes(&env).map_err(ApiError::internal)?;
-            let doc: ReleaseManifest = decode_doc(&env.payload.0).map_err(ApiError::internal)?;
             Ok::<_, ApiError>(LatestRelease {
-                version: doc.version,
+                version: release_version(&env)?,
                 seq,
             })
         })
@@ -203,6 +265,7 @@ pub async fn rollout(
     }
     Ok(Json(Rollout {
         latest_release: latest,
+        stage: stage.map(Into::into),
         total_active,
         on_latest,
         behind,
@@ -211,6 +274,66 @@ pub async fn rollout(
             .map(|(version, count)| VersionCount { version, count })
             .collect(),
     }))
+}
+
+/// Pause, resume or finish the rollout of the newest release.
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/rollout",
+    request_body = RolloutChange,
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Changed"),
+        (status = 401, description = "Not authenticated", body = ErrorBody),
+        (status = 403, description = "Missing RMM.Admin", body = ErrorBody),
+        (status = 404, description = "No release with stages", body = ErrorBody)
+    )
+)]
+pub async fn change_rollout(
+    State(state): State<AppState>,
+    RequireRole(claims, _): RequireRole<Admin>,
+    Json(body): Json<RolloutChange>,
+) -> Result<StatusCode, ApiError> {
+    let (change, audit) = match body.action {
+        RolloutAction::Pause => (Change::Pause, "rollout.pause"),
+        RolloutAction::Resume => (Change::Resume, "rollout.resume"),
+        RolloutAction::Everyone => (Change::Everyone, "rollout.everyone"),
+    };
+    let none = || ApiError::NotFound("no release with stages".into());
+    let actor = claims.actor();
+    let mut tx = begin_scoped(&state.pool, &Scope::Service("admin-fleet"), &actor).await?;
+    let (seq, _) = releases::latest(&mut tx).await?.release.ok_or_else(none)?;
+    if !rollout::change(&mut tx, seq, change).await? {
+        return Err(none());
+    }
+    repo::insert_audit(
+        &mut tx,
+        &actor,
+        audit,
+        None,
+        &format!("release:{seq}"),
+        &serde_json::json!({}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Version named in a stored release envelope. It was verified on upload, so
+/// one that does not decode is a fault.
+pub(crate) fn release_version(envelope: &[u8]) -> Result<String, ApiError> {
+    let env = Envelope::from_bytes(envelope).map_err(ApiError::internal)?;
+    let doc: ReleaseManifest = decode_doc(&env.payload.0).map_err(ApiError::internal)?;
+    Ok(doc.version)
+}
+
+/// Whether an agent reporting `version` still needs `latest`. One whose
+/// version cannot be read counts as older.
+pub(crate) fn is_older(version: &str, latest: &str) -> bool {
+    !matches!(
+        precedence(version, latest),
+        Some(Ordering::Equal | Ordering::Greater)
+    )
 }
 
 /// Semver 2.0.0 precedence of `a` against `b` (build metadata ignored);

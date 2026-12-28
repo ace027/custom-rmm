@@ -400,7 +400,7 @@
           "fleet"
         ],
         "summary": "Rollout progress of the newest release.",
-        "operationId": "rollout",
+        "operationId": "get_rollout",
         "responses": {
           "200": {
             "description": "Rollout progress",
@@ -424,6 +424,63 @@
           },
           "403": {
             "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "fleet"
+        ],
+        "summary": "Pause, resume or finish the rollout of the newest release.",
+        "operationId": "change_rollout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolloutChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing RMM.Admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No release with stages",
             "content": {
               "application/json": {
                 "schema": {
@@ -9058,6 +9115,17 @@
             "format": "int64",
             "description": "Active agents on the latest release's version."
           },
+          "stage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RolloutStage",
+                "description": "Its stage; null when it goes to every agent without stages."
+              }
+            ]
+          },
           "total_active": {
             "type": "integer",
             "format": "int64",
@@ -9069,6 +9137,85 @@
               "$ref": "#/components/schemas/VersionCount"
             },
             "description": "Active agents per reported version."
+          }
+        }
+      },
+      "RolloutAction": {
+        "type": "string",
+        "description": "What to do with the rollout of the newest release.",
+        "enum": [
+          "pause",
+          "resume",
+          "everyone"
+        ]
+      },
+      "RolloutChange": {
+        "type": "object",
+        "description": "A change to the rollout of the newest release.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/RolloutAction",
+            "description": "What to do."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RolloutStage": {
+        "type": "object",
+        "description": "The stage a release has reached. It goes to a few PCs first, then to more,\nthen to all.",
+        "required": [
+          "stage",
+          "stages",
+          "percent",
+          "started_at",
+          "offered",
+          "updated",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, agents that did not update in time."
+          },
+          "offered": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Agents offered the release so far."
+          },
+          "paused_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the rollout is paused; null while it runs."
+          },
+          "percent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Percent of the active agents that this stage may reach."
+          },
+          "stage": {
+            "type": "integer",
+            "description": "Stage number, from 1.",
+            "minimum": 0
+          },
+          "stages": {
+            "type": "integer",
+            "description": "Number of stages.",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string",
+            "description": "When this stage began (RFC 3339)."
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, agents that updated."
           }
         }
       },

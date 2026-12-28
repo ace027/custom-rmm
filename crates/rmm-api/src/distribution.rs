@@ -6,7 +6,8 @@
 //! - `svc.trust.latest`: a CBOR map `{manifest?, revocations?, techlist?}` of
 //!   the newest stored envelopes ([`TrustLatest`]);
 //! - `svc.release.latest`: a CBOR map `{release?}` ([`ReleaseLatest`]); an
-//!   empty map when no release is stored.
+//!   empty map when no release is stored, or while a staged rollout has not
+//!   reached the asking agent ([`rmm_db::rollout`]).
 //!
 //! The reply is untrusted data: agents verify every envelope against their
 //! compiled roots, so a wrong or stale answer can only withhold an update.
@@ -15,16 +16,19 @@
 use std::sync::Arc;
 
 use futures_util::StreamExt;
-use rmm_db::releases;
+use rmm_db::rollout::{self, Decision};
 use rmm_db::scope::{Scope, begin_scoped};
+use rmm_db::{releases, repo};
 use rmm_proto::canonical::to_canonical_vec;
 use rmm_trust::docs::{ReleaseLatest, TrustLatest};
 use rmm_trust::keys::Bytes;
 use sqlx::PgPool;
+use sqlx::types::Uuid;
 use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 
 use crate::ApiError;
+use crate::fleet;
 use crate::state::AppState;
 
 /// Subject answered with the latest trust documents.
@@ -55,20 +59,70 @@ pub async fn trust_reply(pool: &PgPool) -> Result<Vec<u8>, ApiError> {
     to_canonical_vec(&doc).map_err(ApiError::internal)
 }
 
-/// The `svc.release.latest` reply.
-pub async fn release_reply(pool: &PgPool) -> Result<Vec<u8>, ApiError> {
-    let l = latest(pool).await?;
+/// The agent that asks. Requests carry no name, but an agent can listen only
+/// under `_INBOX_<its id>`, so the answer reaches nobody else.
+fn asking_agent(reply: &str) -> Option<Uuid> {
+    let (prefix, _) = reply.split_once('.')?;
+    Uuid::parse_str(prefix.strip_prefix("_INBOX_")?).ok()
+}
+
+/// The `svc.release.latest` reply for a request with this reply subject.
+pub async fn release_reply(pool: &PgPool, reply: &str) -> Result<Vec<u8>, ApiError> {
+    let mut tx = begin_scoped(pool, &Scope::Service("distribution"), "api").await?;
+    let mut release = releases::latest(&mut tx).await?.release;
+    if let Some((seq, env)) = &release
+        && !offered(&mut tx, *seq, env, asking_agent(reply)).await?
+    {
+        release = None;
+    }
+    tx.commit().await?;
     let doc = ReleaseLatest {
-        release: l.release.map(|(_, e)| Bytes(e)),
+        release: release.map(|(_, e)| Bytes(e)),
     };
     to_canonical_vec(&doc).map_err(ApiError::internal)
 }
 
-async fn respond(pool: &PgPool, subject: &str) -> Result<Vec<u8>, ApiError> {
+async fn offered(
+    tx: &mut repo::Tx<'_>,
+    seq: i64,
+    envelope: &[u8],
+    agent: Option<Uuid>,
+) -> Result<bool, ApiError> {
+    if rollout::progress(tx, seq, false).await?.is_none() {
+        return Ok(true);
+    }
+    let Some(agent) = agent else { return Ok(false) };
+    let Some(version) = rollout::agent_version(tx, agent).await? else {
+        return Ok(false);
+    };
+    // An agent that has it already takes no place in a stage.
+    if !fleet::is_older(&version, &fleet::release_version(envelope)?) {
+        return Ok(true);
+    }
+    match rollout::decide(tx, seq, agent).await? {
+        Decision::Offer => Ok(true),
+        Decision::Wait => Ok(false),
+        Decision::PausedNow => {
+            tracing::warn!(seq, "agent rollout paused: too many PCs did not update");
+            repo::insert_audit(
+                tx,
+                "api",
+                "rollout.pause",
+                None,
+                &format!("release:{seq}"),
+                &serde_json::json!({"automatic": true}),
+            )
+            .await?;
+            Ok(false)
+        }
+    }
+}
+
+async fn respond(pool: &PgPool, subject: &str, reply: &str) -> Result<Vec<u8>, ApiError> {
     if subject == TRUST_SUBJECT {
         trust_reply(pool).await
     } else {
-        release_reply(pool).await
+        release_reply(pool, reply).await
     }
 }
 
@@ -93,7 +147,7 @@ async fn serve(client: async_nats::Client, pool: PgPool, subject: &'static str) 
         };
         let (client, pool) = (client.clone(), pool.clone());
         tokio::spawn(async move {
-            match respond(&pool, subject).await {
+            match respond(&pool, subject, &reply).await {
                 Ok(body) => {
                     if let Err(err) = client.publish(reply, body.into()).await {
                         tracing::warn!(%err, subject, "distribution reply not sent");
@@ -117,4 +171,18 @@ pub fn spawn(state: &AppState) -> Option<Vec<JoinHandle<()>>> {
             .map(|subject| tokio::spawn(serve(client.clone(), state.pool.clone(), subject)))
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asking_agent_comes_from_the_inbox() {
+        let id = Uuid::from_u128(7);
+        assert_eq!(asking_agent(&format!("_INBOX_{id}.abc.1")), Some(id));
+        for other in ["_INBOX.abc", "_INBOX_x.abc", "agent.7", ""] {
+            assert_eq!(asking_agent(other), None, "{other}");
+        }
+    }
 }
